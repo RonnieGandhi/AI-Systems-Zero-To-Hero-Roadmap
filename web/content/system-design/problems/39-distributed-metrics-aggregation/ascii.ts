@@ -19,7 +19,7 @@ export const architectureAscii = `
 │  1. Validate: authenticate, reject malformed samples, enforce label limits  │
 │  2. Rate limit: per-tenant samples/sec and active-series quotas             │
 │  3. Pre-aggregation: accept agent-side summaries where configured           │
-│  4. Route: hash(tenant_id + canonical labels) → target ingester             │
+│  4. Route: hash(tenant_id + labels) → 3 ingesters, quorum 2                 │
 │  5. HA / dedup: preserve replica identity for downstream sample dedup       │
 └────────────────────────────────┬────────────────────────────────────────────┘
                                  │
@@ -31,7 +31,7 @@ export const architectureAscii = `
           ┌──────────────────┐      ┌──────────────────────┐
           │ Clustered        │      │ Regional Kafka       │
           │ Ingester Path    │      │ Burst Buffer         │
-          │ Direct write     │      │ RF=3, min ISR=2      │
+          │ 10M points/sec   │      │ RF=3, ISR=2, 6 hours │
           └────────┬─────────┘      └──────────┬───────────┘
                    │                           │
                    │                           │ Kafka consumers
@@ -57,7 +57,7 @@ export const architectureAscii = `
 │  │ chunks         │   │ chunks         │ ....  │ chunks         │            │
 │  └───────┬────────┘   └───────┬────────┘       └───────┬────────┘            │
 │          │                    │                        │                     │
-│          └──── replicated active state (quorum mode, RF=3)                   │
+│          └──── ~200 ingesters, each series on 3 (quorum 2)                   │
 └──────────────────────────────────┬───────────────────────────────────────────┘
                                    │ seal + upload
                                    ▼
@@ -72,8 +72,8 @@ export const architectureAscii = `
 │  │ └── meta.json               │                                             │
 │  └─────────────────────────────┘                                             │
 │                                                                              │
-│  Retention: raw 30d → 1m 6mo → 1h 2y → optional 1d 5y                        │
-│  Durable historical source for long-term retention and recovery              │
+│  Keep: raw 30d, 1m 6mo, 1h 2y, 1d 5y (~500 TB)                               │
+│  Durable source, stored once (S3 replicates blocks)                          │
 └───────────────────────────────┬──────────────────────────────────────────────┘
                                 │
                  ┌──────────────┴──────────────┐
@@ -85,8 +85,8 @@ export const architectureAscii = `
       │ Merge / compact     │        │ Serves historical   │
       │ immutable blocks    │        │ blocks from S3      │
       │                     │        │                     │
-      │ Type-aware rollups: │        │ Caches block        │
-      │ raw → 1m → 1h → 1d  │        │ indexes / metadata  │
+      │ Rollup builder:     │        │ Caches block        │
+      │ 10s → 1m → 1h → 1d  │        │ indexes / metadata  │
       │                     │        │ for query workers   │
       │ Writes compacted /  │        └──────────┬──────────┘
       │ rollup blocks back  │                   │
@@ -138,32 +138,4 @@ export const architectureAscii = `
                                             │ (silences,       │
                                             │  escalation)     │
                                             └──────────────────┘
-
-                         ┌─────────────────────┐
-                         │    Query Frontend   │
-                         │ cache / split /     │
-                         │ concurrency limits  │
-                         └──────────┬──────────┘
-                                    │ PromQL
-                                    ▼
-                         ┌─────────────────────┐
-                         │       Querier       │
-                         │ merge + HA dedup    │
-                         └──────────┬──────────┘
-                                    │
-                     ┌──────────────┴──────────────┐
-                     │                             │
-                     ▼                             ▼
-           ┌──────────────────┐          ┌──────────────────┐
-           │ Recent data      │          │ Historical data  │
-           │ Active Ingester  │          │ Store Gateway    │
-           │ memory + chunks  │          │ → S3 / GCS       │
-           └────────┬─────────┘          └────────┬─────────┘
-                    │                             │
-                    └──────────────┬──────────────┘
-                                   ▼
-                         ┌─────────────────────┐
-                         │ Aggregate results   │
-                         │ + HA dedup + return │
-                         └─────────────────────┘
 `;

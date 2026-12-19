@@ -16,7 +16,7 @@ export const diagram1 = `
                         └──────────┘  └──────────┘
                                   ▲
                           Node 2 seen in BOTH paths
-                          → strong read of latest write
+                          → read sees latest acked write
 
   Tune down W or R for lower latency; R + W ≤ N allows stale reads (AP-leaning).`;
 

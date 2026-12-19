@@ -749,6 +749,50 @@ export const content: ProblemContent = {
       "Track availability per leg of a multi-stop route by keying seat pools on journey segment.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Four threads book Tatkal with two Tatkal seats left. How does the design guarantee exactly two confirmations?",
+        answer: "bookTicket takes the ReentrantLock for that train and date from getSegmentLock before it reads the AtomicInteger for the quota. The read of preferredStock.get(), the addAndGet(-ticketCount) and the freeSeats.remove(0) calls all happen inside that one lock, so the check and the deduction cannot interleave. The first two threads deduct and get CONFIRMED, and the next two see stock below ticketCount, miss the General fallback and join waitlistQueues. The AtomicInteger is not what protects this. The lock is, and a different train never waits on it.",
+        level: "senior",
+      },
+      {
+        question: "A Tatkal PNR is waitlisted and a General ticket for the same train is cancelled. Does the Tatkal PNR get promoted?",
+        answer: "No. A waitlisted PNR keeps bookedUnderQuota as the preferred quota, and processWaitlistPromotions only reads quotas.get(waitlistedPNR.getBookedUnderQuota()). The General fallback exists only in bookTicket. So the freed General quota sits unused while the Tatkal PNR keeps waiting, and a later direct General booking could even take that seat first. If the policy says fallback applies to promotion too, the promotion loop must repeat the same two step check. The cost is that the fare was charged at the Tatkal rate and needs a refund of the difference.",
+        level: "senior",
+      },
+      {
+        question: "Is the waitlist strictly first come first served?",
+        answer: "Not strictly. processWaitlistPromotions walks the list in order and skips any PNR whose quota counter is below its passenger count, then continues to later entries. A party of four at the head is passed over when only one seat frees, and a single traveller behind it can be confirmed. This avoids blocking the queue but can starve large groups forever. For strict order, stop the loop at the first PNR that does not fit. A middle path is to let a later PNR jump ahead only a bounded number of times before the head must be served.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the refund slabs and the cancellation path without waiting or mocking a clock?",
+        answer: "cancelTicket receives both departureTime and cancelTime, and computeRefund is a pure function of fare and those two values, so no clock is involved. Cancel with exactly 48, 24 and 12 hours of gap and assert 90, 75 and 50 percent, and 11 hours for zero. Note that ChronoUnit.HOURS.between truncates, so 23 hours 59 minutes counts as 23 and falls in the 50 percent slab. Also cancel twice and assert IllegalStateException, and cancel a waitlisted PNR to prove it leaves the waitlist without touching seats or quota.",
+        level: "senior",
+      },
+      {
+        question: "initializeTrainRoute is given quotas that add up to more than the seat list. What goes wrong?",
+        answer: "The design assumes the quota counters always add up to the free seat count. If quotas total 6 and only 5 Seat objects exist, the sixth booking passes the quota check, deducts the AtomicInteger, and then freeSeats.remove(0) throws IndexOutOfBoundsException, leaving the quota decremented with no PNR stored. Validate in initializeTrainRoute that the sum equals totalSeats.size(). Also deduct after seats are taken, or restore the count in a catch, so a failure never leaves the two structures out of step.",
+        level: "senior",
+      },
+      {
+        question: "Business wants Tatkal tickets non refundable. Where does that change go and what gets in the way?",
+        answer: "computeRefund takes only fare and the two times, so it cannot see the quota. cancelTicket does have pnr.getBookedUnderQuota, so I would extract a RefundPolicy interface, pick the implementation by quota, and call it from cancelTicket. The catch is that bookedUnderQuota records where the seat was actually taken. A Tatkal request that fell back to General is stored as GENERAL, so it would get General refund rules. Decide whether policy follows the quota requested or the quota granted, and store the requested quota on PNR if it must follow the request.",
+        level: "staff",
+      },
+      {
+        question: "A Tatkal rush hits one popular train and date, and the booking service now runs on several machines. What breaks?",
+        answer: "The segment lock and all inventory maps live inside one JVM, so two machines would both sell the last seat. The lock key of train and date is also a single serialization point, so every Tatkal request for that train queues on it, which is acceptable only if the critical section stays short. Move the counters and seats into a database and make the booking one transaction, either with a row lock on the segment or a version check that retries. The cost is lower throughput per train, so add a request queue in front to smooth the burst.",
+        level: "staff",
+      },
+      {
+        question: "The route has several stops and a seat can be sold for part of the journey. What does the current model need?",
+        answer: "availableSeatsMap is one list of seats per train and date, so a seat is either free or taken for the whole trip. Partial journeys need occupancy per leg, for example each Seat with a bit set over legs, and a booking needs a seat free on every leg between boarding and destination. Quota counters would also be per leg, and promotion must check every leg. Taking the first seat with remove(0) no longer works because choosing seats well matters. The cost is a harder allocator that tries to keep long gaps free for later passengers.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Railway Booking System",
   order: 62,
   sections: [

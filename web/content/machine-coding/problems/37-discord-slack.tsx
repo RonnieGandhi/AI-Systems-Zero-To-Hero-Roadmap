@@ -181,7 +181,9 @@ class MessagingService {
 
     public void userLogin(String userId, String sessionId) {
         UserSession session = new UserSession(sessionId, userId);
-        activeSessions.put(userId, session);
+        UserSession previous = activeSessions.put(userId, session);
+        // A second login replaces the old session, so the old one must stop receiving messages
+        if (previous != null) unsubscribeEverywhere(previous);
         presenceManager.setPresence(userId, UserPresence.ONLINE);
 
         // Auto-subscribe to all workspace channels the user belongs to
@@ -197,11 +199,13 @@ class MessagingService {
     public void userLogout(String userId) {
         UserSession session = activeSessions.remove(userId);
         presenceManager.setPresence(userId, UserPresence.OFFLINE);
-        if (session != null) {
-            for (Workspace ws : workspaceRegistry.values()) {
-                for (Channel ch : ws.getChannels().values()) {
-                    ch.unsubscribe(session);
-                }
+        if (session != null) unsubscribeEverywhere(session);
+    }
+
+    private void unsubscribeEverywhere(UserSession session) {
+        for (Workspace ws : workspaceRegistry.values()) {
+            for (Channel ch : ws.getChannels().values()) {
+                ch.unsubscribe(session);
             }
         }
     }
@@ -424,7 +428,10 @@ export class MessagingService {
 
   public userLogin(userId: string, sessionId: string): void {
     const session = new UserSession(sessionId, userId);
+    const previous = this.activeSessions.get(userId);
     this.activeSessions.set(userId, session);
+    // A second login replaces the old session, so the old one must stop receiving messages
+    if (previous) this.unsubscribeEverywhere(previous);
     this.presenceManager.setPresence(userId, UserPresence.ONLINE);
 
     this.workspaceRegistry.forEach(ws => {
@@ -438,11 +445,13 @@ export class MessagingService {
     const session = this.activeSessions.get(userId);
     this.activeSessions.delete(userId);
     this.presenceManager.setPresence(userId, UserPresence.OFFLINE);
-    if (session) {
-      this.workspaceRegistry.forEach(ws => {
-        ws.channels.forEach(ch => ch.unsubscribe(session));
-      });
-    }
+    if (session) this.unsubscribeEverywhere(session);
+  }
+
+  private unsubscribeEverywhere(session: UserSession): void {
+    this.workspaceRegistry.forEach(ws => {
+      ws.channels.forEach(ch => ch.unsubscribe(session));
+    });
   }
 
   public postMessage(wsId: string, chId: string, senderId: string, text: string): void {
@@ -640,7 +649,11 @@ class MessagingService:
     def user_login(self, user_id: str, session_id: str):
         with self._lock:
             session = UserSession(session_id, user_id)
+            previous = self.active_sessions.get(user_id)
             self.active_sessions[user_id] = session
+            # A second login replaces the old session, so the old one must stop receiving messages
+            if previous:
+                self._unsubscribe_everywhere(previous)
             self.presence_manager.set_presence(user_id, UserPresence.ONLINE)
 
             for ws in self.workspace_registry.values():
@@ -653,9 +666,12 @@ class MessagingService:
             session = self.active_sessions.pop(user_id, None)
             self.presence_manager.set_presence(user_id, UserPresence.OFFLINE)
             if session:
-                for ws in self.workspace_registry.values():
-                    for ch in ws.channels.values():
-                        ch.unsubscribe(session)
+                self._unsubscribe_everywhere(session)
+
+    def _unsubscribe_everywhere(self, session: UserSession):
+        for ws in self.workspace_registry.values():
+            for ch in ws.channels.values():
+                ch.unsubscribe(session)
 
     def post_message(self, ws_id: str, ch_id: str, sender_id: str, text: str):
         ws = self.get_workspace(ws_id)
@@ -724,14 +740,58 @@ export const content: ProblemContent = {
     patterns: [
       { pattern: "Observer", where: "`Channel` is the topic and `publish()` calls every `MessageSubscriber`, so the sender never knows who is online." },
       { pattern: "Single Responsibility", where: "`PresenceManager` and `ReadReceiptTracker` keep status and receipts off the fan-out path." },
-      { pattern: "Mediator", where: "`MessagingService` is the hub coordinating workspaces, sessions and channels." },
+      { pattern: "Facade", where: "`MessagingService` is the single entry for login, logout and posting, hiding workspace, channel, presence and receipt wiring." },
     ],
     keyIdea: "A `UserSession` is itself a `MessageSubscriber`. Login subscribes it to every member channel and logout unsubscribes it, so being subscribed means being online and fan-out needs no online-user lookup.",
-    hazard: "Users join and leave while `publish()` iterates. `Channel` keeps `activeSubscribers` in a concurrent key set and history in a `CopyOnWriteArrayList`, so reads never block appends. Channels with 10,000+ members fan out on background threads.",
+    hazard: "Users join and leave while `publish()` iterates. `Channel` keeps subscribers in a concurrent key set and history in a `CopyOnWriteArrayList`, so reads never block appends. `userLogin` first unsubscribes any old session.",
     extensions: [
       "Offline members: queue undelivered messages in a notification store and replay them on the next `userLogin()`.",
       "Unread badges: compare each user's last-read id in `ReadReceiptTracker` with the tail of channel history.",
       "Private channels and DMs: check membership inside `Channel.subscribe()` so login only subscribes allowed users.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why is UserSession a MessageSubscriber, and what does that buy you?",
+        answer: "It makes subscription the same thing as being online. userLogin subscribes the session to every channel of each workspace the user belongs to, and userLogout unsubscribes it, so Channel.publish never looks up who is online. It just walks activeSubscribers. The cost is that every login touches every channel, which is slow for a user in thousands of channels, and there is no place for a user who is offline, so their messages are not delivered at all.",
+        level: "senior",
+      },
+      {
+        question: "Two logins for the same user arrive at the same time. What can go wrong?",
+        answer: "Both call activeSessions.put, so one gets the other's session back as previous and unsubscribes it. But the first login may still be in its subscribe loop. The sequence can end with the old session subscribed again after it was removed, so the user gets duplicate messages from a ghost session. The map is safe but the login steps are not atomic. A per user lock, or a subscribe step that checks that the session is still the current one, fixes it.",
+        level: "staff",
+      },
+      {
+        question: "Users want to be logged in on phone and laptop together. What do you change?",
+        answer: "activeSessions maps one userId to one UserSession, and userLogin kicks out the previous one. I would change it to a map from userId to a set of sessions keyed by sessionId, and make logout take a sessionId. Presence then becomes ONLINE while any session exists, so setPresence to OFFLINE should only run when the last session leaves. Channel and publish need no change, because each session is already its own subscriber.",
+        level: "senior",
+      },
+      {
+        question: "A large channel has a slow subscriber. How does that hurt publish, and how do you fix it?",
+        answer: "Channel.publish calls sub.onMessage inline on the posting thread, so one slow session delays the sender and every subscriber after it in the iteration. Because the history add happens first, the message is stored, but the caller waits. I would give each UserSession its own bounded queue and have onMessage only enqueue, with a separate delivery thread draining it. The new failure mode is a full queue, where you drop the oldest or disconnect the session.",
+        level: "staff",
+      },
+      {
+        question: "How do you support offline users so they see missed messages?",
+        answer: "History already exists in Channel, so no new storage is needed for the messages. ReadReceiptTracker holds each user's last read message id per channel. On userLogin I would compare that id with the channel history and replay the messages after it. Today getHistory copies the whole list, so I would add a method that returns messages after an id. The catch is that the sender's own post is marked read, and the receipt is stored only as an id, which needs ordered ids to compare.",
+        level: "senior",
+      },
+      {
+        question: "Why does postMessage check membership in Workspace and not in Channel.publish?",
+        answer: "Workspace owns the member set, and MessagingService is the facade that wires the checks, so the rule sits at the entry point and Channel stays a plain topic. The weakness is that membership is workspace wide, so a private channel would still accept any workspace member. For private channels and direct messages I would add an allowed member check in Channel.subscribe and in publish. Then login only subscribes users who may read it.",
+        level: "senior",
+      },
+      {
+        question: "How would you test fan out and unsubscribe on logout deterministically?",
+        answer: "Use a recording MessageSubscriber that stores the messages it receives, subscribe it to a Channel, call publish, and assert the list. For logout, call userLogin then userLogout and publish again, then assert that nothing arrives. For the race, run publish in one thread while another subscribes and unsubscribes in a loop, and assert there is no ConcurrentModificationException, since the concurrent key set allows it. Message ids come from UUID, so tests should assert on content.",
+        level: "senior",
+      },
+      {
+        question: "Moving to many chat servers, which parts of this design stop working?",
+        answer: "Everything keyed by an in memory map becomes local. activeSubscribers only knows sessions connected to this process, so a post on server A never reaches a user on server B. I would keep Channel history in a database and have publish write there and push to a pub sub topic per channel, with each server subscribing for its local sessions. Presence and ReadReceiptTracker move to a shared store. Message order then comes from a per channel sequence number, not the local list order.",
+        level: "staff",
+      },
     ],
   },
   title: "Discord / Slack (Messaging)",
@@ -746,9 +806,9 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Real-time Message Broker (Pub-Sub)</strong>: Publish messages to channels and broadcast them to connected subscribers instantly.</li>
-              <li><strong>Workspace & Channel Trees</strong>: Organise groups, public channels, private channels, and direct messages (DMs).</li>
-              <li><strong>Session Management</strong>: Map active browser or device socket handles to online users.</li>
+              <li><strong>Real-time Message Broker (Pub-Sub)</strong>: Publish messages to a channel and call every subscribed session in the same thread.</li>
+              <li><strong>Workspace & Channel Trees</strong>: Group channels under a workspace and let only workspace members post. Private channels and DMs are extensions.</li>
+              <li><strong>Session Management</strong>: Keep one active session per user, subscribe it on login and unsubscribe it on logout or when a newer login replaces it.</li>
               <li><strong>Read Receipt Tracker</strong>: Keep track of the last read message ID per user per channel dynamically.</li>
             </ul>
           </section>
@@ -850,10 +910,10 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Observer Pattern (Channel Pub-Sub)</strong>:
-              Decoupling publishers (users posting messages) from observers (connected subscriber client sessions) enables instant message delivery, satisfying Open-Closed Principle.
+              <code>Channel</code> notifies every <code>MessageSubscriber</code> without knowing who they are, so the poster is decoupled from the connected sessions and a new subscriber type needs no change to <code>Channel</code>.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Channel</code> handles message lists and notifications; <code>SessionManager</code> tracks online status; <code>PresenceService</code> manages heartbeat monitors.
+              <code>Channel</code> owns history and fan-out, <code>PresenceManager</code> owns presence state and watchers, <code>ReadReceiptTracker</code> owns last-read ids, and <code>MessagingService</code> only wires them together.
             </li>
           </ul>
         </div>
@@ -867,16 +927,16 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
         <div className="stack-md">
           <p>The engine of a chat system is message fan-out: one post must reach every connected member of a channel, and only the connected ones. The clean way to model this is publish-subscribe, where the channel is the topic and each live session is a subscriber.</p>
           <h3>The Channel As A Topic</h3>
-          <p>A channel keeps two things: an append-only history and a set of active subscribers. Publishing a message appends it to history and then iterates the subscriber set, calling each one. This decouples the sender completely from the receivers; the poster never knows who is online, and a subscriber never knows who sent what, which is exactly the Observer pattern applied to messaging.</p>
+          <p>A channel keeps two things: an append-only history and a set of active subscribers. Publishing a message appends it to history and then iterates the subscriber set, calling each one. This decouples the sender completely from the receivers. The poster never knows who is online, and a subscriber is just called with the message, which is exactly the Observer pattern applied to messaging.</p>
           <h3>Subscription Follows The Session Lifecycle</h3>
-          <p>The aha moment is that a user session is itself a subscriber. When a user logs in, the service creates a session and subscribes it to every channel in the workspaces they belong to, so they immediately start receiving live traffic. When they log out, the same session is unsubscribed everywhere and their presence flips to offline. Because membership in the subscriber set is what determines delivery, there is no separate online-user lookup on the hot path; being subscribed is being online.</p>
+          <p>The aha moment is that a user session is itself a subscriber. When a user logs in, the service creates a session and subscribes it to every channel in the workspaces they belong to, so they immediately start receiving live traffic. When they log out, the same session is unsubscribed everywhere and their presence flips to offline. Logging in again while a session exists replaces it and unsubscribes the old one first. Because membership in the subscriber set is what determines delivery, there is no separate online-user lookup on the hot path, because being subscribed is being online.</p>
           <ol>
             <li>Login creates a session and subscribes it to all member channels.</li>
             <li>Posting validates membership, appends to history, and fans out to subscribers.</li>
             <li>The sender is auto-marked as having read the message just posted.</li>
-            <li>Logout unsubscribes the session from every channel and clears presence.</li>
+            <li>Logout unsubscribes the session from every channel and sets presence to OFFLINE.</li>
           </ol>
-          <p>Read receipts and presence ride alongside as independent maps. A receipt is just the last message id a user has seen per channel, and presence is a small state map with optional watchers, so neither slows down the core fan-out loop.</p>
+          <p>Read receipts and presence ride alongside as independent maps. A receipt is just the last message id a user has seen per channel, and presence is a small state map with optional watchers that are only printed in the blueprint. Neither slows down the core fan-out loop. Channels or members added after a user logs in are not subscribed until that user logs in again.</p>
         </div>
       ),
     },
@@ -888,16 +948,16 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Message Transmission & Fan-Out</h3>
           <ol>
-            <li>Rider publishes message: <code>sendMessage(userId, channelId, text)</code>.</li>
-            <li>Assign sequential ID number to message to guarantee ordering.</li>
-            <li>Write message to persistent history logs in database.</li>
-            <li>Fetch active subscriber connections from <code>SessionManager</code>.</li>
-            <li>Iterate and deliver payloads concurrently:
+            <li>A member posts a message: <code>postMessage(workspaceId, channelId, senderId, text)</code>.</li>
+            <li>The service rejects the post if the workspace is unknown or the sender is not a member, or if the channel does not exist.</li>
+            <li>Create a <code>Message</code> with a short random id and append it to the channel&rsquo;s in-memory history.</li>
+            <li>Iterate the channel&rsquo;s <code>activeSubscribers</code> and call <code>onMessage</code> on each one:
               <ol type="a">
-                <li>If the subscriber is online, push the message through their active session connection.</li>
-                <li>If offline, queue the message in the notification service database for later delivery.</li>
+                <li>Only logged-in sessions are subscribed, so they receive the message immediately.</li>
+                <li>Offline members receive nothing and there is no queue, which is an extension.</li>
               </ol>
             </li>
+            <li>Mark the message as read for the sender in <code>ReadReceiptTracker</code>.</li>
           </ol>
         </div>
       ),
@@ -909,11 +969,13 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When thousands of users post, subscribe, and query presence statuses concurrently across large channels:
+            Thousands of users may post, log in, log out and query presence at once, even in the same large channel.
           </p>
           <ul>
-            <li><strong>Copy-On-Write Message History</strong>: Use thread-safe historical lists (e.g., <code>CopyOnWriteArrayList</code>) to allow seamless reads while messages are appended.</li>
-            <li><strong>Asynchronous Fan-out Executors</strong>: Offload message broadcasts for large channels (10,000+ members) to asynchronous background threads to avoid blocking the main API thread.</li>
+            <li><strong>Concurrent collections in Java</strong>: <code>Channel</code> keeps subscribers in <code>ConcurrentHashMap.newKeySet()</code> and history in a <code>CopyOnWriteArrayList</code>, so <code>publish</code> can iterate while others subscribe or append. Each append copies the history array, which is simple but costly for long histories. Workspaces, sessions, presence and receipts live in <code>ConcurrentHashMap</code> instances.</li>
+            <li><strong>Locks in Python</strong>: Each Python <code>Channel</code>, <code>Workspace</code>, <code>PresenceManager</code>, <code>ReadReceiptTracker</code> and the service hold a <code>Lock</code>. <code>Channel.publish</code> delivers to subscribers while holding the channel lock, so a slow subscriber blocks that channel.</li>
+            <li><strong>TypeScript</strong>: The TypeScript blueprint is single-threaded and uses plain maps and sets.</li>
+            <li><strong>Known limitation</strong>: Fan-out is synchronous on the posting thread. A production system would hand large channels to an executor or a message queue.</li>
           </ul>
         </div>
       ),
@@ -949,7 +1011,7 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> powers the channel-to-subscriber message fan-out.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/mediator" className="content-internal-link">Mediator</Link> frames the service as the hub coordinating users and channels.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade</Link> frames <code>MessagingService</code> as the single entry point over workspaces, channels, presence and receipts.</li>
           </ul>
         </div>
       ),

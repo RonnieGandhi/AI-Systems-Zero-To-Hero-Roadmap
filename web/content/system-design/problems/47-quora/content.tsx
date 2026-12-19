@@ -10,10 +10,10 @@ const capacityRows = [
   { metric: "Questions asked / day", calculation: "Given", value: "500K" },
   { metric: "Answers posted / day", calculation: "Given", value: "2M" },
   { metric: "Votes / day", calculation: "Given", value: "50M" },
-  { metric: "Feed views / sec", calculation: "Peak planning target", value: "~30K" },
-  { metric: "Search queries / sec", calculation: "Peak planning target", value: "~10K" },
-  { metric: "Avg answer size", calculation: "Given", value: "2 KB" },
-  { metric: "Total content storage", calculation: "Given current corpus", value: "1 TB questions + 4 TB answers" },
+  { metric: "Feed views / sec", calculation: "About 10 feed views per DAU per day = 1B ÷ 86,400 = ~11.6K average, then a ~2.6x peak factor (planning assumption)", value: "~30K" },
+  { metric: "Search queries / sec", calculation: "About 3 searches per DAU per day = 300M ÷ 86,400 = ~3.5K average, then a ~3x peak factor (planning assumption)", value: "~10K" },
+  { metric: "Avg question / answer size", calculation: "Given", value: "2 KB each" },
+  { metric: "Total content storage", calculation: "Given current corpus: 500M questions x 2 KB and about 2B answers x 2 KB, before indexes and replicas", value: "1 TB questions + 4 TB answers" },
 ];
 
 const quoraApiInterface = `export type QuestionId = string;
@@ -283,7 +283,8 @@ CREATE TABLE questions (
     question_id              BIGINT NOT NULL PRIMARY KEY,
     author_id                BIGINT NOT NULL,
     title                    VARCHAR(500) NOT NULL,
-    body                     TEXT,
+    details                  TEXT,
+    current_revision_id      BIGINT NOT NULL DEFAULT 1,
     slug                     VARCHAR(500) NOT NULL,
     view_count               BIGINT DEFAULT 0,
     answer_count             BIGINT DEFAULT 0,
@@ -295,7 +296,7 @@ CREATE TABLE questions (
     canonical_question_id    BIGINT NULL,
     created_at               TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at               TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FULLTEXT INDEX idx_search (title, body),
+    FULLTEXT INDEX idx_search (title, details),
     INDEX idx_author (author_id),
     INDEX idx_canonical (canonical_question_id)
 );
@@ -314,7 +315,10 @@ CREATE TABLE answers (
     body                     TEXT NOT NULL,
     upvotes                  BIGINT DEFAULT 0,
     downvotes                BIGINT DEFAULT 0,
+    rank_upvotes             BIGINT DEFAULT 0,  -- votes from accounts older than 7 days, the Wilson input
+    rank_downvotes           BIGINT DEFAULT 0,
     wilson_score             DOUBLE DEFAULT 0,
+    current_revision_id      BIGINT NOT NULL DEFAULT 1,
     is_accepted              BOOLEAN DEFAULT FALSE,
     moderation_status        ENUM('visible','quarantined','removed') DEFAULT 'visible',
     created_at               TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -329,6 +333,7 @@ CREATE TABLE votes (
     target_type              ENUM('question','answer') NOT NULL,
     target_id                BIGINT NOT NULL,
     vote_type                ENUM('up','down') NOT NULL,
+    counts_for_rank          BOOLEAN NOT NULL,  -- set at write time from account age (7 days)
     created_at               TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at               TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (question_id, target_type, target_id, user_id),
@@ -338,6 +343,7 @@ CREATE TABLE votes (
 -- For target_type='question', target_id equals question_id.
 -- For target_type='answer', question_id identifies the parent question.
 -- This keeps vote records related to a question within the same question based shard.
+-- A request that names only an answer_id resolves its question_id through a Vitess lookup vindex.
 
 CREATE TABLE answer_requests (
     question_id              BIGINT NOT NULL,
@@ -417,7 +423,8 @@ CREATE TABLE idempotency_records (
 const redisQuora = `# Derived vote counters for fast reads. MySQL vote rows and counters are authoritative.
 HSET vote_count:{type}:{id} up 153 down 4
 
-# Wilson score sorted set for rank ordering within a question
+# Rank order within a question: rank_score = wilson_score x expertise multiplier (1.0 to 1.5).
+# MySQL falls back to ordering by wilson_score alone when this key is missing.
 ZADD answer_order:{question_id} 0.892 a-552190
 ZADD answer_order:{question_id} 0.741 a-552191
 
@@ -475,13 +482,13 @@ const feedGenerationDesign = `Feed generation candidate sources:
 
 Hybrid feed model:
   1. Read recent candidate IDs from derived topic and author activity indexes rather than scattering across every question shard
-  2. For creators and topics whose follower fan out fits the write budget, push content IDs into follower feed caches through bounded Kafka consumer batches. Partition very large follower sets into bounded buckets so one hot key does not overwhelm a single worker.
+  2. For creators and topics under about 5,000 followers (the write budget), push content IDs into follower feed caches through bounded Kafka consumer batches. Partition very large follower sets into bounded buckets so one hot key does not overwhelm a single worker.
   3. For high follower creators or topics, suppress synchronous fan out and merge recent activity during feed reads
   4. Merge candidates, apply ranking and visibility filters, deduplicate content, and return the top 50 items
   5. Store precomputed content IDs and rank scores in Redis feed:{user_id} with a 5-minute TTL
 
 Push mitigation for prolific authors:
-  Define a high follower creator as an account whose follower count makes synchronous fan out exceed the configured write budget.
+  A high follower creator is an account above the 5,000 follower threshold, where one event would cost more than 5,000 feed writes.
   When such a creator writes an answer, append the answer reference to the author activity index and relevant topic indexes. Followers merge that activity dynamically during read time feed aggregation.`
 
 const questionDedupPipeline = `Sample input:
@@ -491,7 +498,7 @@ const questionDedupPipeline = `Sample input:
     "Best first programming language to learn?"
 
 Real time deduplication pipeline:
-  1. On question submission: generate dense vector embedding using BERT or sentence-transformers
+  1. On question submission: generate a dense vector embedding with a sentence-transformers model (about 100 to 200 ms)
   2. Perform Approximate Nearest Neighbor (ANN) search against indexed question embeddings in Faiss or Milvus
   3. If cosine similarity exceeds the tuned 0.85 threshold: prompt the user with "Similar question already exists"
   4. User selection: merge into the existing question or confirm their submission is distinct
@@ -503,7 +510,8 @@ Consolidation benefit:
 Vector index sizing:
   Storage: question_embeddings collection in Milvus (768-dimensional vectors across 500M entries)
   Raw vector payload: 500M x 768 x 4 bytes ≈ 1.536 TB before ANN index structures, metadata, and replicas
-  Latency: ~10ms retrieval for top-5 candidate matches as an illustrative benchmark target`;
+  Latency: ~10ms retrieval for top-5 candidate matches as an illustrative benchmark target (not measured)
+  Query volume is small (about 6 questions per second), so the cost driver is index size and replicas, not QPS`;
 
 const voteConcurrencyExplainer = `Concurrent vote collision trace:
   T=0: upvotes=100, downvotes=4
@@ -520,9 +528,9 @@ Mitigation strategy: Atomic transaction
 Score reconciliation pipeline:
   1. Relational database records the user's vote and updates the target counters atomically without a read modify write race.
   2. The same transaction handles vote direction changes by decrementing the old counter and incrementing the new counter.
-  3. An asynchronous worker recomputes wilson_score from the updated (upvotes, downvotes) totals.
-  4. Redis vote counters and answer_order sorted sets are refreshed from authoritative database state.
-  5. Score recomputations execute in 30-second batches rather than firing per individual vote event.`;
+  3. Only votes with counts_for_rank = true (accounts older than 7 days) change rank_upvotes and rank_downvotes.
+  4. An asynchronous worker recomputes wilson_score from (rank_upvotes, rank_downvotes) in 30-second batches for hot questions, not per vote.
+  5. Redis vote counters and answer_order sorted sets are refreshed from authoritative database state after commit.`;
 
 const ssrTradeoffs = `Client Side Rendering (Single Page Application):
   Execution flow: Web crawler requests HTML, receives an empty shell div, and must execute JavaScript to render content.
@@ -568,7 +576,7 @@ Pipeline stages:
 const ftRows = [
   {
     concern: "Vote manipulation",
-    solution: "Enforce rate limits per IP and account while counting ranking weight only from accounts older than 7 days",
+    solution: "Enforce rate limits per IP and account, count only votes from accounts older than 7 days toward ranking (counts_for_rank), and quarantine an answer that gains over 1,000 upvotes in 10 minutes from younger accounts",
   },
   {
     concern: "Duplicate votes",
@@ -631,87 +639,113 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     preamble: {
       prompt:
-        "Design Quora, a large scale Q&A platform where users ask questions, write answers, upvote quality responses, and follow topics. Support 100M DAU with a read heavy workload of 30K feed views per second and 10K search queries per second, establishing quality answer ranking as the core differentiator.",
+        "Design Quora, a Q&A platform with 100M daily active users who ask about 500K questions and post about 2M answers a day, cast 50M votes a day, follow topics, and search. The load is read heavy, about 30K feed views per second and 10K searches per second at peak, and the product depends on ranking good answers first and on public pages that search engines can index.",
       clarifyingQuestions: [
         {
-          question: "Should we deduplicate semantically similar questions at submission time?",
-          why: "Ingesting 500K questions daily with semantic overlap fragments knowledge. Deduplication uses embedding similarity comparisons while balancing submission latency.",
+          question: "Should a new question be checked against existing ones before it is stored?",
+          why: "At 500K new questions a day, near-duplicates split answers and votes across threads. A submission-time embedding lookup costs a few hundred milliseconds on one request path that runs only about 6 times a second, so it is cheap to add, but it needs a vector index over about 500M questions.",
         },
         {
-          question: "How should answers be ranked: using raw upvotes, a Wilson score confidence interval, or author domain expertise?",
-          why: "Raw upvotes favor controversial answers with high downvote ratios. Wilson score intervals handle low sample sizes gracefully, and expertise weighting elevates domain authorities.",
+          question: "How are answers ordered: raw upvotes, a Wilson lower bound, or expertise weighted?",
+          why: "Upvotes minus downvotes lets a controversial answer with 500 up and 400 down beat a clean 90 up and 10 down one. A Wilson lower bound rewards both approval ratio and sample size, and an expertise multiplier then adds author credibility.",
         },
         {
-          question: "Is search engine optimization and web crawlability a first class requirement?",
-          why: "Quora derives significant organic reach from indexed Q&A pages. CDN edge caching TTLs and server side rendering directly determine search engine indexing success.",
+          question: "Is search engine traffic a first class requirement?",
+          why: "Public question pages are the main acquisition channel. That forces server rendered HTML, canonical URLs, redirects for merged questions, and an edge cache whose invalidation is tied to commits.",
         },
         {
-          question: "How should timeline feeds be delivered: via pull on load or push fan-out for followed topics?",
-          why: "Baseline browsing traffic is read dominant (1M non feed and non search reads per minute vs 10K answer writes per minute). Dedicated feed and search capacity is modeled separately, and hybrid fan out isolates prolific authors from high volume updates.",
+          question: "Is the home feed pushed to followers, pulled on load, or both?",
+          why: "Pure push wastes writes on inactive followers and explodes for authors with huge audiences. Pure pull cannot meet a 500 ms p99 at 30K feed views per second. The answer sets the follower threshold for hybrid fan-out.",
+        },
+        {
+          question: "Do votes from brand new accounts count the same as votes from established ones?",
+          why: "Vote rings are the main attack on a ranking product. If new accounts count fully, a burst of 1,000 votes in 10 minutes can lift a fresh answer to the top, so the vote path needs an account-age rule from the start.",
         },
       ],
       inScope: [
-        "Question deduplication",
-        "Answer ranking",
-        "Topic graph",
-        "Expertise scoring",
-        "Knowledge base search",
-        "Capacity estimation with shown math",
+        "Question submission with embedding based duplicate detection and merging",
+        "Answer ranking by Wilson lower bound with an expertise multiplier",
+        "Atomic votes with idempotent retries and abuse resistant ranking input",
+        "Hybrid push and pull home feed over topics, questions and authors",
+        "Elasticsearch search fed by change data capture, with a 30 second freshness target",
+        "Server rendered public pages behind a CDN, with commit driven invalidation",
+        "Revision history for edits with optimistic concurrency",
       ],
       outOfScope: [
-        "Full ads auction and monetization stack",
-        "Building the full moderation infrastructure at scale beyond the basic moderation integration described here",
+        "Ads auction and monetization",
+        "The full moderation stack beyond the quarantine and review hooks described here",
         "Direct messaging and private chat",
+        "Spaces and communities beyond topic follows",
       ],
       assumptions: [
-        "100M DAU, 500K questions asked per day, 2M answers posted per day, and 50M votes recorded per day",
-        "Feed and search p99 latency must stay below 500ms, and Elasticsearch CDC index freshness lag must remain under 30 seconds",
-        "Read heavy traffic profile with 30K feed views per second compared to approximately 100 peak content writes per second",
+        "100M DAU and 300M MAU, 500K questions, 2M answers and 50M votes per day, about 2 KB per question or answer",
+        "About 10 feed views and 3 searches per DAU per day, so about 30K feed views and 10K searches per second at peak (planning peak factors of about 2.6x and 3x)",
+        "About 100 content writes and 1,500 votes per second at peak",
+        "Feed and search p99 under 500 ms, search index freshness under 30 seconds, and 99.99% availability for public reads",
+        "About 500M questions already stored, giving 1 TB of questions, 4 TB of answers and a 5 TB search index",
       ],
     },
     probes: [
       {
-        question: "How do you catch duplicate questions before fragmenting the knowledge base?",
+        question: "How do you catch a duplicate question before it fragments the answers?",
         answer:
-          "On question submission, the service embeds the title and body using a sentence transformer model, then executes an approximate nearest neighbor search against Milvus or Faiss. If cosine similarity exceeds 0.85, the UI suggests existing questions before writing a new record. Asynchronous deduplication pipelines handle post-creation merges. The trade-off balances roughly 200ms of embedding latency during submission against fragmented knowledge graphs across 500K daily questions.",
+          "On submit the service embeds the title and details with a sentence-transformer model, then runs an approximate nearest neighbor search against a vector index of all stored questions in Milvus or Faiss. A cosine similarity above a tuned threshold of 0.85 shows the asker the existing questions and lets them merge or confirm that theirs is distinct. Only about 6 questions per second arrive, so the extra 100 to 200 ms of embedding time is paid on a rare path. The real cost is the index, because 500M vectors of 768 float32 values are about 1.5 TB raw before graph structure and replicas. A false positive blocks a legitimate question, so the prompt is a suggestion and never an automatic merge. A confirmed merge sets status to merged with a canonical_question_id and serves a 301 from the old URL, which keeps the inbound SEO links alive.",
         level: "senior",
       },
       {
-        question: "Why Wilson score instead of raw upvotes for answer ranking?",
+        question: "Why a Wilson lower bound instead of upvotes minus downvotes?",
         answer:
-          "Wilson score confidence intervals model feedback statistically, preventing single-vote answers from ranking above established responses. Redis sorted sets under answer_order:{question_id} order answers by wilson_score. Incoming votes increment Redis counters atomically, followed by asynchronous flushes to MySQL. Ranking blends the Wilson score with author topic expertise and temporal recency decay, penalizing controversial answers with high downvote ratios.",
+          "Subtraction ranks a split answer with 500 up and 400 down (score 100) above a clean 90 up and 10 down answer (score 80). A single upvote on a new answer looks like 100% approval. The Wilson lower bound at 95% confidence (z = 1.96) penalizes small samples and low ratios: 1 up and 0 down scores about 0.21, 90 up and 10 down scores about 0.83, and 500 up and 400 down scores about 0.52. The ranking service recomputes the score for hot questions every 30 seconds instead of on every vote, which trades up to 30 seconds of ranking lag for far fewer writes. The cost is that a brand new strong answer starts low and needs votes to rise, which the expertise multiplier softens for credible authors.",
         level: "senior",
       },
       {
-        question: "How does the topic graph power feeds and expertise?",
+        question: "Two users vote on the same answer at the same moment, and one user flips from down to up. How do you keep the counts right?",
         answer:
-          "The relationship graph connects users, topics, and questions stored within relational topic_follows and question_topics tables. Feed generation executes a union across recent questions in followed topics and answers by followed contributors. Topic expertise tallies accepted answers and positive votes per topic, using recursive CTEs or offline Spark jobs to maintain precomputed expertise scores.",
+          "The vote row and the counter change commit in one MySQL transaction on the shard that owns the question. The composite primary key (question_id, target_type, target_id, user_id) rejects a second vote from the same user, and a flip is one UPDATE that moves one unit from downvotes to upvotes. The counter update is an in-database increment, never a read-modify-write in application code, so two concurrent upvotes both land. Redis vote_count and answer_order are derived and refreshed after commit, and a cache loss only costs a rebuild. At 1,500 votes per second overall a row is rarely hot, but a viral answer taking several hundred votes per second would serialize on one row lock, so such rows move to eight sharded counters that are summed on read.",
         level: "senior",
       },
       {
-        question: "How do you score author expertise without gaming?",
+        question: "How does the home feed work for an author with 5 million followers?",
         answer:
-          "Per-user per topic scores derive from verified credentials, accepted answers, and upvote ratios in specific tags. Scores reside in Redis under expertise:{user_id}:{topic} as tunable multipliers, with 1.0 to 3.0 used as an illustrative range. Inactive contributors experience exponential score decay over time, preventing drive by viral answers from outranking verified authorities. Scores are computed offline through daily Spark pipelines and cached for online inference.",
+          "Fan-out is hybrid with a threshold of about 5,000 followers. Below it, a Kafka consumer pushes the content ID into each follower's feed:{user_id} sorted set in bounded batches, which at the 100 per second peak write rate and a typical audience of a few hundred stays in the tens of thousands of Redis writes per second. Above it, nothing is pushed and the item is appended to author_activity and topic indexes, which the feed service merges at read time. Pushing one answer to 5M followers would be 5M writes for a single event, mostly to people who never open the app. The trade-off is that a read for a user who follows several large accounts does extra merging, so the merge is capped and the top 50 items are cached for 5 minutes. A cache miss rebuilds from the derived indexes without scattering reads across question shards.",
+        level: "senior",
+      },
+      {
+        question: "Why Elasticsearch fed by CDC instead of MySQL FULLTEXT, and what happens when the index lags?",
+        answer:
+          "FULLTEXT is fine for a prototype, but at 10K searches per second over 5 TB with BM25 relevance, language analyzers and engagement reranking it would load the same primaries that serve writes. Debezium reads the binlog (or the Vitess stream) into Kafka and an indexer writes to Elasticsearch, so search load never touches MySQL and a freshness lag under 30 seconds is the SLO. A 5 TB index at about 50 GB per shard is about 100 primary shards, and routing by topic keeps most queries off the full set. If the indexer falls behind, results are stale but still correct. If the cluster goes red because primary shards are missing, results are partial, so the fallback serves cached top queries from Redis and a bounded database query for emergencies.",
+        level: "senior",
+      },
+      {
+        question: "How do you stop a ring of new accounts from pushing a fresh answer to the top?",
+        answer:
+          "Each vote row records whether its account is older than 7 days at write time, and only those votes feed the rank counters that the Wilson score reads. Younger accounts still see their vote counted in the displayed totals. Velocity detection then watches for an answer that gets over 1,000 upvotes within 10 minutes from accounts under 7 days old and quarantines it from top ranking until review. Per-IP and per-account rate limits slow the burst itself. The trade-off is that genuine new users have less influence, and a patient attacker can age accounts, so the account-age rule is combined with the velocity signal and not used alone.",
         level: "staff",
       },
       {
-        question: "MySQL FULLTEXT vs Elasticsearch for Quora-scale search?",
+        question: "How do you compute author expertise without it being gamed or stale?",
         answer:
-          "Database full text indexing can be sufficient for early workloads with simple relevance needs, but a dedicated Elasticsearch cluster is preferable once multi signal ranking, language analysis, and horizontal search scaling are required. Elasticsearch clusters provide multi language analyzers, custom function scoring, and horizontal replica scaling supporting 10K queries per second. Debezium CDC tails the database binlog to keep index freshness lag under 30 seconds.",
+          "A daily Spark job computes a per-user, per-topic score from accepted answers, upvote ratio on answers in that topic, and verified credentials, with exponential decay for inactivity. The result is a bounded multiplier between 1.0 and 1.5 and is cached in Redis under expertise:{user_id}:{topic}. The ranking service writes rank_score = wilson_score x multiplier into answer_order:{question_id}. Bounding the multiplier means credibility can break ties and nudge but cannot lift a poor answer over a strong one. The price is a score that is up to a day old, which is acceptable for slow-moving credibility.",
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10x?",
+        question: "Two editors save the same answer at once. How do you keep both safe?",
         answer:
-          "Elasticsearch clusters are the first scaling concern in this scenario when search throughput approaches the illustrative 100K queries per second target over 5 TB of index data. Mitigations include topic based index sharding, dedicated query replicas, and caching top 1,000 frequent queries in Redis. The secondary bottleneck is timeline generation for users following hundreds of topics, which is handled through derived indexes, bounded Kafka fan out, and read time merging for high follower sources.",
-        level: "senior",
+          "Every edit carries baseRevisionId, the revision the editor started from. The write inserts a content_revisions row and advances current_revision_id only if it still equals the base, inside one transaction on the question's shard. The loser gets a conflict and sees the other revision to merge manually, so no silent overwrite occurs. Restoring an old revision is a new revision whose snapshot copies the old one, so history only grows. After commit, the Redis and Elasticsearch copies and the CDN page are invalidated through the change stream.",
+        level: "staff",
+      },
+      {
+        question: "What breaks first at 10x traffic, and what do you add?",
+        answer:
+          "Search breaks first. At 100K searches per second over the same corpus, each query can touch many of the roughly 100 primary shards, so total shard-level work reaches into the millions of operations per second. The first moves are more replicas and topic routing so most queries hit a subset, and a Redis cache for the top 1,000 queries. Second is feed generation for users who follow hundreds of topics, which is where derived indexes and bounded fan-out matter. Third is vote counters on viral answers, handled by sharded counters. MySQL reads are protected by Redis and the CDN, so those scale last.",
+        level: "staff",
       },
     ],
     evolution: [
       {
         phase: "Phase 1: MVP with Relational Storage and Basic Search",
         description:
-          "Questions and answers persist in MySQL with native full text indexes. Feed retrieval executes on demand queries against followed topics upon page load, while answers rank by raw upvote counts for workloads below 1M DAU.",
+          "Questions and answers persist in MySQL with native full text indexes. Public pages are server rendered from the start for SEO. Feed retrieval runs on demand queries against followed topics on page load, and answers rank by raw upvote counts at the scale of about 1M DAU.",
         components: [
           "MySQL (questions, answers, votes)",
           "MySQL FULLTEXT search",
@@ -749,12 +783,12 @@ export const content: ProblemContent = {
         {
           metric: "Feed load p99 latency",
           target: "< 500ms",
-          rationale: "Precomputed feed:{user_id} in Redis. Fall back to pulling from followed topics when the cache is unavailable.",
+          rationale: "A precomputed feed:{user_id} in Redis serves most reads. On a miss the feed service rebuilds from topic_recent_questions and author_activity, and high-follower sources are merged at read time.",
         },
         {
           metric: "Search query p99 latency",
           target: "< 300ms",
-          rationale: "Elasticsearch with three illustrative query capable replicas sized for the 10K queries per second target",
+          rationale: "Elasticsearch replicas sized for the 10K queries per second peak, with the exact count set by load testing",
         },
         {
           metric: "Search index freshness",
@@ -764,13 +798,13 @@ export const content: ProblemContent = {
         {
           metric: "Answer post p99 latency",
           target: "< 1 second",
-          rationale: "Write to MySQL + async ES index + Redis score init",
+          rationale: "One MySQL transaction for the answer and its revision, then asynchronous indexing through CDC and score initialization in Redis",
         },
       ],
       incidents: [
         {
           scenario: "Elasticsearch cluster yellow or red status",
-          detection: "Search p99 latency exceeds 500ms, and the cluster health endpoint returns yellow status",
+          detection: "Cluster health turns yellow (replica shards unassigned, so redundancy and read capacity drop) or red (primary shards missing, so results can be partial), and search p99 exceeds 500ms",
           mitigation:
             "Serve cached top queries from Redis, use database full text search only for bounded or shard targeted emergency queries, and provision replacement search replicas",
         },
@@ -844,7 +878,7 @@ export const content: ProblemContent = {
             <li><strong>High Scalability</strong>: Support over 100 million daily active users, 300 million monthly active users, and more than 500 million cataloged questions.</li>
             <li><strong>Statistical Quality Ranking</strong>: Position the most authoritative and reliable answers at the top using confidence scoring rather than chronological or naive upvote sorting.</li>
             <li><strong>High Availability</strong>: Maintain 99.99% system availability for public reading paths through multi-layer caching and graceful read degradation.</li>
-            <li><strong>Read Heavy Optimization</strong>: Accommodate an asymmetric traffic profile where baseline non feed and non search reads reach 1,000,000 reads per minute while answer writes reach 10,000 per minute. The dedicated feed and search capacity targets are tracked separately at roughly 30,000 feed views per second and 10,000 search queries per second.</li>
+            <li><strong>Read Heavy Optimization</strong>: Accommodate an asymmetric traffic profile where peak reads (about 30,000 feed views per second plus about 10,000 search queries per second, before counting question page views) outnumber peak content writes (about 100 per second) by more than two orders of magnitude.</li>
           </ul>
         </>
       ),
@@ -856,17 +890,17 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Capacity calculations model an asymmetric social knowledge platform where read traffic and search volume outpace author contributions by orders of magnitude.
+            These figures size a platform where reads and searches outnumber author contributions by orders of magnitude. Peak factors are planning assumptions, so state them as such and revisit them with real traffic.
           </p>
           <CapacityTable rows={capacityRows} />
           <section>
             <h3>Throughput and Storage Sizing Details</h3>
             <p>These calculations derive read amplification, write rates, and multi year storage requirements.</p>
             <ul>
-              <li><strong>Write Throughput</strong>: 500,000 questions per day generate approximately 5.8 questions per second, while 2,000,000 answers per day contribute roughly 23.1 answers per second. Peak write traffic reaches roughly 100 writes per second.</li>
-              <li><strong>Voting Ingestion Throughput</strong>: 50,000,000 votes per day correspond to an average write rate of roughly 579 votes per second, peaking at approximately 1,500 votes per second during peak global hours.</li>
-              <li><strong>Read Throughput</strong>: 100 million daily active users viewing feeds result in roughly 30,000 feed queries per second at peak, while search traffic accounts for approximately 10,000 search queries per second.</li>
-              <li><strong>Annual Storage Growth</strong>: 500,000 questions per day at an average size of 2 KB produce roughly 1 GB of question text daily, totaling approximately 365 GB annually. With 2,000,000 answers per day at 2 KB each, answer text adds 4 GB daily or roughly 1.46 TB annually. Over five years, raw text storage requires roughly 9.1 TB before indexing and replication.</li>
+              <li><strong>Write Throughput</strong>: 500,000 questions per day generate approximately 5.8 questions per second, while 2,000,000 answers per day contribute roughly 23.1 answers per second. That is about 29 content writes per second on average, and a peak factor of about 3.5x gives roughly 100 writes per second.</li>
+              <li><strong>Voting Ingestion Throughput</strong>: 50,000,000 votes per day correspond to an average write rate of roughly 579 votes per second, and a peak factor of about 2.6x gives approximately 1,500 votes per second during peak global hours. Votes are the largest write stream by far, so counter contention matters more than question or answer writes.</li>
+              <li><strong>Read Throughput</strong>: 100 million daily active users opening about 10 feed views each produce 1 billion views per day, which is about 11.6K per second on average and roughly 30,000 per second at peak. Searches at about 3 per user per day produce 300 million per day, about 3.5K per second on average and approximately 10,000 per second at peak.</li>
+              <li><strong>Annual Storage Growth</strong>: 500,000 questions per day at an average size of 2 KB produce roughly 1 GB of question text daily, totaling approximately 365 GB annually. With 2,000,000 answers per day at 2 KB each, answer text adds 4 GB daily or roughly 1.46 TB annually. Over five years, raw text storage grows by roughly 9.1 TB before indexing and replication, which is separate from the 5 TB current corpus in the table above. The Elasticsearch index is sized at about 5 TB, which is roughly the current corpus, and each replica doubles that.</li>
             </ul>
           </section>
         </div>

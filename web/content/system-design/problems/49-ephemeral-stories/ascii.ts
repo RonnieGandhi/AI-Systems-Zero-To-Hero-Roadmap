@@ -126,12 +126,12 @@ export const architectureAscii = `
 │                                                                                                  │
 │  View tracker                                                                                    │
 │    → validate the view session, then dedupe on (story_id, viewer_id)                             │
-│    → viewer_bucket = hash(viewer_id) % 256, durable Cassandra write                              │
+│    → viewer_bucket = hash(viewer_id) % 1 or 256, durable write                                   │
 │    → commit the Kafka offset only after the durable write succeeds                               │
 │    → update story_viewed ZSET and the 32 sharded view counters                                   │
 │                                                                                                  │
 │  Viewer list (author only)                                                                       │
-│    → ownership check, then query 256 buckets with bounded parallelism                            │
+│    → ownership check, then query 1 to 256 buckets in parallel                                    │
 │    → merge bucket-local pages behind an opaque cursor (no global order)                          │
 │                                                                                                  │
 │  Reaction                                                                                        │
@@ -146,8 +146,8 @@ export const architectureAscii = `
 │  │ S3 + CDN                   │  │ Cassandra                  │  │ Redis  (derived only)      │  │
 │  │                            │  │                            │  │                            │  │
 │  │ • Staging (~6h lifecycle)  │  │ • stories (TTL→expires_at) │  │ • active_stories:{shard}   │  │
-│  │ • Processed variants       │  │ • story_viewers, 256 bkts  │  │   ZSET, 256 shards         │  │
-│  │ • Edge cache + pre-warm    │  │ • story_reactions, 256 bkts│  │ • tray:{user_id}, 5m TTL   │  │
+│  │ • Processed variants       │  │ • story_viewers, 1-256     │  │   ZSET, 256 shards         │  │
+│  │ • Edge cache + pre-warm    │  │ • story_reactions,1-256    │  │ • tray:{user_id}, 5m TTL   │  │
 │  │ • Highlights: permanent    │  │ • story_expiry_queue x256  │  │ • story_viewed:{v}:{a} 48h │  │
 │  │ • Lifecycle delete ≥ 24h   │  │ • expires_at authoritative │  │ • story_views:{s}:{b} 48h  │  │
 │  │ • Origin shield, fetch cap │  │ • TWCS reclaims expired    │  │   32 counter shards        │  │

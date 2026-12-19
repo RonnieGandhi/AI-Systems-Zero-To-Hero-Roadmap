@@ -499,6 +499,45 @@ export const content: ProblemContent = {
       "Diff two commits by comparing tree entries and skipping any subtree whose hash is unchanged.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two threads commit to the same branch at the same time. What guarantees no commit is lost?",
+        answer: "Repository.commit is synchronized, so building the Tree, reading branches.get(head) as the parent, creating the Commit and calling branches.put happen as one step. The second commit sees the first as its parent, so history stays a straight chain. Without that lock both would read the same parent and one branch update would overwrite the other. The cost is one lock per Repository. A real server would use a compare and set on the ref, or a lock file per branch.",
+        level: "senior",
+      },
+      {
+        question: "Add branch and checkout. Which fields and methods change?",
+        answer: "branches already maps a branch name to a commit hash and head is the current branch name, so branch(name) puts the current commit hash under a new key and checkout(name) sets head. The catch is checkout must also rebuild the index from the target Commit's Tree, otherwise the next commit would write the old branch's files. That needs a way to read TreeEntry values back from a Tree, which the blueprint does not expose. Detached head needs head to hold a hash, not a name.",
+        level: "senior",
+      },
+      {
+        question: "Why do two commits of identical content get different hashes, and is that right?",
+        answer: "Commit.serialize includes the timestamp from System.currentTimeMillis, the author and the parent hash, so the same tree committed twice produces different commit hashes. That matches real Git. Blob and Tree have no timestamp, so identical file content gives the same Blob hash and ObjectDatabase.store just overwrites with an equal object, which is the deduplication. For a deterministic test I would inject a clock so commit hashes are repeatable.",
+        level: "senior",
+      },
+      {
+        question: "The Tree is flat and keyed by the full path string. What breaks with real directories, and how do you fix it?",
+        answer: "Repository.commit turns every index entry into a TreeEntry with the whole path as its name, so src/a.txt is one entry in the root Tree. Changing one file rewrites the single big tree, and you cannot skip an unchanged folder when diffing. I would build nested trees by splitting paths on slash, so each directory is its own Tree with a TreeEntry of mode 040000 pointing at a child hash. A diff then skips any subtree whose hash matches. The cost is a recursive build.",
+        level: "staff",
+      },
+      {
+        question: "How would you add merge, and what does the current Commit class lack?",
+        answer: "Commit holds one parentHash, so a merge commit needs a list of parents, and serialize must emit one parent line for each. Finding the common ancestor means walking both parent chains from two branch heads in ObjectDatabase until they meet, using a visited set. Then a three way compare of the Tree entries for base, ours and theirs, where equal hashes mean no conflict. log also must stop assuming a single chain. The cost is conflict handling for files changed on both sides.",
+        level: "staff",
+      },
+      {
+        question: "The repository goes to many processes sharing disk or a server. What breaks?",
+        answer: "synchronized and ConcurrentHashMap only work inside one JVM. Two server processes could both read the same branch tip and both write a child, so one commit is orphaned. Objects are safe to write twice because the key is the content hash, so retries are idempotent. Only the branches pointer needs a compare and set, so the second writer fails, refetches the tip and retries or reports a non fast forward error. Real Git uses a lock file on the ref.",
+        level: "staff",
+      },
+      {
+        question: "How would you test commit and log without depending on real time?",
+        answer: "Commit calls System.currentTimeMillis in its constructor, so I would pass a clock into Repository and on into Commit. Then a test can add a file, commit, add a second file, commit, and assert the second Commit's parentHash equals the first hash and that log prints two entries newest first. I would also assert that adding the same content twice leaves one Blob in ObjectDatabase. For the race, run many commits from a thread pool and assert the chain length equals the commit count.",
+        level: "senior",
+      },
+    ],
+  },
   title,
   order: 104,
   sections: [
@@ -605,7 +644,7 @@ Git Version Control  ·  UML Class Diagram
             <li>Serialize each object and key it by the SHA-1 of its content.</li>
             <li>Add stores a blob and maps the path to its hash in the index.</li>
             <li>Commit snapshots the index into a hashed tree, then a commit referencing tree and parent.</li>
-            <li>Advance the branch pointer; traverse parents to replay history.</li>
+            <li>Advance the branch pointer, then traverse parents to replay history.</li>
           </ol>
         </div>
       ),

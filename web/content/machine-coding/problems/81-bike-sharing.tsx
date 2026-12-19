@@ -297,7 +297,7 @@ class BikeSharingService {
 
         // Finalize state updates
         long now = System.currentTimeMillis();
-        double fare = BillingEngine.calculateFare(trip.getStartTimeMs(), now);
+        double fare = Math.round(BillingEngine.calculateFare(trip.getStartTimeMs(), now) * 100.0) / 100.0;
 
         trip.completeTrip(returnLocation, fare);
         bike.setLocation(returnLocation);
@@ -857,8 +857,8 @@ export const content: ProblemContent = {
       "BikeSharingService",
     ],
     patterns: [
-      { pattern: "State Machine", where: "`BikeStatus` moves AVAILABLE, IN_USE and MAINTENANCE only through guarded transitions, which blocks double booking." },
-      { pattern: "Proxy", where: "`LockController` stands in for the IoT hardware, so `BikeSharingService` stays testable without devices." },
+      { pattern: "Compare-and-Set Guard", where: "`Bike.compareAndSetStatus` moves `BikeStatus` from AVAILABLE to IN_USE atomically, which blocks double booking." },
+      { pattern: "Hardware Gateway Stub", where: "`LockController` stands in for the IoT lock, so `BikeSharingService` stays testable without devices." },
       { pattern: "Single Responsibility", where: "Fare math, geofence checks, IoT commands and trip storage each live in their own class." },
     ],
     keyIdea: "Win the bike with one atomic compare-and-set from AVAILABLE to IN_USE in `Bike.compareAndSetStatus`, not a lock around `unlockBike`. Roll back if the hardware unlock fails. On return, try docks first, then geofence circles.",
@@ -867,6 +867,50 @@ export const content: ProblemContent = {
       "Add a RESERVED status with an expiry timer, entered through the same compare-and-set transition.",
       "Turn `BillingEngine` into a strategy so subscriptions or free-minute plans swap in without touching trips.",
       "Charge the out-of-zone surcharge into the fare, since a bad return is only flagged today.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "The same rider taps unlock on two bikes at once. How do you close the gap noted in the design?",
+        answer: "unlockBike checks activeTrips.containsKey and only later calls activeTrips.put, so both calls pass the check, both win a different bike, and the second put overwrites the first trip. The first bike stays IN_USE with no trip. I would build the Trip first and claim the rider with activeTrips.putIfAbsent before the compare and set on the bike. If the claim fails, throw. If the bike CAS or the hardware fails afterwards, remove the claim again.",
+        level: "senior",
+      },
+      {
+        question: "A rider double taps the return button, so lockBike runs twice at once. What goes wrong?",
+        answer: "Both calls read the same Trip from activeTrips before either removes it. Each one increments the dock, so occupiedSlots counts the bike twice, each computes a fare, and the trip is added to userHistory twice. The fix is to claim the trip first with activeTrips.remove(userId, trip), which returns true for only one caller, and throw for the other. If the hardware lock then fails, put the trip back so the meter and the rider state stay correct.",
+        level: "senior",
+      },
+      {
+        question: "What if LockController throws instead of returning false during unlockBike?",
+        answer: "The rollback to AVAILABLE only runs when sendUnlockSignal returns false. A thrown exception leaves the CAS result in place, so the bike stays IN_USE with no trip and nobody can rent it. I would wrap the hardware call in try and catch, restore the status in both the false and the exception path, and rethrow as a clear error. Once the unlock is real network traffic, a timeout is the common case, so this path matters.",
+        level: "senior",
+      },
+      {
+        question: "Product wants a surcharge for parking outside zones and a real daily cap. Where does each change go?",
+        answer: "lockBike already knows validParking, but it only prints a warning and calls the static BillingEngine.calculateFare with times only. I would turn BillingEngine into an instance behind a fare policy that takes the Trip and a parkedInZone flag. Also DAILY_MAX_CAP is applied per trip today, not per day. A true daily cap needs the fares from userHistory for the same day, so the policy would read them and subtract what was already charged.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the dock boundary and the fall back to a geofence without real devices or real time?",
+        answer: "LockController is a concrete class, so I would extract an interface and pass a fake that can return false or throw. Trip and lockBike read System.currentTimeMillis, so I would inject a clock to get exact fares. Then place returns at just under and just over 15 meters from a dock, fill the dock so incrementOccupied refuses and expect the geofence branch, and check that occupiedSlots changes by exactly one on each successful return.",
+        level: "senior",
+      },
+      {
+        question: "Why guard the bike with a compare and set and not a lock around unlockBike?",
+        answer: "A lock would serialize every unlock in the city, and the lock would be held during sendUnlockSignal, a slow network call. Bike.compareAndSetStatus decides the winner per bike with no waiting. The cost is that it protects one field only. Bike status, activeTrips and dock counters change in separate steps, which is why the double unlock and double return races exist. Multi field invariants need extra claims like putIfAbsent or a short lock keyed by rider.",
+        level: "staff",
+      },
+      {
+        question: "The city grows to 100 thousand docks. What in lockBike stops scaling and what replaces it?",
+        answer: "lockBike loops over docks.values() and computes a haversine distance for each one on every return, and then scans all geofences too. Replace the loop with a grid index. Hash each dock location into a cell, look up the cell of the return point and its eight neighbors, and test only those docks. Docks rarely move, so the index is built in registerDock. The cost is cell size tuning and a second index to maintain for ParkingZone.",
+        level: "staff",
+      },
+      {
+        question: "Two app servers now handle unlocks. What stops working and what must the unlock flow look like?",
+        answer: "The AtomicReference in Bike and the maps in BikeSharingService are per process, so two servers can both move the same bike to IN_USE. Move status into the bike row and win with a conditional update where status is AVAILABLE. Dock slots use the same pattern with occupied less than capacity. Send the lock command with the trip id so a retry is safe. A crash after the claim leaves IN_USE without a trip, so a reconciliation job must find and release those.",
+        level: "staff",
+      },
     ],
   },
   title: "Bike Sharing System",
@@ -970,9 +1014,9 @@ Bike Sharing System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>State Machine Pattern</strong>: Governs bike lifecycle transitions (Available, In Use, Maintenance) to prevent illegal double-booking operations.</li>
-            <li><strong>Proxy Pattern (IoT Hardware Proxy)</strong>: Simulates hardware interactions using a dedicated mock lock controller, decoupled from core business services.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates fare calculations, physical geofence validations, IoT command routing, and trip session storage.</li>
+            <li><strong>Compare-and-Set Guard</strong>: <code>BikeStatus</code> is a plain enum held in an <code>AtomicReference</code>, and the only guarded transition the code performs is AVAILABLE to IN_USE through <code>compareAndSetStatus</code>. MAINTENANCE exists as a value but nothing enters it yet, so this is not a full State pattern with state classes.</li>
+            <li><strong>Hardware Gateway Stub</strong>: <code>LockController</code> is a simple stand-in that always reports success. It keeps IoT calls behind one class, so a real device client can replace it without touching <code>BikeSharingService</code>.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>BillingEngine</code> does fare math, <code>ParkingZone</code> does geofence checks, <code>LockController</code> sends IoT commands, and <code>BikeSharingService</code> owns trip storage.</li>
           </ul>
         </div>
       ),
@@ -989,7 +1033,7 @@ Bike Sharing System  ·  UML Class Diagram
           <h3>Dock Then Geofence Parking Check</h3>
           <p>A return is valid if the bike lands in a physical dock slot or inside a virtual geofenced circle. The system checks docks first using a distance threshold, and only falls back to geofence circles if no dock claims the bike. A dock claim and its slot increment happen together, so a full dock cannot accept a bike. Parking outside every zone is allowed but flagged for a surcharge rather than rejected, because stranding a rider is worse than charging them.</p>
           <h3>Capped Per-Minute Fare</h3>
-          <p>Fare is a base fee plus elapsed minutes times a per-minute rate, clamped to a daily maximum so a forgotten bike never bills unbounded. Computing duration from stored timestamps keeps the calculation independent of wall-clock drift during the trip.</p>
+          <p>Fare is a base fee plus elapsed minutes times a per-minute rate, clamped to a daily maximum so a forgotten bike never bills unbounded. The duration comes from the trip's stored start time and the return time, and a negative duration is clamped to zero.</p>
           <ol>
             <li>Claim the bike with one atomic compare-and-set, rolling back on hardware failure.</li>
             <li>Validate the return against docks first, then geofence zones.</li>
@@ -1009,16 +1053,16 @@ Bike Sharing System  ·  UML Class Diagram
           <ol>
             <li><strong>Lock/Unlock IoT Workflows</strong>:
               <ol type="a">
-                <li>Verify if the target bike status is `AVAILABLE` and update it to `IN_USE` using comparison checks.</li>
-                <li>Dispatch the unlock signal to the <code>LockController</code>. If the signal fails, roll back the status update.</li>
+                <li>Verify that the target bike status is <code>AVAILABLE</code> and update it to <code>IN_USE</code> with a compare-and-set in Java. TypeScript and Python use a plain check then set.</li>
+                <li>Dispatch the unlock signal to the <code>LockController</code>. If the signal fails, Java rolls back the status update. TypeScript and Python send the signal before changing the status, so they have nothing to roll back.</li>
                 <li>If the bike is docked, decrement the dock's occupied slots and set the bike's current dock reference to null.</li>
               </ol>
             </li>
-            <li><strong>Trip Conclution & Billing Calculations</strong>:
+            <li><strong>Trip Conclusion & Billing Calculations</strong>:
               <ol type="a">
                 <li>Upon receiving a return signal, lock the bike using the <code>LockController</code>.</li>
                 <li>Check if the user is parked at a physical dock or inside a geofenced area. If neither, log an out-of-bounds warning.</li>
-                <li>Calculate the trip duration: <code>{"duration = now - start"}</code>. Apply billing rules and transition the bike back to `AVAILABLE`.</li>
+                <li>Calculate the trip duration: <code>{"duration = now - start"}</code>. Apply billing rules and transition the bike back to <code>AVAILABLE</code>.</li>
               </ol>
             </li>
           </ol>
@@ -1032,11 +1076,14 @@ Bike Sharing System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing parallel bookings and dock tallies under high concurrent demand:
+            Several riders can scan one bike or return bikes to one dock at the same moment, so the contested state needs protection.
           </p>
           <ul>
-            <li><strong>Atomic CAS Transitions</strong>: Uses comparison check operations to update bike statuses, ensuring a bike can never be rented by multiple users simultaneously.</li>
-            <li><strong>Synchronized Dock Counters</strong>: Synchronizes slot modifications to prevent double-allocation errors when multiple riders return bikes to the same dock.</li>
+            <li><strong>Atomic CAS Transition</strong>: In Java <code>Bike.compareAndSetStatus</code> lets exactly one rider move a bike from AVAILABLE to IN_USE. The losers get an exception, and a failed hardware unlock restores AVAILABLE.</li>
+            <li><strong>Synchronized Dock Counters</strong>: Every <code>Dock</code> method in Java is <code>synchronized</code>, so <code>incrementOccupied()</code> refuses once the dock is full and two returns cannot overfill it.</li>
+            <li><strong>Concurrent Collections</strong>: Java keeps bikes, docks, zones, and trips in a <code>ConcurrentHashMap</code> and each rider history in a <code>CopyOnWriteArrayList</code>.</li>
+            <li><strong>TypeScript and Python</strong>: TypeScript has no locks because JavaScript runs one request at a time on its event loop and none of these methods await. The Python blueprint also has no locks, so it is for single-threaded use and would need a lock around unlock and return to match Java.</li>
+            <li><strong>Known Limitation</strong>: The one-active-trip check and the later trip insert are separate steps, so two simultaneous unlocks by the same user on different bikes could both succeed. A <code>putIfAbsent</code> style claim on the user would close that gap.</li>
           </ul>
         </div>
       ),
@@ -1071,7 +1118,6 @@ Bike Sharing System  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> governs the bike lifecycle across available, in-use, and maintenance.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> isolates billing, geofencing, and IoT commands.</li>
           </ul>
         </div>

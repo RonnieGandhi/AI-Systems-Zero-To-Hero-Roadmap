@@ -267,12 +267,12 @@ export const content: ProblemContent = {
         {
           metric: "Tile load p99 latency",
           target: "< 200 ms",
-          rationale: "Pan and zoom interactions must feel instantaneous; CDN cache hits resolve in ~20 ms with an origin miss budget of 180 ms"
+          rationale: "Pan and zoom interactions must feel instantaneous, so CDN cache hits resolve in ~20 ms with an origin miss budget of 180 ms"
         },
         {
           metric: "Route calculation p99",
           target: "< 1 s",
-          rationale: "Users tolerate brief loading indicators; CH query executes in milliseconds while polyline encoding consumes the remaining window"
+          rationale: "Users tolerate brief loading indicators, and the CH query executes in milliseconds while polyline encoding consumes the remaining window"
         },
         {
           metric: "Navigation availability",
@@ -288,7 +288,7 @@ export const content: ProblemContent = {
       incidents: [
         {
           scenario: "CDN origin overload during map app update",
-          detection: "Tile 5xx error rate exceeds 0.5%; CDN cache miss ratio jumps from 5% to 40%",
+          detection: "Tile 5xx error rate exceeds 0.5% and CDN cache miss ratio jumps from 5% to 40%",
           mitigation: "Enable stale-while-revalidate headers, rate limit zoom-18 requests, and pre-warm top 100 metropolitan areas"
         },
         {
@@ -298,7 +298,7 @@ export const content: ProblemContent = {
         },
         {
           scenario: "CH graph corruption after bad road data import",
-          detection: "Routes navigate through pedestrian paths; sharp spike in reroute events",
+          detection: "Routes navigate through pedestrian paths, with a sharp spike in reroute events",
           mitigation: "Roll back to previous graph snapshot and disable routing in the affected region"
         }
       ],
@@ -322,7 +322,7 @@ export const content: ProblemContent = {
         <>
           <p>Scope the problem carefully across tile rendering, routing, and real-time traffic telemetry. Key capabilities include map tile delivery via CDN, turn-by-turn route planning, and ETA calculations, while confirming the scope of live traffic integration.</p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: avoid designing the entirety of Google Maps; focus deeply on either tiles, routing, or real-time traffic.</p>
+            <p className="text-sm text-muted">In the room: avoid designing the entirety of Google Maps. Focus deeply on either tiles, routing, or real-time traffic.</p>
           </div>
           <ul>
             <li><strong>Interactive Map Rendering</strong>: Render smooth, zoomable, pannable vector maps with satellite and live traffic overlays.</li>
@@ -379,7 +379,7 @@ export const content: ProblemContent = {
             Map serving splits into three paths: tile pyramids behind CDN (2M+ RPS at pan/zoom), routing on a preprocessed road graph (Contraction Hierarchies for sub-second queries), and optional live traffic overlay from a Kafka, Flink, and Redis pipeline. Pick one path to go deep, because interviewers rarely expect all three fully designed.
           </p>
           <p>
-            Vector MVT tiles compress better than raster and scale with zoom; routing loads a regional CH graph (~300 GB in-memory per metro) and applies traffic edge weights from Redis before returning an encoded polyline.
+            Vector MVT tiles compress better than raster and scale with zoom. Routing loads a regional CH graph (~300 GB in-memory per metro) and applies traffic edge weights from Redis before returning an encoded polyline.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -526,7 +526,7 @@ export const content: ProblemContent = {
               { "Scenario Concern": "Routing Server Crash", "System Solution Design": "Routing microservices are completely stateless. Replicas partition graph data and use health check ALB failovers." },
               { "Scenario Concern": "Live Traffic Outage", "System Solution Design": "If Flink streaming fails, fall back to historical speeds mapped to the specific weekday and hour of the day." },
               { "Scenario Concern": "GPS Connection Drop (e.g. Tunnel)", "System Solution Design": "Client-side dead reckoning tracks movement using internal accelerometer and gyroscope heading sensors." },
-              { "Scenario Concern": "Cross-Region Routing Splice", "System Solution Design": "Border gateway nodes are replicated across regional memory shards; routing combines local paths with border matrices." }
+              { "Scenario Concern": "Cross-Region Routing Splice", "System Solution Design": "Border gateway nodes are replicated across regional memory shards, and routing combines local paths with border matrices." }
             ]}
           />
 

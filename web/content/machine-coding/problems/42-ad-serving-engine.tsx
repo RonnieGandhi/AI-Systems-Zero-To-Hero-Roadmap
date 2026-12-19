@@ -74,7 +74,7 @@ class AdCampaign {
     public AdCampaign(String id, double bidAmount, double budget, String creativeUrl) {
         this.id = id;
         this.bidAmount = bidAmount;
-        this.budgetMicroCents = new AtomicLong((long)(budget * 1_000_000.0));
+        this.budgetMicroCents = new AtomicLong(Math.round(budget * 1_000_000.0));
         this.creativeUrl = creativeUrl;
     }
 
@@ -94,7 +94,7 @@ class AdCampaign {
     }
 
     public boolean tryDeductBudget(double cost) {
-        long microCost = (long)(cost * 1_000_000.0);
+        long microCost = Math.round(cost * 1_000_000.0);
         while (true) {
             long current = budgetMicroCents.get();
             if (current < microCost) return false;
@@ -234,7 +234,7 @@ public class Main {
         AdCampaign c2 = new AdCampaign("C-ADIDAS", 1.80, 15.00, "adidas_boost.jpg");
         c2.addSpecification(new GeoTargetingSpecification("US"));
 
-        AdCampaign c3 = new AdCampaign("C-PUMA", 3.00, 0.50, "puma_wild.jpg"); // puma high bid but very low budget
+        AdCampaign c3 = new AdCampaign("C-PUMA", 3.00, 3.00, "puma_wild.jpg"); // puma high bid but tight budget
         c3.addSpecification(new GeoTargetingSpecification("US"));
 
         engine.registerCampaign(c1);
@@ -247,8 +247,8 @@ public class Main {
         System.out.println("--- Ad Request 1 ---");
         engine.serveAd(user);
 
-        // 2. Puma budget is now $0.50 - $2.51 = failed (insufficient budget)
-        // Next request - expect Nike to win and pay Adidas's price ($1.81)
+        // 2. Puma budget is now $3.00 - $2.51 = $0.49, so its next $2.51 charge fails
+        // Next request - expect Puma to lose the budget check, then Nike wins and pays $1.81
         System.out.println("\\n--- Ad Request 2 ---");
         engine.serveAd(user);
 
@@ -257,7 +257,7 @@ public class Main {
         engine.serveAd(user);
 
         // 4. Frequency cap check (Nike has been shown 2 times, limit is 2)
-        // Nike should be blocked. Expect Adidas to win and pay reserve limit ($0.01)
+        // Nike should be blocked. Puma fails its charge again, so Adidas wins alone and pays the reserve ($0.01)
         System.out.println("\\n--- Ad Request 4 (Capping verification) ---");
         engine.serveAd(user);
     }
@@ -314,7 +314,7 @@ export class AdCampaign {
     budget: number,
     public readonly creativeUrl: string
   ) {
-    this.budgetMicroCents = budget * 1000000;
+    this.budgetMicroCents = Math.round(budget * 1000000);
   }
 
   public addSpecification(spec: TargetingSpecification): void {
@@ -326,7 +326,7 @@ export class AdCampaign {
   }
 
   public tryDeductBudget(cost: number): boolean {
-    const microCost = cost * 1000000;
+    const microCost = Math.round(cost * 1000000);
     if (this.budgetMicroCents >= microCost) {
       this.budgetMicroCents -= microCost;
       return true;
@@ -504,7 +504,7 @@ class AdCampaign:
     def __init__(self, campaign_id: str, bid_amount: float, budget: float, creative_url: str):
         self.id = campaign_id
         self.bid_amount = bid_amount
-        self.budget_micro_cents = int(budget * 1000000.0)
+        self.budget_micro_cents = round(budget * 1000000.0)
         self.creative_url = creative_url
         self.target_specs: List[TargetingSpecification] = []
         self._lock = threading.Lock()
@@ -516,7 +516,7 @@ class AdCampaign:
         return all(spec.is_satisfied_by(context) for spec in self.target_specs)
 
     def try_deduct_budget(self, cost: float) -> bool:
-        micro_cost = int(cost * 1000000.0)
+        micro_cost = round(cost * 1000000.0)
         with self._lock:
             if self.budget_micro_cents >= micro_cost:
                 self.budget_micro_cents -= micro_cost
@@ -677,7 +677,7 @@ if __name__ == "__main__":
     print(f"User ID     : {user.user_id}")
     print(f"Geo         : {user.geo}")
     print(f"Device      : {user.device_type.name}")
-    print(f"Interests   : {list(user.interests)}")
+    print(f"Interests   : {sorted(user.interests)}")
 
     print("\\n" + "=" * 80)
     print("                      LIVE AUCTION TRAFFIC")
@@ -720,7 +720,7 @@ if __name__ == "__main__":
     # Request 4
     print("\\n--- Ad Request 4 (Frequency Cap Verification) ---")
     print("[Expected] NIKE should now be blocked by frequency cap.")
-    print("[Expected] ADIDAS should serve.")
+    print("[Expected] PUMA fails its charge again, so ADIDAS should serve alone.")
 
     engine.serve_ad(user)
 
@@ -765,6 +765,45 @@ export const content: ProblemContent = {
       "Pace each campaign's daily budget evenly across the day instead of spending it early.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does getRemainingBudget check exist if tryDeductBudget already guards the money?",
+        answer: "The check in serveAd is only an optimistic filter that removes dead campaigns before the auction, so they do not become the price setting second bidder. It can be stale by the time the auction ends. The real guard is the compareAndSet loop in tryDeductBudget on the AtomicLong of micro cents, which fails when current is below the cost. Storing money as a long avoids floating point drift, and the cost is rounding every price with Math.round.",
+        level: "senior",
+      },
+      {
+        question: "The auction winner loses the budget race. Why is the retry loop safe and what changes in the price?",
+        answer: "serveAd removes the failed winner from eligibleCampaigns and runs the auction again, so each pass has strictly fewer campaigns and the loop must end. The price can change, because the old runner up becomes the winner and the new second bid is lower, or a single bidder pays only the 0.01 reserve. That can look cheap to the advertiser. Naive recursion would work too but risks deep stacks. A campaign with budget below the winning price is dropped for this request only.",
+        level: "senior",
+      },
+      {
+        question: "Frequency capping uses check then record. How can a user see more ads than the cap, and how do you fix it?",
+        answer: "isCapReached and recordImpression are separate steps, so two parallel requests from one user can both pass the check and both be served. FrequencyCapper only guards each map update. I would add one method that increments with merge and compares the new count to the limit, and undoes the count if the budget charge then fails. The other option is a per user lock. Note that dailyCapLimit never resets today, so the key needs a date.",
+        level: "staff",
+      },
+      {
+        question: "How do you add a first price auction and what does it change for the tests?",
+        answer: "Implement AuctionStrategy as FirstPriceAuction, where the winner pays its own bid, and pass it into the AdServingEngine constructor. serveAd stays unchanged, which is the point of the strategy seam. Tests build campaigns with fixed bids and compare AuctionResult cost for both strategies. One thing to check is the second price rule, which adds 0.01 to the runner up. With equal bids that makes the winner pay more than its own bid, so a cap at the winner's bid is needed.",
+        level: "staff",
+      },
+      {
+        question: "Targeting grows to include interests, time of day and combinations like geo and not mobile. Where does it go?",
+        answer: "Each rule is a new TargetingSpecification and AdCampaign.matchesTarget already requires all of them to pass. UserContext already holds interests, so an InterestSpecification needs no engine change. For OR and NOT, add AnySpecification, AllSpecification and NotSpecification classes that wrap other specifications, so a campaign still holds a flat list. The cost is that matching is a linear scan of every campaign per request, which needs an index by geo for large inventories.",
+        level: "senior",
+      },
+      {
+        question: "Traffic is 10x and campaigns number in the hundreds of thousands. What breaks first?",
+        answer: "serveAd loops over every campaign in the CopyOnWriteArrayList for each request, and every registerCampaign copies the whole array. I would index campaigns by geo and device and pre filter, keep a top N by bid, and register through a periodic snapshot. The budget CAS per campaign becomes a hot spot for a popular campaign, so budget is leased to servers in small chunks and reconciled later. The price is that spend can briefly overshoot.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the budget race deterministically?",
+        answer: "Create two campaigns where the high bidder has budget for exactly one charge, then start many threads behind a CountDownLatch calling serveAd with different users. Assert the winner's getRemainingBudget never goes negative, that total spend equals the sum of the costs actually served, and that the rest got the second campaign or the fallback. For a single threaded version, call tryDeductBudget directly to drain the budget between filtering and charging.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Ad-Serving Engine",
   order: 42,
   sections: [
@@ -777,10 +816,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Targeted Ad Matching</strong>: Filter eligible ad campaigns based on user context details (geo, device type, audience segments) using the <em>Specification Pattern</em>.</li>
+              <li><strong>Targeted Ad Matching</strong>: Filter eligible ad campaigns based on user context details (geo, device type, audience segments) using the <em>Specification Pattern</em>. The user context also carries interests, but the shipped specifications only test geo and device.</li>
               <li><strong>Second-Price Vickrey Auctions</strong>: Run real-time auctions where the winning advertiser pays the second-highest bid plus a $0.01 increment.</li>
-              <li><strong>Atomic Budget Deductions</strong>: Manage campaign budgets in micro-cents to handle high-concurrency deductions accurately without rounding errors.</li>
-              <li><strong>Frequency Capping Guards</strong>: Limit identical ad displays to a maximum of N impressions per user per day.</li>
+              <li><strong>Atomic Budget Deductions</strong>: Manage campaign budgets as whole micro-cents, rounded on entry, so concurrent deductions are compared and subtracted as integers.</li>
+              <li><strong>Frequency Capping Guards</strong>: Limit a campaign to N impressions per user. The counter is cumulative, with no daily reset in this blueprint.</li>
             </ul>
           </section>
           <section>
@@ -799,7 +838,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine holds campaigns, a frequency capper, and a pluggable auction strategy. Each campaign carries its bid, an atomic budget, and a list of targeting specifications. A request builds a user context, filters eligible campaigns, runs the auction, and charges the winner. Field and method names mirror the code blueprint.</p>
+          <p>The engine holds campaigns, a frequency capper, and a pluggable auction strategy. Each campaign carries its bid, an atomic budget, and a list of targeting specifications. A request builds a user context, filters eligible campaigns, runs the auction, and charges the winner. Field and method names mirror the Java blueprint.</p>
           <AsciiDiagram diagram={`
 Ad-Serving Engine  ·  UML Class Diagram
 ========================================================================================================
@@ -854,13 +893,13 @@ Ad-Serving Engine  ·  UML Class Diagram
   ·· serveAd builds a UserContext (geo/device/interests) that TargetingSpecifications test
 
   AHA: winner pays the SECOND-highest bid + $0.01 (Vickrey), making honest bidding optimal;
-  budgets in micro-cents + CAS deduction mean an ad is never served that can't be charged.
+  budgets in micro-cents + CAS deduction mean an ad is only served after its charge succeeded.
 
   Legend:   ◆── owns    ──▶ auctions/caps/prices    △── implements interface
 `} />
           <ul>
             <li><strong>Composable targeting</strong>: <code>TargetingSpecification</code> lets geo, device, and future filters combine so a campaign matches only the right user.</li>
-            <li><strong>Atomic budgets</strong>: <code>AdCampaign</code> holds its budget in micro-cents and deducts via compare-and-set, avoiding overspend and rounding drift.</li>
+            <li><strong>Atomic budgets</strong>: <code>AdCampaign</code> holds its budget in micro-cents and deducts via compare-and-set, so a campaign cannot be charged more than its remaining budget.</li>
             <li><strong>Swappable auction</strong>: <code>AuctionStrategy</code> isolates the second-price rule, so first-price or other models drop in cleanly.</li>
           </ul>
         </div>
@@ -898,10 +937,10 @@ Ad-Serving Engine  ·  UML Class Diagram
             <li>Filter campaigns by targeting, frequency cap, and remaining budget.</li>
             <li>Sort the survivors by bid and take the top as the winner.</li>
             <li>Charge the second-highest bid plus one cent, or a reserve floor if only one bidder remains.</li>
-            <li>Atomically deduct the price; if a concurrent charge emptied the budget, drop that winner and re-run.</li>
+            <li>Deduct the price atomically. If a concurrent charge emptied the budget, drop that winner and re-run the auction.</li>
           </ol>
           <h3>Correctness Under Concurrency</h3>
-          <p>Budgets live in micro-cents so fractional cents never round away money, and deductions use compare-and-set. If the winner&rsquo;s budget was drained by a parallel request between selection and charging, the deduction fails, the engine removes that campaign and re-auctions among the rest, guaranteeing it never serves an ad it cannot charge for.</p>
+          <p>Budgets live in whole micro-cents, rounded from the dollar amount, and deductions use compare-and-set. If the winner&rsquo;s budget was drained by a parallel request between selection and charging, the deduction fails and the engine removes that campaign and re-auctions among the rest. An ad is therefore returned only after its charge succeeded.</p>
         </div>
       ),
     },
@@ -914,7 +953,7 @@ Ad-Serving Engine  ·  UML Class Diagram
           <h3>Ad Request & Auction Loop</h3>
           <ol>
             <li>Client triggers an ad load request: <code>serveAd(userContext)</code>.</li>
-            <li>Filter active campaigns against geo-targeting parameters and active frequency caps.</li>
+            <li>Filter campaigns by every targeting specification (geo, device), the frequency cap and remaining budget.</li>
             <li>If no campaigns match target specifications, return a default fallback ad.</li>
             <li>Run a second-price auction on the matching campaigns:
               <ol type="a">
@@ -922,8 +961,8 @@ Ad-Serving Engine  ·  UML Class Diagram
                 <li>Calculate the price: <code>price = secondBid + 0.01</code>.</li>
               </ol>
             </li>
-            <li>Deduct the calculated price from the winning campaign's budget atomically (CAS in micro-cents).</li>
-            <li>Render the winning creative and increment the user's frequency cap count.</li>
+            <li>Deduct the calculated price from the winning campaign's budget atomically (CAS in micro-cents). On failure, drop the winner and re-run the auction.</li>
+            <li>Record the impression in the user's frequency cap count and return the winning creative. If every candidate fails its charge, return the fallback.</li>
           </ol>
         </div>
       ),
@@ -935,11 +974,13 @@ Ad-Serving Engine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When thousands of concurrent users trigger page views and ad auctions simultaneously:
+            The Java blueprint lets many request threads call <code>serveAd</code> at once without a global lock. Each piece of shared state has its own protection, and a few gaps are accepted on purpose.
           </p>
           <ul>
-            <li><strong>Atomic Budget Deductions</strong>: Manage budgets using atomic variables (e.g., Java's <code>AtomicLong</code>) in micro-cents to prevent race conditions during parallel checkout events.</li>
-            <li><strong>Thread-Safe Impressions Store</strong>: Use <code>ConcurrentHashMap</code> structures to avoid corruption when tracking overlapping click telemetry.</li>
+            <li><strong>Budget deduction</strong>: <code>AdCampaign</code> keeps its budget in an <code>AtomicLong</code> of micro-cents and <code>tryDeductBudget</code> loops on compare-and-set, so two requests can never both spend the same money. The earlier <code>getRemainingBudget() &gt; 0</code> check is only an optimistic filter, and the CAS is the real guard.</li>
+            <li><strong>Campaign list</strong>: <code>CopyOnWriteArrayList</code> gives each request a stable snapshot to iterate while campaigns are registered.</li>
+            <li><strong>Frequency counts</strong>: <code>ConcurrentHashMap</code> with <code>computeIfAbsent</code> and <code>merge</code> keeps the counters uncorrupted. Checking the cap and recording the impression are separate steps, so parallel requests from one user can slightly exceed the cap. A per-user lock or an atomic check-and-increment would close that gap.</li>
+            <li><strong>Other languages</strong>: Python guards budgets, counts and the campaign list with <code>threading.Lock</code>. TypeScript runs on a single thread, so its code has no locking.</li>
           </ul>
         </div>
       ),
@@ -975,7 +1016,6 @@ Ad-Serving Engine  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the auction pricing model.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> combines targeting specifications into one predicate.</li>
           </ul>
         </div>
       ),

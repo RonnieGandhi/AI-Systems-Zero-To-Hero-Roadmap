@@ -16,7 +16,7 @@ const tableCapOptions = [
   {
     "option": "AP (Availability + Partition)",
     "partition_behavior": "Accept write updates on active node, then sync later asynchronously.",
-    "use": "Social timeline updates, chat histories, shopping carts (DynamoDB)."
+    "use": "Social timeline updates, chat histories, shopping carts (Dynamo-style stores such as Cassandra and Riak)."
   }
 ];
 
@@ -24,7 +24,7 @@ const tableConsistencyModels = [
   {
     "model": "Linearizable (Strong)",
     "behavior": "All reads return the absolute latest committed write globally.",
-    "overhead": "Extremely high (requires strict synchronization locks across nodes)"
+    "overhead": "High (every operation needs cross-node coordination such as a consensus round or a quorum round trip)"
   },
   {
     "model": "Eventual Consistency",
@@ -34,7 +34,7 @@ const tableConsistencyModels = [
   {
     "model": "Causal Consistency",
     "behavior": "Operations that are causally related are seen in correct order.",
-    "overhead": "Moderate (requires logical vector clocks tracking dependencies)"
+    "overhead": "Moderate (requires tracking dependencies, for example with vector clocks or dependency metadata)"
   }
 ];
 
@@ -93,7 +93,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🤝 Quorum overlap</p>
-              <p className="text-xs mt-1">Tune consistency dynamically: if your read node pool overlaps your write pool (R + W &gt; N), you read the latest value.</p>
+              <p className="text-xs mt-1">Tune consistency dynamically: if your read set must overlap your write set (R + W &gt; N), a read sees the latest acknowledged write. This is not full linearizability, since concurrent operations, sloppy quorums and failed writes can still surface surprises.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🕰️ Vector Clock Timestamps</p>
@@ -204,7 +204,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">☠️ Last-Write-Wins Clock Skew</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Resolving conflicts by wall-clock timestamp can drop newer writes when clocks drift between nodes.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Use vector clocks or Lamport timestamps to preserve causal order instead of raw system time.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use vector clocks, which detect concurrent writes so they can be merged instead of silently dropped, rather than raw system time. Lamport timestamps give a consistent order but cannot tell concurrent writes apart.</p>
           </div>
         </div>
       )
@@ -218,7 +218,7 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Production systems mix CP and AP by domain, and we cite these patterns to show nuance. Real designs keep coordination stores CP while user-facing writes may accept eventual convergence:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Distributed Locking (CP)</strong>: Systems like ZooKeeper or Raft consensus engines reject updates if quorum fails, protecting critical single-owner locks.</li>
-            <li><strong>Dynamic Shopping Carts (AP)</strong>: Retail carts (e.g. Amazon Dynamo) accept all offline additions to prioritize sales, resolving item counts later at checkout via CRDT merging.</li>
+            <li><strong>Dynamic Shopping Carts (AP)</strong>: The Amazon Dynamo paper describes a cart that accepts writes on either side of a partition to prioritize sales, tracks versions with vector clocks, and merges conflicting carts at read time (so a deleted item can occasionally reappear).</li>
           </ul>
         </div>
       )
@@ -260,17 +260,17 @@ export const content: ConceptContent = {
           <p className="text-sm">In interviews, default to eventual consistency unless the problem involves money, inventory counts, or booking finite resources like seats and tickets. Many systems mix models, because product copy can lag while stock and payments cannot.</p>
 
           <h3>Sloppy Quorums vs Strict Quorums</h3>
-          <p className="text-sm">To maximize availability, AP wide-column databases (Cassandra, DynamoDB) deploy **Sloppy Quorums** combined with **Hinted Handoffs**:</p>
+          <p className="text-sm">To maximize availability, Dynamo-style systems (the Dynamo paper, Riak) use <strong>sloppy quorums</strong> combined with <strong>hinted handoff</strong>. Cassandra also has hinted handoff, but its normal consistency levels still count only the real replicas, so only consistency level ANY accepts a write that is held purely as a hint:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li>Under normal operations, writes map to strict replica nodes on the hash ring.</li>
             <li>If primary replica nodes are down during a partition, the write is accepted by a neighboring node on the ring.</li>
-            <li>The neighboring node saves a **hint** (metadata block) in its local database storage.</li>
+            <li>The neighboring node saves a <strong>hint</strong> (metadata block) in its local database storage.</li>
             <li>Once the network partition heals and the primary replica returns online, the neighbor hands off the updates asynchronously.</li>
           </ol>
           <p className="text-sm">This boosts system write availability under high partition degradation, at the cost of temporary read staleness.</p>
 
           <h3>PACELC: Beyond the Binary CAP Choice</h3>
-          <p className="text-sm">CAP only describes behavior <strong>during a network partition</strong>. PACELC extends the lens to normal operation: if there is a <strong>P</strong>artition, choose <strong>A</strong> or <strong>C</strong>, and <strong>E</strong>lse (no partition), choose <strong>L</strong>atency or <strong>C</strong>onsistency. DynamoDB and Cassandra bias toward low latency even when the network is healthy, so reads may return slightly stale replicas to avoid cross-region round trips.</p>
+          <p className="text-sm">CAP only describes behavior <strong>during a network partition</strong>. PACELC extends the lens to normal operation: if there is a <strong>P</strong>artition, choose <strong>A</strong> or <strong>C</strong>, and <strong>E</strong>lse (no partition), choose <strong>L</strong>atency or <strong>C</strong>onsistency. Cassandra and the original Dynamo design lean toward low latency even when the network is healthy (classified PA/EL), so reads may return slightly stale replicas to avoid waiting on more replicas or cross-region round trips. Systems such as Spanner choose consistency in both branches (PC/EC) and pay latency for it.</p>
 
           <h3>Consistency Levels on a Spectrum</h3>
           <p className="text-sm">Interviewers rarely want a single word answer. Place your design on this ladder and justify the trade-off:</p>

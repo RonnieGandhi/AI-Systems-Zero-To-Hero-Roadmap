@@ -84,11 +84,11 @@ export const architectureAscii = `
 │      │                                                                                             │
 │      ├──► Feed Fan-Out Service                                                                     │
 │      │          • bounded Kafka batches, pushed while the follower write budget holds              │
-│      │          • high-follower authors and topics are merged at read time instead                 │
+│      │          • sources above ~5K followers are merged at read time instead                      │
 │      │          • hot follower sets split into bounded buckets                                     │
 │      │                                                                                             │
 │      └──► Answer Ranking Service                                                                   │
-│                 • Wilson score lower bound + expertise + recency decay                             │
+│                 • Wilson lower bound x expertise multiplier (1.0 to 1.5)                           │
 │                 • recompute rankings for hot questions every 30 s                                  │
 │                 • refresh Redis answer_order:{question_id} and vote_count                          │
 │                                                                                                    │

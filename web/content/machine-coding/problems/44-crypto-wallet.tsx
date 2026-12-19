@@ -130,16 +130,12 @@ class Transaction {
         }
     }
 
-    public void sign(PrivateKey privateKey, Map<String, UTXO> utxoPool) throws Exception {
+    // Each input is signed with the key of the address that owns the spent UTXO
+    public void signInput(int index, PrivateKey privateKey) throws Exception {
         Signature ecdsa = Signature.getInstance("SHA256withECDSA");
         ecdsa.initSign(privateKey);
         ecdsa.update(id.getBytes());
-        byte[] signature = ecdsa.sign();
-
-        for (TransactionInput in : inputs) {
-            // Sign the transaction hash with the corresponding key
-            in.setSignature(signature);
-        }
+        inputs.get(index).setSignature(ecdsa.sign());
     }
 
     public boolean verify(Map<String, PublicKey> addressKeys, Map<String, UTXO> utxoPool) {
@@ -206,7 +202,7 @@ class Block {
 // Global Ledger managing immutable blockchain database and thread-safe UTXO mapping
 class BlockchainLedger {
     private final List<Block> chain = new CopyOnWriteArrayList<>();
-    private final Map<String, UTXO> utxoPool = new ConcurrentHashMap<>();
+    private final Map<String, UTXO> utxoPool = new LinkedHashMap<>(); // guarded by lock, insertion order keeps coin selection deterministic
     private final Map<String, PublicKey> addressKeys = new ConcurrentHashMap<>();
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 
@@ -256,22 +252,23 @@ class BlockchainLedger {
     public boolean submitTransaction(Transaction tx) {
         lock.writeLock().lock();
         try {
-            // Verify signature
-            if (!tx.verify(addressKeys, utxoPool)) {
-                System.out.println("[REJECTED] Transaction signature verification failed: " + tx.getId());
-                return false;
-            }
-
             // Verify inputs exist in active UTXO set (Double-Spend prevention)
             double inputSum = 0;
+            Set<String> seen = new HashSet<>();
             for (TransactionInput in : tx.getInputs()) {
                 String key = in.getTxId() + ":" + in.getOutputIndex();
                 UTXO utxo = utxoPool.get(key);
-                if (utxo == null) {
+                if (utxo == null || !seen.add(key)) {
                     System.out.println("[REJECTED] Double-Spend or Invalid UTXO input: " + key);
                     return false;
                 }
                 inputSum += utxo.getAmount();
+            }
+
+            // Verify signature
+            if (!tx.verify(addressKeys, utxoPool)) {
+                System.out.println("[REJECTED] Transaction signature verification failed: " + tx.getId());
+                return false;
             }
 
             // Verify outputs amount + fee matches inputs sum
@@ -281,7 +278,7 @@ class BlockchainLedger {
                 return false;
             }
 
-            // Atomically update UTXO pool
+            // Update the UTXO pool while holding the write lock
             for (TransactionInput in : tx.getInputs()) {
                 utxoPool.remove(in.getTxId() + ":" + in.getOutputIndex());
             }
@@ -305,7 +302,7 @@ class BlockchainLedger {
 // Client Wallet managing multi-address and handling ECDSA credentials
 class Wallet {
     private final String name;
-    private final Map<String, KeyPair> keys = new ConcurrentHashMap<>();
+    private final Map<String, KeyPair> keys = new LinkedHashMap<>(); // guarded by this, first address is the change address
     private final BlockchainLedger ledger;
 
     public Wallet(String name, BlockchainLedger ledger) {
@@ -313,7 +310,7 @@ class Wallet {
         this.ledger = ledger;
     }
 
-    public String generateNewAddress() throws Exception {
+    public synchronized String generateNewAddress() throws Exception {
         KeyPairGenerator keyGen = KeyPairGenerator.getInstance("EC");
         keyGen.initialize(256);
         KeyPair pair = keyGen.generateKeyPair();
@@ -332,7 +329,7 @@ class Wallet {
         return address;
     }
 
-    public double getBalance() {
+    public synchronized double getBalance() {
         double balance = 0;
         for (String addr : keys.keySet()) {
             balance += ledger.getBalance(addr);
@@ -340,7 +337,7 @@ class Wallet {
         return balance;
     }
 
-    public Transaction createTransaction(String toAddress, double amount, double fee) throws Exception {
+    public synchronized Transaction createTransaction(String toAddress, double amount, double fee) throws Exception {
         if (keys.isEmpty()) throw new IllegalStateException("Wallet has no addresses generated.");
 
         // Aggregate all UTXOs owned by this wallet
@@ -386,7 +383,7 @@ class Wallet {
         for (int i = 0; i < selectedUTXOs.size(); i++) {
             UTXO sourceUTXO = selectedUTXOs.get(i);
             PrivateKey privKey = keys.get(sourceUTXO.getOwnerAddress()).getPrivate();
-            tx.sign(privKey, null);
+            tx.signInput(i, privKey);
         }
 
         return tx;
@@ -426,30 +423,18 @@ public class Main {
         boolean successDouble = ledger.submitTransaction(tx1);
         System.out.println("Double spend attempt successful? " + successDouble);
 
-        System.out.println("\\n=== CONCURRENT TRANSFERS SIMULATION ===");
+        System.out.println("\\n=== CONFLICTING PAYMENTS FROM ONE UTXO ===");
         ExecutorService executor = Executors.newFixedThreadPool(3);
-        
-        // Bob tries to send to Charlie and Alice at the same time
-        Runnable task1 = () -> {
-            try {
-                Transaction tx = bob.createTransaction(charlieAddr, 5.0, 0.2);
-                ledger.submitTransaction(tx);
-            } catch (Exception e) {
-                System.out.println("Task 1 error: " + e.getMessage());
-            }
-        };
 
-        Runnable task2 = () -> {
-            try {
-                Transaction tx = bob.createTransaction(aliceAddr1, 12.0, 0.2);
-                ledger.submitTransaction(tx);
-            } catch (Exception e) {
-                System.out.println("Task 2 error: " + e.getMessage());
-            }
-        };
+        // Bob builds two payments from the same single UTXO, so only one can ever be accepted
+        Transaction toCharlie = bob.createTransaction(charlieAddr, 5.0, 0.2);
+        Transaction toAlice = bob.createTransaction(aliceAddr1, 12.0, 0.2);
 
-        executor.submit(task1);
-        executor.submit(task2);
+        // Submitted on pool threads one after the other so the winner (and the output) is deterministic
+        Future<Boolean> first = executor.submit(() -> ledger.submitTransaction(toCharlie));
+        System.out.println("Payment to Charlie accepted? " + first.get());
+        Future<Boolean> second = executor.submit(() -> ledger.submitTransaction(toAlice));
+        System.out.println("Payment to Alice accepted? " + second.get());
 
         executor.shutdown();
         executor.awaitTermination(3, TimeUnit.SECONDS);
@@ -512,13 +497,11 @@ export class Transaction {
     return hash.digest("hex");
   }
 
-  public sign(privateKey: string): void {
+  // Each input is signed with the key of the address that owns the spent UTXO
+  public signInput(index: number, privateKey: string): void {
     const sign = crypto.createSign("SHA256");
     sign.update(this.id);
-    const signature = sign.sign(privateKey, "hex");
-    for (const input of this.inputs) {
-      input.signature = signature;
-    }
+    this.inputs[index].signature = sign.sign(privateKey, "hex");
   }
 
   public verify(addressKeys: Map<string, string>, utxoPool: Map<string, UTXO>): boolean {
@@ -600,32 +583,34 @@ export class BlockchainLedger {
   }
 
   public submitTransaction(tx: Transaction): boolean {
-    // 1. Signature check
+    // 1. Double-Spend check
+    let inputSum = 0;
+    const seen = new Set<string>();
+    for (const input of tx.inputs) {
+      const key = \`\${input.txId}:\${input.outputIndex}\`;
+      const utxo = this.utxoPool.get(key);
+      if (!utxo || seen.has(key)) {
+        console.log(\`[REJECTED] UTXO double-spend or invalid: \${key}\`);
+        return false;
+      }
+      seen.add(key);
+      inputSum += utxo.amount;
+    }
+
+    // 2. Signature check
     if (!tx.verify(this.addressKeys, this.utxoPool)) {
       console.log(\`[REJECTED] Signature mismatch for transaction: \${tx.id}\`);
       return false;
     }
 
-    // 2. Double-Spend check
-    let inputSum = 0;
-    for (const input of tx.inputs) {
-      const key = \`\${input.txId}:\${input.outputIndex}\`;
-      const utxo = this.utxoPool.get(key);
-      if (!utxo) {
-        console.log(\`[REJECTED] UTXO double-spend or invalid: \${key}\`);
-        return false;
-      }
-      inputSum += utxo.amount;
-    }
-
-    // 3. Balance balance
+    // 3. Value balance
     const outputSum = tx.outputs.reduce((sum, out) => sum + out.amount, 0);
     if (Math.abs(inputSum - (outputSum + tx.fee)) > 1e-9) {
       console.log(\`[REJECTED] Input balance \${inputSum} doesn't cover Output \${outputSum} + Fee \${tx.fee}\`);
       return false;
     }
 
-    // 4. Atomically mutate UTXO pool
+    // 4. Mutate the UTXO pool (no await points, so nothing interleaves)
     for (const input of tx.inputs) {
       const key = \`\${input.txId}:\${input.outputIndex}\`;
       this.utxoPool.delete(key);
@@ -712,7 +697,7 @@ export class Wallet {
     for (let i = 0; i < selectedUTXOs.length; i++) {
       const sourceUTXO = selectedUTXOs[i];
       const privKey = this.keys.get(sourceUTXO.ownerAddress)!.privateKey;
-      tx.sign(privKey);
+      tx.signInput(i, privKey);
     }
 
     return tx;
@@ -795,12 +780,10 @@ class Transaction:
         sha.update((inputs_str + outputs_str + str(self.fee)).encode())
         return sha.hexdigest()
 
-    def sign(self, private_key: str):
-        # Deterministic simulation of cryptographic signatures without external dependency issues
+    def sign_input(self, index: int, private_key: str):
+        # Hash-based stand-in for a real signature, used to avoid external dependencies
         data_to_sign = self.id + private_key
-        signature = hashlib.sha256(data_to_sign.encode()).hexdigest()
-        for input_item in self.inputs:
-            input_item.signature = signature
+        self.inputs[index].signature = hashlib.sha256(data_to_sign.encode()).hexdigest()
 
     def verify(self, address_keys: Dict[str, str], utxo_pool: Dict[str, UTXO]) -> bool:
         for input_item in self.inputs:
@@ -858,20 +841,22 @@ class BlockchainLedger:
 
     def submit_transaction(self, tx: Transaction) -> bool:
         with self.lock:
-            # 1. Signature Verify
-            if not tx.verify(self.address_keys, self.utxo_pool):
-                print(f"[REJECTED] Transaction signature mismatch: {tx.id[:10]}")
-                return False
-
-            # 2. Check Double-Spend & Spend existence
+            # 1. Check Double-Spend & Spend existence
             input_sum = 0.0
+            seen = set()
             for in_item in tx.inputs:
                 key = f"{in_item.tx_id}:{in_item.output_index}"
                 utxo = self.utxo_pool.get(key)
-                if not utxo:
+                if not utxo or key in seen:
                     print(f"[REJECTED] UTXO double-spent or non-existent: {key}")
                     return False
+                seen.add(key)
                 input_sum += utxo.amount
+
+            # 2. Signature Verify
+            if not tx.verify(self.address_keys, self.utxo_pool):
+                print(f"[REJECTED] Transaction signature mismatch: {tx.id[:10]}")
+                return False
 
             # 3. Check Balance
             output_sum = sum(out.amount for out in tx.outputs)
@@ -879,7 +864,7 @@ class BlockchainLedger:
                 print(f"[REJECTED] Inputs ({input_sum}) must cover Outputs ({output_sum}) + Fee ({tx.fee})")
                 return False
 
-            # 4. Atomic Updates
+            # 4. Update the pool while holding the lock
             for in_item in tx.inputs:
                 key = f"{in_item.tx_id}:{in_item.output_index}"
                 del self.utxo_pool[key]
@@ -948,7 +933,7 @@ class Wallet:
         # Sign with private keys corresponding to UTXO addresses
         for index, utxo in enumerate(selected_utxos):
             _, priv_key = self.keys[utxo.owner_address]
-            tx.sign(priv_key)
+            tx.sign_input(index, priv_key)
 
         return tx
 
@@ -991,15 +976,54 @@ export const content: ProblemContent = {
       "Block",
     ],
     patterns: [
-      { pattern: "Strategy", where: "Signature scheme (ECDSA or Ed25519) and coin selection sit behind swappable algorithms, so `Wallet` and `Transaction` stay unchanged." },
+      { pattern: "Read-Write Lock", where: "`BlockchainLedger` takes the read lock for balance and UTXO queries and the write lock for `submitTransaction()` and minting." },
       { pattern: "Single Responsibility", where: "`Wallet` owns keys and coin selection, `Transaction` hashes and signs, `BlockchainLedger` verifies and mutates the UTXO pool." },
     ],
     keyIdea: "A balance is never stored. It is the sum of unspent `UTXO` entries an address owns, and a spend consumes whole outputs and returns change to the sender. The signature covers the transaction hash, so any edit breaks it.",
-    hazard: "Double-spend. Under one write lock `submitTransaction()` verifies signatures, checks every input is still in `utxoPool` and inputs equal outputs plus fee, then removes spent UTXOs and adds new ones. A replay finds its inputs gone.",
+    hazard: "Double-spend. Under one write lock `submitTransaction()` checks each input is in `utxoPool`, verifies signatures and requires inputs to equal outputs plus fee, then swaps spent UTXOs for new ones. A replay finds its inputs gone.",
     extensions: [
-      "Add largest-first or minimal-change coin selection as a second strategy to cut input count and fees.",
+      "Add largest-first or minimal-change coin selection behind a strategy interface to cut input count and fees.",
       "Multi-signature outputs: `verify()` checks a threshold of signatures per input against several registered public keys.",
       "Replace `double` amounts with integer smallest units so the balance check needs no rounding tolerance.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two payments built from the same UTXO are submitted at once. What exactly prevents a double spend?",
+        answer: "BlockchainLedger.submitTransaction runs under the write lock. It looks up each input key in utxoPool, verifies signatures, checks the balance, then removes the spent entries and adds new ones, all in one section. Whichever transaction gets the lock first removes the UTXO, and the second finds utxoPool.get returning null and is rejected. The loser is not queued or retried, and the Wallet does not reserve coins, so the caller must rebuild it.",
+        level: "senior",
+      },
+      {
+        question: "Add a rule that a UTXO must be reserved while a payment is pending. Where does it go?",
+        answer: "Wallet.createTransaction picks coins from getUnspentOutputsForAddress with no memory of earlier picks, which is why two payments can choose the same coin. I would add a reserved set inside Wallet, guarded by its existing synchronized methods, skip reserved UTXOs during selection, and release them when submitTransaction returns or a timeout fires. Cost is a leak risk if a caller never reports the outcome, so release needs an expiry.",
+        level: "senior",
+      },
+      {
+        question: "Why does Transaction.verify take the utxoPool and the address key map instead of carrying a public key in the input?",
+        answer: "An input only holds txId, outputIndex and a signature, so the ledger finds the owner from the UTXO it spends, then looks up that address key in addressKeys. This means a signer cannot claim to be someone else, since the key is chosen by the coin and not by the sender. The cost is that registerPublicKey must be called before a spend, and a missing key makes verify return false rather than a clear error.",
+        level: "staff",
+      },
+      {
+        question: "Amounts are double. What can go wrong and how do you fix it?",
+        answer: "submitTransaction compares inputSum with outputSum plus fee using a tolerance of 1e-9, and the transaction id hashes the amount as text. Floating point sums can drift, so one honest transaction might fail or two nearly equal amounts might hash differently across languages. I would store integer smallest units in UTXO and TransactionOutput so the check is exact equality. The cost is a conversion at the edges and a decision about overflow.",
+        level: "staff",
+      },
+      {
+        question: "The wallet has 100 thousand tiny UTXOs. What hurts?",
+        answer: "getBalance and getUnspentOutputsForAddress stream the whole utxoPool and filter by owner under the read lock, so every call is linear in the ledger, not in the wallet. Coin selection is first fit, so it may spend many inputs, which makes bigger transactions and more signature checks inside the write lock. I would index UTXOs by owner address and add a largest first strategy behind an interface. The cost is keeping the index in step with every remove and put.",
+        level: "staff",
+      },
+      {
+        question: "How do you test rejection paths without real randomness getting in the way?",
+        answer: "Keys are generated by KeyPairGenerator, but outcomes do not depend on their values. Mint known amounts with mintInitialUTXO, build tx1 through createTransaction, and assert submitTransaction returns true. Then resubmit it and assert false for missing inputs. For signature failure, sign with a different private key. For balance mismatch, build a Transaction by hand with outputs larger than inputs. Submit the two conflicting payments sequentially, as Main does, so the winner is fixed.",
+        level: "senior",
+      },
+      {
+        question: "Why model balances as UTXOs instead of one account balance per address?",
+        answer: "With UTXOs, each spend consumes specific named outputs, so double spend detection is just a missing key in utxoPool, and Transaction ids make every coin traceable. An account balance would need a nonce or a lock per account to order spends. The tradeoff here is that getBalance is a sum over entries and a payment may need change, which createTransaction sends back to the first address in the Wallet key map.",
+        level: "senior",
+      },
     ],
   },
   title: "Crypto Wallet",
@@ -1014,11 +1038,11 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Local KeyPair Generation</strong>: Create secure cryptographic key pairs (ECDSA/Ed25519) on-device to enable non-custodial ownership.</li>
+              <li><strong>Local KeyPair Generation</strong>: Create ECDSA key pairs on-device to enable non-custodial ownership. The Python blueprint substitutes hash-based mock keys.</li>
               <li><strong>UTXO Balance Derivation</strong>: Calculate wallet balances dynamically by scanning active sets of Unspent Transaction Outputs (UTXOs).</li>
-              <li><strong>Local Transaction Signing</strong>: Sign transaction structures with user private keys; verify signatures via derived public keys.</li>
-              <li><strong>Double-Spend Guards</strong>: Prevent double-spending by validating UTXO references against the active UTXO set inside the global ledger.</li>
-              <li><strong>Change Address Mechanics</strong>: Dynamically calculate changes and route them back to a change address owned by the sender.</li>
+              <li><strong>Local Transaction Signing</strong>: Sign each input of a transaction with the private key of the address that owns the spent UTXO, and verify it against the registered public key.</li>
+              <li><strong>Double-Spend Guards</strong>: Prevent double-spending by checking each input against the active UTXO set inside the global ledger, and by rejecting a transaction that lists the same input twice.</li>
+              <li><strong>Change Address Mechanics</strong>: Calculate the change and route it back to the first address owned by the sender.</li>
             </ul>
           </section>
           <section>
@@ -1037,7 +1061,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A wallet owns key pairs and builds transactions; the ledger keeps the chain of blocks, the live UTXO pool, and registered public keys behind a read-write lock. Each transaction consumes inputs that reference prior UTXOs and creates new outputs. Field and method names mirror the code blueprint.</p>
+          <p>A wallet owns key pairs and builds transactions. The ledger keeps the chain of blocks, the live UTXO pool and the registered public keys, with the pool guarded by a read-write lock. Each transaction consumes inputs that reference prior UTXOs and creates new outputs. Field and method names mirror the Java blueprint.</p>
           <AsciiDiagram diagram={`
 Crypto Wallet  ·  UML Class Diagram
 ==============================================================================================================
@@ -1064,7 +1088,7 @@ Crypto Wallet  ·  UML Class Diagram
   │ - outputs: List<TransactionOutput>  │          │ - timestamp: long                  │      │ - amount: double        │
   │ - fee: double                       │          └────────────────────────────────────┘      │ - ownerAddress: String  │
   ├─────────────────────────────────────┤                                                      └─────────────────────────┘
-  │ + sign(privKey)                     │
+  │ + signInput(i, privKey)             │
   │ + verify(keys, pool): boolean       │
   └───────────┬───────────────────┬─────┘
               │                   │
@@ -1078,16 +1102,16 @@ Crypto Wallet  ·  UML Class Diagram
   │ - signature: byte[]  │    └─────────────────────────────┘
   └──────────────────────┘
 
-  AHA: submitTransaction verifies signatures, checks every input is STILL in the UTXO pool,
-  then atomically removes spent UTXOs + adds new ones under one lock -> re-submitting = double-spend rejected.
+  AHA: submitTransaction checks every input is STILL in the UTXO pool, verifies signatures,
+  then removes spent UTXOs + adds new ones under one write lock -> re-submitting = double-spend rejected.
   Balance = SUM of UTXOs you own; spends consume whole outputs and return 'change' to yourself.
 
   Legend:   ◆── owns    ──▶ builds/maintains/consumes/creates
 `} />
           <ul>
-            <li><strong>UTXO accounting</strong>: Balance is not a stored number; it is the sum of <code>UTXO</code> entries an address owns, so every spend consumes whole outputs and mints change.</li>
-            <li><strong>Immutable transactions</strong>: <code>Transaction</code> derives its id from a hash of its inputs and outputs, so any tampering changes the id and breaks signatures.</li>
-            <li><strong>Atomic ledger</strong>: <code>BlockchainLedger</code> verifies, removes spent UTXOs, and appends a block under one lock, making double-spends impossible.</li>
+            <li><strong>UTXO accounting</strong>: Balance is not a stored number. It is the sum of <code>UTXO</code> entries an address owns, so every spend consumes whole outputs and mints change.</li>
+            <li><strong>Tamper-evident transactions</strong>: <code>Transaction</code> derives its id from a hash of its inputs, outputs and fee, and signatures cover that id, so changing an output changes the id and breaks verification.</li>
+            <li><strong>Serialized ledger</strong>: <code>BlockchainLedger</code> validates, removes spent UTXOs and appends a block while holding one write lock, so a second spend of the same output is rejected.</li>
           </ul>
         </div>
       ),
@@ -1100,10 +1124,13 @@ Crypto Wallet  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              Isolating key derivation from transaction assembly (UTXO selection) and signature verification processes ensures a robust, testable structure.
+              <code>Wallet</code> owns keys and coin selection, <code>Transaction</code> hashes, signs and verifies, and <code>BlockchainLedger</code> validates and mutates the UTXO pool, so each part can be tested on its own.
             </li>
-            <li><strong>Open-Closed Principle (OCP)</strong>:
-              Encapsulating signature verification under clear cryptographic verification algorithms allows the system to easily support multiple signature schemes (ECDSA, Ed25519) without modifying core transaction models.
+            <li><strong>Read-Write Lock</strong>:
+              <code>BlockchainLedger</code> lets balance and UTXO queries share a read lock while <code>submitTransaction()</code> and minting take the exclusive write lock.
+            </li>
+            <li><strong>Known gap</strong>:
+              The signature scheme and the first-fit coin selection are hard-coded, so supporting Ed25519 or another selection rule would mean editing <code>Transaction</code> and <code>Wallet</code>. Extracting a strategy interface for each is listed as an extension.
             </li>
           </ul>
         </div>
@@ -1117,16 +1144,16 @@ Crypto Wallet  ·  UML Class Diagram
         <div className="stack-md">
           <p>A crypto wallet never edits a balance. It spends whole unspent outputs and proves ownership with a signature, while the ledger guarantees the same coin can never be spent twice.</p>
           <h3>Coin Selection Builds A Transaction From Whole Coins</h3>
-          <p>To send an amount plus a fee, the wallet gathers its UTXOs and accumulates them until their sum covers the target. Because UTXOs are indivisible, the selected total almost always overshoots, so the wallet adds a second output, the change, sending the remainder back to an address it controls. Inputs minus outputs must equal the fee exactly.</p>
+          <p>To send an amount plus a fee, the wallet gathers its UTXOs and accumulates them until their sum covers the target. Selection is first-fit over the wallet's UTXOs in pool insertion order. Because UTXOs are indivisible, the selected total usually overshoots, so the wallet adds a second output, the change, sending the remainder to its first address. The ledger requires inputs to equal outputs plus the fee within a tolerance of 1e-9, because amounts are doubles.</p>
           <h3>Signing Proves Ownership Without Revealing The Key</h3>
-          <p>Each transaction is hashed into a deterministic id, then signed with the private key of every input&rsquo;s owning address. Validators verify those signatures against the registered public keys. The aha moment is that the signature covers the transaction hash, so changing even one output invalidates every signature, making transactions tamper-evident by construction.</p>
+          <p>Each transaction is hashed into a deterministic id, then each input is signed with the private key of the address that owns the spent UTXO. The ledger verifies every input signature against the registered public key of that owner. The aha moment is that the signature covers the transaction hash, so changing even one output invalidates every signature. The Java and TypeScript blueprints use real ECDSA, while the Python blueprint uses a hash-based stand-in that shows the flow but is not secure.</p>
           <h3>Double-Spend Prevention Is An Atomic Pool Mutation</h3>
-          <p>The real correctness guarantee lives in the ledger. Under a single write lock it verifies signatures, confirms every referenced UTXO is still in the pool, checks the value balance, then atomically removes the spent UTXOs and inserts the new ones before appending a block. If the same transaction is submitted twice, its inputs are already gone from the pool on the second attempt, so it is rejected.</p>
+          <p>The real correctness guarantee lives in the ledger. Under a single write lock it confirms every referenced UTXO is still in the pool and not listed twice, verifies signatures, checks the value balance, then removes the spent UTXOs, inserts the new ones and appends a block. All checks run before any mutation, so a rejected transaction changes nothing. If the same transaction is submitted twice, its inputs are already gone on the second attempt, so it is rejected as a double spend.</p>
           <ol>
             <li>Select UTXOs until their sum covers amount plus fee.</li>
             <li>Create recipient and change outputs, then hash and sign the transaction.</li>
-            <li>Under the write lock, verify signatures, inputs, and value balance.</li>
-            <li>Atomically remove spent UTXOs, add new ones, and append the block.</li>
+            <li>Under the write lock, check inputs exist, verify signatures and check the value balance.</li>
+            <li>Remove spent UTXOs, add new ones and append the block before releasing the lock.</li>
           </ol>
         </div>
       ),
@@ -1139,17 +1166,17 @@ Crypto Wallet  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Transaction Building & Broadcast Sequence</h3>
           <ol>
-            <li>Wallet initiates a payment: <code>transferFunds(toAddress, amount)</code>.</li>
-            <li>Scan the active <code>UTXOSet</code> to collect unspent outputs owned by the sender until their sum satisfies the target transfer amount.</li>
+            <li>The caller invokes <code>wallet.createTransaction(toAddress, amount, fee)</code>.</li>
+            <li>The wallet asks the ledger for the unspent outputs of each of its addresses and accumulates them first-fit until their sum covers amount plus fee. If they cannot, it throws an insufficient funds error.</li>
             <li>Create transaction outputs:
               <ol type="a">
-                <li>Create an output for the recipient with the target transfer amount.</li>
-                <li>Create a 'change' output returning any excess balance back to the sender's address.</li>
+                <li>Create an output for the recipient with the transfer amount.</li>
+                <li>Create a change output returning any excess to the sender's first address.</li>
               </ol>
             </li>
-            <li>Generate unique transaction hash and sign it locally using the sender's private key.</li>
-            <li>Verify signature integrity and broadcast to target validators.</li>
-            <li>Upon confirmation, atomically remove consumed UTXOs from the active set and register the newly created outputs.</li>
+            <li>Build the <code>Transaction</code>, which hashes itself into its id, then sign each input with the private key of the address that owns the spent UTXO.</li>
+            <li>The caller passes the transaction to <code>ledger.submitTransaction(tx)</code>. There is no network or validator broadcast in this design.</li>
+            <li>Under the write lock the ledger checks inputs, verifies signatures and the value balance, then removes consumed UTXOs, registers the new outputs and appends a block.</li>
           </ol>
         </div>
       ),
@@ -1161,11 +1188,20 @@ Crypto Wallet  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When multiple threads construct or broadcast transactions simultaneously using shared wallets:
+            The ledger is the only shared mutable state that matters, and the Java blueprint guards it with one <code>ReentrantReadWriteLock</code>.
           </p>
           <ul>
-            <li><strong>Thread-Safe UTXO Isolation</strong>: Use a read-write lock (<code>ReentrantReadWriteLock</code>) on the ledger to ensure atomic verification and transaction validation, preventing race conditions from double-spend transactions.</li>
-            <li><strong>Stateless Sign Workflows</strong>: Make signature generation entirely stateless to allow safe parallel execution across thread pools.</li>
+            <li><strong>Ledger lock</strong>: The UTXO pool is a plain <code>LinkedHashMap</code> that is only touched while holding the lock. Balance and unspent-output queries take the read lock, while minting and <code>submitTransaction()</code> take the write lock. Validation, pool updates and the block append all happen inside one write-lock section, so readers never see a half-applied transaction.</li>
+            <li><strong>Wallet lock</strong>: <code>Wallet</code> methods are <code>synchronized</code> because the key map is a <code>LinkedHashMap</code>. The wallet calls into the ledger while holding its own monitor, and the ledger never calls back, so there is no lock cycle.</li>
+            <li><strong>Public keys</strong>: <code>addressKeys</code> is a <code>ConcurrentHashMap</code> written outside the ledger lock, which is safe because entries are only added.</li>
+            <li><strong>Stateless signing</strong>: Each <code>signInput()</code> call creates its own signature object, so signing needs no shared state.</li>
+          </ul>
+          <h3>Known Limitations</h3>
+          <ul>
+            <li>Selecting coins and submitting are two separate steps. Two transactions built from the same UTXO can both be created, and the ledger accepts only the first one to be submitted. The loser is rejected and the caller must rebuild it, because the wallet does not reserve selected UTXOs. The Java driver shows this deterministically by submitting the two conflicting payments one after the other.</li>
+            <li>The TypeScript blueprint has no lock because a single event-loop turn runs <code>submitTransaction()</code> to completion without interleaving.</li>
+            <li>The Python blueprint locks only the ledger methods with an <code>RLock</code>. <code>Wallet</code> and the address-key registration have no lock of their own and rely on single dict operations being safe under the GIL.</li>
+            <li>The chain is never re-verified and each block holds one transaction, so there is no mining, no fork handling and no persistence.</li>
           </ul>
         </div>
       ),
@@ -1191,7 +1227,7 @@ Crypto Wallet  ·  UML Class Diagram
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p>A crypto wallet is a concurrent ledger with an append-only transaction log and atomic balance mutations, so it connects to other ledger and transactional designs.</p>
+          <p>A crypto wallet is a concurrent ledger with an append-only transaction log and lock-protected balance mutations, so it connects to other ledger and transactional designs.</p>
           <h3>Related Machine Coding Problems</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/problems/29-stock-brokerage" className="content-internal-link">Stock Brokerage System</Link> shares atomic matching and order-ledger guarantees.</li>
@@ -1200,7 +1236,7 @@ Crypto Wallet  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps coin-selection and signature schemes.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> lets balance queries share access while a transaction commit is exclusive.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates key management, transaction assembly, and ledger validation.</li>
           </ul>
         </div>

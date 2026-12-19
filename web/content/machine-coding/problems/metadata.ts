@@ -151,7 +151,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design a multi-channel notification service supporting push, SMS, and email delivery with priority routing strategies, rate limiting, message decorators, and delivery tracking.",
     "category": "Infrastructure",
     "difficulty": 3,
-    "keyFocus": "Simple Factory, Strategy Pattern, Decorator Pattern, Rate Limiting",
+    "keyFocus": "Simple Factory, Adapter Pattern, Strategy Pattern, Decorator Pattern, Rate Limiting",
     "companies": ["Meta", "Amazon", "Apple", "Google"]
   },
   "19-digital-wallet": {
@@ -172,7 +172,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "21-task-planner": {
     "title": "Task Planner (Jira-lite)",
-    "summary": "Design a dynamic task planning system supporting projects, capacity-allocated sprints, task lifecycle flows under the State Design Pattern, and real-time status transitions with an Observer model.",
+    "summary": "Design a dynamic task planning system supporting capacity-allocated sprints, task lifecycle flows under the State Design Pattern, and real-time status transitions with an Observer model.",
     "category": "Productivity",
     "difficulty": 3,
     "keyFocus": "State Pattern, Observer Pattern, Factory Method, Capacity Check",
@@ -279,7 +279,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design a concurrent Car Rental System featuring location-based fleet management, Strategy-based dynamic pricing policies, atomic reservations, dynamic return billing with late/damage fee assessments, and Observer alert systems.",
     "category": "Marketplace",
     "difficulty": 3,
-    "keyFocus": "Strategy Pattern, State Pattern, Concurrent Collections, Atomic Reference locks, Observer Notifications",
+    "keyFocus": "Strategy Pattern, Guarded State Transitions, Concurrent Collections, Atomic Reference, Observer Notifications",
     "companies": ["Uber", "Lyft", "Hertz", "Turo"]
   },
   "35-smart-home-system": {
@@ -759,7 +759,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design full-text email search supporting keyword queries, sender/date filters, thread grouping, attachment filtering, and ranked results.",
     "category": "Messaging",
     "difficulty": 4,
-    "keyFocus": "Inverted Index, Threading",
+    "keyFocus": "Inverted Index, Threading, Builder Pattern",
     "companies": ["Google", "Microsoft", "Yahoo"]
   },
   "95-crypto-exchange": {
@@ -828,7 +828,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "103-banking-ledger": {
     "title": "Banking Ledger",
-    "summary": "Design a core banking ledger using double-entry bookkeeping where every financial event creates two journal entries (a debit and a credit), maintaining immutability, auditability, and balance invariants.",
+    "summary": "Design a core banking ledger using double-entry bookkeeping where every financial event creates one journal entry with a debit side and a credit side, maintaining immutability, auditability, and balance invariants.",
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Double-entry, Immutability",
@@ -841,6 +841,82 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "difficulty": 4,
     "keyFocus": "Facade Pattern, Hashing, Directed Acyclic Graph (DAG)",
     "companies": ["GitHub", "GitLab", "Atlassian", "Microsoft"]
+  },
+  "105-text-editor-undo-redo": {
+      "title": "Text Editor with Undo and Redo",
+      "summary": "Design the editing core of a text editor where every change is a Command object with execute and undo, a bounded two-stack history coalesces fast typing into one step, a Memento restores the caret, and observers refresh the view.",
+      "category": "Productivity",
+      "difficulty": 3,
+      "keyFocus": "Command, Memento, Undo Stack",
+      "companies": [
+          "Microsoft",
+          "Google",
+          "Atlassian",
+          "Notion"
+      ]
+  },
+  "106-traffic-signal-controller": {
+      "title": "Traffic Signal Controller",
+      "summary": "Design a four-way intersection controller with a state-pattern phase machine, mandatory all-red clearance, pedestrian and emergency-vehicle requests, a fail-safe flashing red mode, and one lock guarding every transition.",
+      "category": "Infrastructure",
+      "difficulty": 3,
+      "keyFocus": "State Pattern, Timers, Safety Invariants",
+      "companies": [
+          "Google",
+          "Uber",
+          "Bosch",
+          "Tesla"
+      ]
+  },
+  "107-connect-four": {
+      "title": "Connect Four",
+      "summary": "Design a configurable Connect Four game with gravity drops, strict turn order, clear rejection of invalid moves, and a win check that only walks the four lines through the last disc.",
+      "category": "Games",
+      "difficulty": 2,
+      "keyFocus": "Board Modeling, Win Detection, Turn Order",
+      "companies": [
+          "Amazon",
+          "Microsoft",
+          "Atlassian"
+      ]
+  },
+  "108-hit-counter": {
+      "title": "Hit Counter",
+      "summary": "Design a hit counter that reports how many hits arrived in the last W seconds, comparing an exact timestamp queue with a fixed-memory ring of per-second buckets, with an injectable clock and a thread-safe lazy bucket reset.",
+      "category": "Infrastructure",
+      "difficulty": 3,
+      "keyFocus": "Sliding Window, Bucketing, Thread Safety",
+      "companies": [
+          "Google",
+          "Amazon",
+          "Microsoft",
+          "Dropbox"
+      ]
+  },
+  "109-helpdesk-ticketing": {
+      "title": "Helpdesk Ticketing System",
+      "summary": "Design a helpdesk where tickets move through an explicit state machine, agents with skills and capacity receive work through pluggable assignment strategies, and per-priority SLA deadlines are tracked on an injected clock with automatic escalation.",
+      "category": "Productivity",
+      "difficulty": 3,
+      "keyFocus": "State Machine, Assignment Strategy, SLA Escalation",
+      "companies": [
+          "Zendesk",
+          "Freshworks",
+          "Atlassian",
+          "Salesforce"
+      ]
+  },
+  "110-restaurant-reservation": {
+      "title": "Restaurant Reservation System",
+      "summary": "Design a restaurant reservation system that books tables for a party over a dining interval, never double books a table, picks the best fitting table, combines adjacent tables for large parties, and promotes a waitlist when a booking is cancelled or a guest does not show up.",
+      "category": "Marketplace",
+      "difficulty": 3,
+      "keyFocus": "Interval Booking, Table Allocation, Waitlist",
+      "companies": [
+          "OpenTable",
+          "DoorDash",
+          "Uber",
+          "Zomato"
+      ]
   }
 };
-

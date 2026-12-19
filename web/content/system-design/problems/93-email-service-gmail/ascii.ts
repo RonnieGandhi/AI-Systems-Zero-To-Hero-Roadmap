@@ -1,128 +1,97 @@
 export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
-│                    EMAIL FLOW                                          │
-│                                                                        │
-│  SENDING:                                                              │
-│  User composes → SMTP Service → Queue → Delivery Pipeline              │
-│                                                                        │
-│  RECEIVING:                                                            │
-│  External SMTP → MX Records → Inbound SMTP → Spam Filter               │
-│  → Store in Mailbox → Index → Push Notification                        │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
-
-┌────────────────────────────────────────────────────────────────────────┐
-│  INBOUND PATH                                                          │
+│  INBOUND PATH  (about 3.5M attempts/s, about 870K/s accepted)          │
 │                                                                        │
 │  External MTA ──SMTP──►  ┌──────────────────────┐                      │
-│                          │  MX Gateway          │                      │
-│                          │  (SMTP receiver)     │                      │
-│                          │  - TLS/STARTTLS      │                      │
-│                          │  - SPF/DKIM/DMARC    │                      │
-│                          │    validation        │                      │
-│                          │  - Rate limiting     │                      │
-│                          │  - Connection-level  │                      │
-│                          │    spam filtering    │                      │
-│                          └──────────┬───────────┘                      │
-│                                     │                                  │
-│                          ┌──────────▼───────────────┐                  │
-│                          │  Inbound Queue (Kafka)   │                  │
-│                          │  Topic: incoming-emails  │                  │
-│                          │  (partition by recipient │                  │
-│                          │   domain for fair load)  │                  │
-│                          └──────────┬───────────────┘                  │
-│                                     │                                  │
-│                          ┌──────────▼───────────────┐                  │
-│                          │  Spam & Phishing         │                  │
-│                          │  Filter                  │                  │
-│                          │                          │                  │
-│                          │  Layer 1: Rules          │                  │
-│                          │  - Blocklists (IP/domain)│                  │
-│                          │  - SPF/DKIM fail         │                  │
-│                          │  - Known spam patterns   │                  │
-│                          │                          │                  │
-│                          │  Layer 2: ML Model       │                  │
-│                          │  - NLP on subject+body   │                  │
-│                          │  - Sender reputation     │                  │
-│                          │  - Link analysis         │                  │
-│                          │  - Image analysis        │                  │
-│                          │  - User feedback (not    │                  │
-│                          │    spam / is spam)       │                  │
-│                          │                          │                  │
-│                          │  Result: HAM / SPAM      │                  │
-│                          │  Score: 0.0-1.0          │                  │
-│                          └──────────┬───────────────┘                  │
-│                                     │                                  │
-│                          ┌──────────▼─────────────┐                    │
-│                          │  Mail Delivery Agent   │                    │
-│                          │  - Store email blob    │                    │
-│                          │    (Blob Store / S3)   │                    │
-│                          │  - Store metadata      │                    │
-│                          │    (Bigtable/Cassandra)│                    │
-│                          │  - Index for search    │                    │
-│                          │    (Elasticsearch)     │                    │
-│                          │  - Apply user filters  │                    │
-│                          │  - Push notification   │                    │
-│                          └────────────────────────┘                    │
-│                                                                        │
+│                          │  MX Gateway fleet    │                      │
+│                          │  - TLS / STARTTLS    │                      │
+│                          │  - Layer 1: IP rep,  │                      │
+│                          │    rate limit, rDNS  │                      │
+│                          │  - RCPT check (550)  │                      │
+│                          │  - SPF at MAIL FROM  │                      │
+│                          │  - DKIM + DMARC      │                      │
+│                          │  - Layer 2: content  │                      │
+│                          │    rules, URL, AV    │                      │
+│                          └──────┬────────┬──────┘                      │
+│     1. write raw MIME to staging│        │2. enqueue pointer           │
+│                                 │        │   (Kafka acks=all)          │
+│                  ┌──────────────▼──┐  ┌──▼─────────────────────┐       │
+│                  │ Blob Store      │  │ Inbound Queue (Kafka)  │       │
+│                  │ (staging copy)  │  │ incoming-emails        │       │
+│                  └─────────────────┘  │ key = recipient user_id│       │
+│                                       └──────────┬─────────────┘       │
+│        3. only now return 250 OK to the sender   │                     │
+│                                       ┌──────────▼─────────────┐       │
+│                                       │ Layer 3: ML spam score │       │
+│                                       │ (about 870K msgs/s)    │       │
+│                                       │ > 0.85 Spam folder     │       │
+│                                       │ 0.5 to 0.85 banner     │       │
+│                                       └──────────┬─────────────┘       │
+│                                       ┌──────────▼─────────────┐       │
+│                                       │ Mail Delivery Agent    │       │
+│                                       │ - parse MIME           │       │
+│                                       │ - body + attachments   │       │
+│                                       │   to Blob Store        │       │
+│                                       │ - metadata rows        │       │
+│                                       │ - user filters, labels │       │
+│                                       │ - thread_id lookup     │       │
+│                                       └───┬───────┬────────┬───┘       │
+│                                  Search indexer       Push service     │
+│                                  (async, ~5 s)     (FCM, APNs, WS)     │
 └────────────────────────────────────────────────────────────────────────┘
 
 ┌────────────────────────────────────────────────────────────────────────┐
 │  OUTBOUND PATH                                                         │
 │                                                                        │
-│  Client ──REST/SMTP──►  ┌─────────────────────────┐                    │
-│                         │  Submission Service     │                    │
-│                         │  - Auth (OAuth 2.0)     │                    │
-│                         │  - Compose validation   │                    │
-│                         │  - Attachment virus scan│                    │
-│                         │  - Rate limiting        │                    │
-│                         └──────────┬──────────────┘                    │
-│                                    │                                   │
-│                         ┌──────────▼──────────────┐                    │
-│                         │  Outbound Queue (Kafka) │                    │
-│                         │  Topic: outgoing-emails │                    │
-│                         └──────────┬──────────────┘                    │
-│                                    │                                   │
-│                         ┌──────────▼──────────────┐                    │
-│                         │  SMTP Sender            │                    │
-│                         │  - DNS MX lookup        │                    │
-│                         │  - DKIM signing         │                    │
-│                         │  - TLS connection to    │                    │
-│                         │    recipient MTA        │                    │
-│                         │  - Retry with backoff   │                    │
-│                         │    (up to 72h per RFC)  │                    │
-│                         │  - Bounce handling      │                    │
-│                         └─────────────────────────┘                    │
-│                                                                        │
+│  Client ──HTTPS / SMTP submission──►  ┌─────────────────────────┐      │
+│                                       │  Submission Service     │      │
+│                                       │  - OAuth 2.0 auth       │      │
+│                                       │  - Idempotency-Key      │      │
+│                                       │  - 25 MB limit (413)    │      │
+│                                       │  - rate limit, AV scan  │      │
+│                                       └──────────┬──────────────┘      │
+│                                                  │ body + metadata     │
+│                                       ┌──────────▼──────────────┐      │
+│                                       │  Outbound Queue (Kafka) │      │
+│                                       │  outgoing-emails        │      │
+│                                       │  key = recipient domain │      │
+│                                       └──────────┬──────────────┘      │
+│                                                  │                     │
+│     recipient on our service: skip DNS + SMTP,   │                     │
+│     hand to the inbound queue (same checks)      │                     │
+│                                       ┌──────────▼──────────────┐      │
+│                                       │  SMTP Sender workers    │      │
+│                                       │  - DNS MX lookup        │      │
+│                                       │  - DKIM signing         │      │
+│                                       │  - STARTTLS to MTA      │      │
+│                                       │  - 4xx: retry, backoff  │      │
+│                                       │    (give up after 5 d)  │      │
+│                                       │  - 5xx: bounce (DSN)    │      │
+│                                       └─────────────────────────┘      │
 └────────────────────────────────────────────────────────────────────────┘
 
 ┌────────────────────────────────────────────────────────────────────────┐
-│  STORAGE LAYER                                                         │
+│  STORAGE LAYER  (15 GB per user, 15 EB total)                          │
 │                                                                        │
-│  ┌────────────────┐  ┌──────────────────┐  ┌──────────────────┐        │
-│  │ Metadata DB    │  │ Blob Store       │  │ Search Index     │        │
-│  │ (Bigtable/     │  │ (S3 / GCS)       │  │ (Elasticsearch)  │        │
-│  │  Cassandra)    │  │                  │  │                  │        │
-│  │                │  │ - Email bodies   │  │ - Subject, body  │        │
-│  │ - user_id      │  │ - Attachments    │  │ - From, to       │        │
-│  │ - email_id     │  │ - Inline images  │  │ - Labels, dates  │        │
-│  │ - subject      │  │ - Keyed by       │  │ - Attachment name│        │
-│  │ - from/to      │  │   email_id       │  │ - Per-user index │        │
-│  │ - labels/folder│  │                  │  │   partition      │        │
-│  │ - thread_id    │  │ Deduplication:   │  │                  │        │
-│  │ - snippet      │  │ same attachment  │  │                  │        │
-│  │ - is_read      │  │ sent to 100      │  │                  │        │
-│  │ - timestamp    │  │ people → store   │  │                  │        │
-│  │ - blob_ref     │  │ once (content    │  │                  │        │
-│  │                │  │ hash dedup)      │  │                  │        │
-│  └────────────────┘  └──────────────────┘  └──────────────────┘        │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐      │
+│  │ Metadata store   │  │ Blob Store       │  │ Search index     │      │
+│  │ (Bigtable /      │  │ (S3 / GCS)       │  │ (Elasticsearch)  │      │
+│  │  Cassandra)      │  │                  │  │                  │      │
+│  │                  │  │ - bodies         │  │ - subject, body  │      │
+│  │ mail rows:       │  │ - attachments    │  │ - from, to       │      │
+│  │ user:rev_ts:id   │  │   keyed by       │  │ - labels, dates  │      │
+│  │ label index:     │  │   tenant+SHA-256 │  │ - routed by      │      │
+│  │ user:label:ts:id │  │ - ref counts in  │  │   user_id        │      │
+│  │ thread index:    │  │   metadata store │  │ - rebuildable    │      │
+│  │ user:thread:id   │  │                  │  │   from the other │      │
+│  │ msgid index      │  │                  │  │   two stores     │      │
+│  └──────────────────┘  └──────────────────┘  └──────────────────┘      │
 │                                                                        │
 │  ┌────────────────────────────────┐                                    │
-│  │ Redis Cache                    │                                    │
-│  │ - Recent emails (inbox top 50) │                                    │
-│  │ - Unread count per label       │                                    │
-│  │ - Contact autocomplete trie    │                                    │
+│  │ Redis cache                    │                                    │
+│  │ - inbox top 50 per user        │                                    │
+│  │ - unread count per label       │                                    │
+│  │ - contact autocomplete         │                                    │
 │  └────────────────────────────────┘                                    │
-│                                                                        │
 └────────────────────────────────────────────────────────────────────────┘
 `;

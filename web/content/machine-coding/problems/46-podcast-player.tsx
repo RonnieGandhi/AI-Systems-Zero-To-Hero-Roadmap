@@ -744,14 +744,53 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "State", where: "`IdleState`, `PlayingState` and `PausedState` implement `PlayerStateController`, so pause while idle is a no-op by design, not an if-check." },
-      { pattern: "Single Responsibility", where: "`PlayerContext` runs playback, `DownloadManager` fetches offline copies on a worker pool, `PlaybackProgress` records listen metrics." },
+      { pattern: "Single Responsibility", where: "`PlayerContext` runs playback, `DownloadManager` fetches offline copies on a two-thread pool, `PlaybackProgress` records metrics." },
     ],
     keyIdea: "`PlayerContext` hands play, pause and seek to its current state object, which acts and swaps in the next state. Every position write also updates `PlaybackProgress`, so resume is a lookup and 90% or more flags the episode complete.",
-    hazard: "Commands from several devices leave the player half-transitioned. `play()`, `pause()` and `seek()` all run under one `ReentrantLock`, and `listenHistory` is a `ConcurrentHashMap` for parallel reads and writes.",
+    hazard: "Commands from several devices leave the player half-transitioned. `play()`, `pause()`, `seek()` and `setPlaybackSpeed()` all run under one `ReentrantLock`, and `listenHistory` is a `ConcurrentHashMap` for parallel reads and writes.",
     extensions: [
       "Add a buffering state that holds play and seek until the stream is ready, since the enum already has BUFFERING.",
       "Autoplay: when an episode completes, `PlayingState` loads the next unplayed `Episode` from its `Podcast`.",
       "Retry episodes marked `FAILED` by resubmitting them to the `DownloadManager` pool with backoff.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "You add a BUFFERING state. Which classes change and which stay the same?",
+        answer: "Add a BufferingState that implements PlayerStateController, and have IdleState and PausedState hand over to it instead of PlayingState when the stream is not ready. PlayerContext does not change because it only delegates to the current state. The enum value already exists but is unused. The cost is that every state now needs a rule for seek and pause while buffering, and a callback must move BufferingState to PlayingState.",
+        level: "senior",
+      },
+      {
+        question: "A user finishes an episode and plays it again. What does the current code do?",
+        answer: "PlayerContext.play reads getLastPositionSec from listenHistory and resumes there, so the user restarts near the end. Also PlaybackProgress.completed is set at 90 percent and never cleared. Fix it in play by starting at zero when isCompleted is true, and resetting the flag in PlaybackProgress. The failure mode otherwise is a replay that ends in seconds and a history row that stays completed forever.",
+        level: "senior",
+      },
+      {
+        question: "Two devices tap the same download button at the same time. What happens?",
+        answer: "DownloadManager.downloadEpisode sets DOWNLOADING and submits a task without checking the old status. The setter on Episode is locked but it is not a compare and set. So both calls submit work and the episode downloads twice. Add a method on Episode that moves NOT_DOWNLOADED or FAILED to DOWNLOADING under its lock and returns whether it won, and submit only when it returns true.",
+        level: "senior",
+      },
+      {
+        question: "Why is State a better fit here than a switch on PlayerState inside PlayerContext?",
+        answer: "A switch would put every rule for play, pause and seek in one class, and each new state would touch all of those methods. With PlayerStateController, IdleState simply prints that pause is not allowed, and PausedState owns its own seek. Adding a state is one new class. The cost is more small classes and that states are created with new each transition, which is cheap but could be shared instances.",
+        level: "senior",
+      },
+      {
+        question: "Progress is written on every position change. How do you test the 90 percent completion rule deterministically?",
+        answer: "No clock is involved, so it is already deterministic. Build an Episode with durationSec 600, call play, then seek to 539 and assert isCompleted is false, then seek to 540 and assert true. Also test a durationSec of zero, because updatePosition divides by it and would give an infinite ratio. For downloads, replace the one second sleep in DownloadManager with an injected fake task so tests do not wait.",
+        level: "staff",
+      },
+      {
+        question: "Position is saved in memory only. How would you sync history across devices and what breaks?",
+        answer: "Move listenHistory behind a store interface, and write PlaybackProgress with a timestamp and device id instead of only a position. Today lastUpdated is set once in the constructor and never refreshed, so it cannot resolve conflicts. Use last write wins per episode, and write on pause or every few seconds rather than each setCurrentPositionSec. The failure mode is a stale device overwriting newer progress, so ignore older timestamps.",
+        level: "staff",
+      },
+      {
+        question: "Commands arrive from many devices for one account. Does the single ReentrantLock still work?",
+        answer: "It works for one PlayerContext, since play, pause, seek and setPlaybackSpeed run whole under the lock. But getCurrentEpisode and getCurrentPositionSec are unlocked, so a reader outside a command can see a new episode with an old position. With many devices, run one PlayerContext per account session and route commands through a single thread or queue, so ordering is defined and not decided by lock luck.",
+        level: "staff",
+      },
     ],
   },
   title: "Podcast Player",
@@ -766,10 +805,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>PlayState Transition Engines</strong>: Manage player states (IDLE, PLAYING, PAUSED, BUFFERING) using a clean State design pattern interface.</li>
+              <li><strong>PlayState Transition Engines</strong>: Manage the IDLE, PLAYING and PAUSED states through a State pattern interface. BUFFERING is declared in the enum but has no state class yet.</li>
               <li><strong>Listen History Tracking</strong>: Save user playback progress for each episode to enable resuming where they left off.</li>
-              <li><strong>Variable Playback Speed Controllers</strong>: Support custom playback speed settings (0.5x–3x) dynamically.</li>
-              <li><strong>Offline Queue Managers</strong>: Queue and download episodes in the background using parallel multi-threaded worker pools.</li>
+              <li><strong>Variable Playback Speed Controllers</strong>: Store a playback speed setting that can change at any time. The blueprint does not validate the value or apply it to a clock.</li>
+              <li><strong>Offline Queue Managers</strong>: Download episodes in the background on a worker pool of two threads in Java and Python, so extra requests wait in the executor queue. TypeScript simulates the same with a timer.</li>
             </ul>
           </section>
           <section>
@@ -788,7 +827,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A podcast owns episodes; the player context holds the current state object, current episode, speed, and a listen-history map. State subclasses define what play, pause, and seek mean in each mode, while a download manager fetches episodes on a background pool. Field and method names mirror the code blueprint.</p>
+          <p>A podcast owns episodes. The player context holds the current state object, current episode, speed and a listen-history map. State classes define what play, pause and seek mean in each mode, while a download manager fetches episodes on a background pool. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Podcast Player  ·  UML Class Diagram
 ==============================================================================================================
@@ -859,13 +898,10 @@ Podcast Player  ·  UML Class Diagram
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <p>The player is a textbook State pattern, and each responsibility sits in its own class.</p>
           <ul>
-            <li><strong>State Pattern (Player States)</strong>:
-              Encapsulating player state transitions (IDLE, PLAYING, PAUSED) isolates playback logic from state validation, satisfying the Open-Closed Principle.
-            </li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Player</code> handles audio controls; <code>DownloadManager</code> manages offline downloads; <code>PlaybackProgress</code> records listen metrics.
-            </li>
+            <li><strong>State Pattern (Player States)</strong>: <code>IdleState</code>, <code>PlayingState</code> and <code>PausedState</code> implement <code>PlayerStateController</code>, and <code>PlayerContext</code> forwards play, pause and seek to the current one. Adding a buffering state means adding a class, which satisfies the Open-Closed Principle.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>PlayerContext</code> handles audio controls, <code>DownloadManager</code> manages offline downloads and <code>PlaybackProgress</code> records listen metrics.</li>
           </ul>
         </div>
       ),
@@ -878,7 +914,7 @@ Podcast Player  ·  UML Class Diagram
         <div className="stack-md">
           <p>A media player looks simple from the outside but is a classic finite state machine underneath. The same button means different things depending on what the player is currently doing, and getting those transitions right is the whole problem.</p>
           <h3>Commands Are Interpreted By The Current State</h3>
-          <p>Instead of one giant method full of conditionals, each state (idle, playing, paused) is its own object that knows how to handle play, pause, and seek. The aha moment is that the player delegates every command to its current state object, which performs the action and swaps in the next state. Pressing pause while idle simply does nothing because the idle state defines it that way, so invalid transitions are impossible by construction rather than by defensive checks.</p>
+          <p>Instead of one giant method full of conditionals, each state (idle, playing, paused) is its own object that knows how to handle play, pause, and seek. The aha moment is that the player delegates every command to its current state object, which performs the action and swaps in the next state. Pressing pause while idle only prints a message because the idle state defines it that way, so invalid transitions are ruled out by construction rather than by defensive checks.</p>
           <h3>Resume Is A Side Effect Of Position Tracking</h3>
           <p>Every position update writes to a per-episode progress record. When a listener replays an episode, the player reads that record and starts from the saved offset instead of zero. Once the position crosses a completion threshold, around ninety percent, the episode is flagged finished so the library can mark it played even if the final seconds are skipped.</p>
           <ol>
@@ -887,7 +923,7 @@ Podcast Player  ·  UML Class Diagram
             <li>The state performs the action and transitions to the next state.</li>
             <li>Every position change updates progress and flags completion past the threshold.</li>
           </ol>
-          <p>Because transitions and progress updates all run under a lock, concurrent commands from multiple devices cannot leave the player in an inconsistent half-transitioned state.</p>
+          <p>Because play, pause and seek each run under one lock, and the progress writes happen inside them, concurrent commands cannot leave the player half-transitioned.</p>
         </div>
       ),
     },
@@ -899,12 +935,12 @@ Podcast Player  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Playback & State Changes</h3>
           <ol>
-            <li>User selects an episode: <code>play(episodeId)</code>.</li>
-            <li>Look up the last played position in the user's <code>ListenHistory</code>.</li>
+            <li>User selects an episode: <code>play(episode)</code>.</li>
+            <li>Look up the last played position in <code>listenHistory</code>, defaulting to zero.</li>
             <li>Transition the player state to PLAYING.</li>
-            <li>Update play timestamps as progress is made.</li>
+            <li>Every position change, including seeks, writes the new position to that episode's <code>PlaybackProgress</code>.</li>
             <li>If progress reaches 90% or more, mark the episode as fully complete.</li>
-            <li>On pause, save the current position in the user's history and transition the player state to PAUSED.</li>
+            <li>On pause, transition the player state to PAUSED. The position is already saved because it is written on every change.</li>
           </ol>
         </div>
       ),
@@ -915,12 +951,12 @@ Podcast Player  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            When users stream and manage history across multiple devices concurrently:
-          </p>
+          <p>Commands can arrive from several devices at once, so each command must run as a whole and the history map must tolerate parallel access.</p>
           <ul>
-            <li><strong>Synchronized State Transitions</strong>: Synchronize player state transitions using thread locks (<code>ReentrantLock</code>) to prevent race conditions from concurrent playback commands.</li>
-            <li><strong>Thread-Safe Map Storage</strong>: Store user history in thread-safe maps (e.g., <code>ConcurrentHashMap</code>) to allow safe parallel reads and writes.</li>
+            <li><strong>Serialised commands</strong>: In Java and Python, <code>play</code>, <code>pause</code>, <code>seek</code> and <code>setPlaybackSpeed</code> run under one reentrant lock (<code>ReentrantLock</code> or <code>RLock</code>). Reentrancy matters because the state objects call back into the context to write the position while the lock is held. TypeScript is single threaded and needs no lock.</li>
+            <li><strong>History and progress</strong>: Java keeps <code>listenHistory</code> in a <code>ConcurrentHashMap</code>, and each <code>PlaybackProgress</code> uses <code>synchronized</code> methods (a lock in Python), so readers outside the player lock see consistent values.</li>
+            <li><strong>Downloads</strong>: <code>Episode</code> guards its download status with its own lock, and <code>DownloadManager</code> runs two worker threads. Status is not compare-and-set, so requesting the same episode twice downloads it twice.</li>
+            <li><strong>Known limitation</strong>: Getters such as <code>getCurrentEpisode</code> do not take the lock, which is fine because the library only calls them from inside locked commands.</li>
           </ul>
         </div>
       ),

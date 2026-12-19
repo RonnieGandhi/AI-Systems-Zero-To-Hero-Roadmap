@@ -10,15 +10,20 @@ const capacityRows = [
   { metric: "Posts / day", calculation: "50M DAU x 0.1", value: "5M" },
   { metric: "Comments / day", calculation: "50M DAU x 1", value: "50M" },
   { metric: "Votes / day", calculation: "50M DAU x 10", value: "500M" },
-  { metric: "Total write volume", calculation: "5M posts + 50M comments + 500M votes", value: "555M/day (~6,424/sec avg, 35K peak)" },
+  { metric: "Total write volume", calculation: "5M posts + 50M comments + 500M votes", value: "555M/day (~6,424/sec avg, 32K peak)" },
   { metric: "Read-to-write ratio", calculation: "Given (read-heavy browsing workload)", value: "100:1" },
   { metric: "Total read volume", calculation: "555M writes/day x 100", value: "55.5B/day (~642,360 QPS avg, ~1.5M peak)" },
   { metric: "Read QPS breakdown", calculation: "Feed reads ~40% (~257K QPS), threads ~50% (~321K QPS), other ~10% (~64K QPS)", value: "~642K avg QPS" },
   { metric: "Avg post size", calculation: "Given (typical workload assumption)", value: "2 KB" },
   { metric: "Avg comment size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
   { metric: "Content storage / day", calculation: "(5M x 2KB) + (50M x 500B)", value: "35 GB" },
+  { metric: "Vote rows / day", calculation: "About 90% of 500M votes are first votes, at about 50 bytes per user_votes row (flips and cancels update in place)", value: "~22 GB/day" },
+  { metric: "Total durable growth", calculation: "35 GB content + ~22 GB votes, before indexes and replicas", value: "~57 GB/day (~21 TB/year)" },
   { metric: "Hot post cache", calculation: "100K posts x 10 KB", value: "1 GB" },
-  { metric: "Active home-feed merges", calculation: "Bounded to active window: ~2.5M concurrent users ÷ 300s TTL (lazy rebuild for inactive)", value: "~8,300 merges/sec" },
+  { metric: "Active home-feed merges", calculation: "Bounded to the active window: ~2.5M users active in the last 15 minutes ÷ 300s TTL (lazy rebuild for inactive)", value: "~8,300 merges/sec" },
+  { metric: "Redis reads for those merges", calculation: "8,300 merges/sec x 50 subreddit sorted sets per merge", value: "~417K reads/sec" },
+  { metric: "Vote-state keys in Redis", calculation: "30 days x ~450M first votes/day = ~13.5B keys at about 100 bytes each", value: "~1.3 TB" },
+  { metric: "Counter dedupe keys in Redis", calculation: "7 days x 500M events/day = 3.5B keys at about 100 bytes each", value: "~350 GB" },
 ];
 
 const hotScoreFn = `import math
@@ -136,8 +141,16 @@ Authorization: Bearer <user_token>
 {
   "title": "System Design Tips",
   "content": "Here are my top tips for large scale discussions...",
-  "type": "text",
+  "post_type": "text",
   "flair": "Discussion"
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "post_id": "post-928374",
+  "created_at": "2026-03-15T18:42:00Z"
 }`;
 
 const getPostExample = `GET /api/v1/posts/post-928374?sort=best&depth=5&limit=200
@@ -196,7 +209,17 @@ Content-Type: application/json
 }`;
 
 const getSubFeedExample = `GET /api/v1/subreddits/systemdesign/posts?sort=hot&cursor=cur_h93f82&limit=25
-Authorization: Bearer <user_token>`;
+Authorization: Bearer <user_token>
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "posts": [
+    { "post_id": "post-928374", "title": "System Design Tips", "score": 420, "comment_count": 89 }
+  ],
+  "next_cursor": "cur_h93f99"
+}`;
 
 const addCommentExample = `POST /api/v1/posts/post-928374/comments
 Content-Type: application/json
@@ -205,6 +228,16 @@ Authorization: Bearer <user_token>
 {
   "parent_comment_id": "comm-8472",
   "content": "This is a great point!"
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "comment_id": "comm-8474",
+  "path": "000001.000002",
+  "depth": 1,
+  "created_at": "2026-03-15T18:46:12Z"
 }`;
 
 const giveAwardExample = `POST /api/v1/posts/post-928374/awards
@@ -269,21 +302,22 @@ const postsSchema = `CREATE TABLE posts (
     downvotes           INT DEFAULT 0,
     comment_count       INT DEFAULT 0,
     award_count         INT DEFAULT 0,
-    hot_score           FLOAT DEFAULT 0,
+    hot_score           DOUBLE PRECISION DEFAULT 0,   -- needs double precision, values near 15,000 with 7 decimals (about 21 years of seconds divided by 45,000)
     is_locked           BOOLEAN DEFAULT FALSE,
     is_removed          BOOLEAN DEFAULT FALSE,
-    created_at          TIMESTAMP NOT NULL,
-    INDEX idx_subreddit_hot (subreddit_id, hot_score DESC),
-    INDEX idx_subreddit_new (subreddit_id, created_at DESC),
-    INDEX idx_subreddit_top (subreddit_id, score DESC)
-);`;
+    created_at          TIMESTAMP NOT NULL
+);
+
+CREATE INDEX idx_subreddit_hot ON posts (subreddit_id, hot_score DESC);
+CREATE INDEX idx_subreddit_new ON posts (subreddit_id, created_at DESC);
+CREATE INDEX idx_subreddit_top ON posts (subreddit_id, score DESC);`;
 
 const commentsSchema = `CREATE TABLE comments (
     comment_id          BIGINT PRIMARY KEY,
     post_id             BIGINT NOT NULL,
     user_id             BIGINT NOT NULL,
     parent_id           BIGINT,                        -- null for top-level
-    path                VARCHAR(1024) NOT NULL,        -- e.g. "000001.000003.000007.00000F" (6-char base-36 segments, 2.17B siblings/parent)
+    path                VARCHAR(1024) NOT NULL,        -- e.g. "000001.000003.000007.00000F" (6-char base-36 segments, about 2.18B siblings/parent)
     depth               SMALLINT NOT NULL,
     child_seq           INT DEFAULT 0,                 -- monotonic counter for concurrent sibling allocation
     content             TEXT NOT NULL,
@@ -291,15 +325,18 @@ const commentsSchema = `CREATE TABLE comments (
     upvotes             INT DEFAULT 0,
     downvotes           INT DEFAULT 0,
     award_count         INT DEFAULT 0,
-    wilson_score        FLOAT DEFAULT 0,
-    controversial_score FLOAT DEFAULT 0,
+    wilson_score        DOUBLE PRECISION DEFAULT 0,
+    controversial_score DOUBLE PRECISION DEFAULT 0,
     is_removed          BOOLEAN DEFAULT FALSE,
-    created_at          TIMESTAMP NOT NULL,
-    INDEX idx_post_path (post_id, path),
-    INDEX idx_post_wilson (post_id, depth, wilson_score DESC),
-    INDEX idx_post_controversial (post_id, depth, controversial_score DESC),
-    INDEX idx_post_score (post_id, depth, score DESC)
-);`;
+    created_at          TIMESTAMP NOT NULL
+);
+
+-- Unique path catches a lost or reseeded sequence. The pattern ops class (or COLLATE "C")
+-- is what lets PostgreSQL use this B-tree for LIKE 'prefix%' under a non-C locale.
+CREATE UNIQUE INDEX idx_post_path ON comments (post_id, path varchar_pattern_ops);
+CREATE INDEX idx_post_wilson ON comments (post_id, depth, wilson_score DESC);
+CREATE INDEX idx_post_controversial ON comments (post_id, depth, controversial_score DESC);
+CREATE INDEX idx_post_score ON comments (post_id, depth, score DESC);`;
 
 const userVotesSchema = `CREATE TABLE user_votes (
     user_id         BIGINT NOT NULL,
@@ -307,9 +344,10 @@ const userVotesSchema = `CREATE TABLE user_votes (
     entity_id       BIGINT NOT NULL,
     direction       SMALLINT NOT NULL,         -- 1 = upvote, -1 = downvote
     updated_at      TIMESTAMP NOT NULL,
-    PRIMARY KEY (user_id, entity_type, entity_id),
-    INDEX idx_entity_votes (entity_type, entity_id)
-);`;
+    PRIMARY KEY (user_id, entity_type, entity_id)
+);
+
+CREATE INDEX idx_entity_votes ON user_votes (entity_type, entity_id);`;
 
 const awardsSchema = `CREATE TABLE awards (
     award_id        BIGINT PRIMARY KEY,
@@ -320,17 +358,20 @@ const awardsSchema = `CREATE TABLE awards (
     coin_cost       INT NOT NULL DEFAULT 0,
     message         TEXT,
     is_anonymous    BOOLEAN DEFAULT FALSE,
-    created_at      TIMESTAMP NOT NULL,
-    INDEX idx_entity_awards (entity_type, entity_id, created_at),
-    INDEX idx_giver_awards (giver_user_id, created_at)
-);`;
+    created_at      TIMESTAMP NOT NULL
+);
+
+CREATE INDEX idx_entity_awards ON awards (entity_type, entity_id, created_at);
+CREATE INDEX idx_giver_awards ON awards (giver_user_id, created_at);`;
 
 const processedEventsSchema = `CREATE TABLE processed_events (
     consumer_group  VARCHAR(64) NOT NULL,
     event_id        UUID NOT NULL,
-    processed_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    processed_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (consumer_group, event_id)
-);`;
+);
+-- Rows older than 7 days (the Kafka retention) are pruned. At 500M events/day this table is large,
+-- so use one table per day dropped whole (or partitions keyed so the primary key includes the time column), not mass DELETEs.`;
 
 const elasticsearchIndexSchema = `indices:
   posts_index:
@@ -384,13 +425,13 @@ const commentQueryExample = `-- Retrieve all top-level comments ordered by Wilso
 SELECT * FROM comments
 WHERE post_id = ? AND depth = 0
 ORDER BY wilson_score DESC
-LIMIT 25;
+LIMIT 200;
 
 -- Retrieve top-level comments ordered by controversial score
 SELECT * FROM comments
 WHERE post_id = ? AND depth = 0
 ORDER BY controversial_score DESC
-LIMIT 25;
+LIMIT 200;
 
 -- Retrieve nested replies under a specific comment branch using base-36 path prefix match
 SELECT * FROM comments
@@ -405,7 +446,7 @@ const kafkaEventDesign = `topics:
     description: "New comment submissions, nested replies, edits, and deletions"
   vote-events:
     partitions: 128
-    partition_key: "entity_id (post_id or comment_id to preserve per-entity vote ordering)"
+    partition_key: "user_id (keeps one user's votes in order, so a flip always follows the original vote, and spreads a viral post's votes over all partitions instead of pinning them to one)"
     retention: "7 days"
     replication_factor: 3
     min_insync_replicas: 2
@@ -429,7 +470,7 @@ producer_configuration:
 
 consumer_groups:
   vote-db-writer:
-    purpose: "Persist durable vote records to PostgreSQL source of truth (atomically checks processed_events table before upserting user_votes and applying score deltas)"
+    purpose: "Persist durable vote records to PostgreSQL source of truth. Each batch is coalesced per entity, then one transaction checks processed_events, upserts user_votes and applies the net score delta, computed from the stored previous direction"
   vote-counter:
     purpose: "Apply atomic counter updates to Redis score hashes (score:post:{id}, score:comment:{id}) deduplicating event_id via Redis SET processed_events:counter:{event_id} 1 EX 604800 NX (7 days matching Kafka retention) with PostgreSQL processed_events ledger fallback"
   ranking-worker:
@@ -487,95 +528,113 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25:
-        "Anchor on materialized-path comment trees, async vote pipeline (atomic Redis CAS + Kafka acks=all), and subreddit-scoped feed caches. State 50M DAU, 555M writes/day (~6.4K/sec avg, 35K peak), 55.5B reads/day (~642K avg QPS), and why you never UPDATE a post row on every upvote.",
+        "Anchor on materialized-path comment trees and an asynchronous vote pipeline (a Redis Lua check, then Kafka with acks=all). State 50M DAU, 555M writes per day (about 6.4K per second on average, 32K at peak), 55.5B reads per day (about 642K QPS), and why a vote never updates a post row on the request path.",
       arch50:
-        "Add hot/best/controversial ranking math (new ranking is timestamp-based), lazy comment loading for 10K+ threads, bounded home feed merge for active users, and cache failure recovery. Tie the Ranking Worker in the diagram to Redis sorted sets per subreddit.",
+        "Add the ranking math (hot depends on creation time so it only changes with votes, Wilson for comments), serving a sorted tree from a path-ordered table, lazy loading of 10K-comment threads, and the bounded home feed merge of about 8,300 merges per second. Tie the Ranking Worker in the diagram to the per-subreddit Redis sorted sets.",
       arch75:
-        "Staff: vote manipulation defenses, sharding consistency (subreddit_id for posts, post_id for comments), Redis/Kafka failure semantics, and what happens when an r/AskReddit post hits 50K comments in an hour.",
+        "Staff: vote dedupe across Redis loss and key expiry, ambiguous Kafka timeouts, the Redis memory bill (about 1.3 TB of vote state and 350 GB of dedupe keys), hot-partition avoidance with user_id keys, vote manipulation defenses, and a 50K-comment thread in one hour.",
     },
     preamble: {
       prompt:
-        "Design a threaded discussion forum like Reddit with subreddits, nested comment trees, voting, and ranked feeds.",
+        "Design a threaded discussion forum like Reddit for 50M daily active users, with subreddits, deeply nested comment trees, upvotes and downvotes, and ranked feeds (hot, new, top, rising, controversial) that stay fast when one post goes viral.",
       clarifyingQuestions: [
         {
-          question:
-            "How deep can comment threads go, and do we load the full tree or lazy-load branches?",
-          why: "A viral post with 10K+ comments cannot return in a single query. Materialized path indexing combined with cursor pagination provides predictable retrieval, whereas recursive adjacency-list common table expressions break down under deep trees.",
+          question: "How deep and how large can a comment thread get, and must a client ever load the whole tree?",
+          why: "Threads of 10K+ comments nested 20 levels deep cannot return from one query, so the answer is a materialized path with lazy loading. The first request returns the top 200 root comments and each branch expands on demand by path prefix.",
         },
         {
-          question:
-            "Which ranking modes matter most between hot, best, and controversial, or do we support all three using distinct mathematical formulas?",
-          why: "Hot ranking applies a time-decayed logarithmic score to posts, whereas the best sort uses Wilson score confidence intervals for comments. New ranking is strictly chronological by creation timestamp. Each mode requires a dedicated Redis sorted set key and an asynchronous background recomputation path.",
+          question: "How fresh must vote counts and ranking be, and what must never be wrong?",
+          why: "Displayed scores may lag by a few seconds, which lets 500M votes per day flow through Kafka. One vote per user per entity must never break, so the check is atomic in Redis and backed by a primary key in PostgreSQL.",
         },
         {
-          question:
-            "How stale can vote counts and karma be before users notice?",
-          why: "A throughput of 500M votes per day (averaging ~6,000 per second with 30,000 peak) cannot hit PostgreSQL synchronously. While eventual consistency on displayed counters is acceptable, duplicate voting by the same user must be strictly prevented via atomic Redis CAS transitions backed by durable database unique constraints.",
+          question: "Which sort modes are required, and is the home feed precomputed for everyone?",
+          why: "Hot, new, top, rising and controversial each need their own precomputed Redis sorted set. A home feed rebuilt for all 50M users every 5 minutes would be 166,667 merges per second, so only recently active users are refreshed and the rest are built on demand.",
         },
         {
-          question:
-            "What scale are we designing for in terms of daily active users, posts, comments, and vote volume?",
-          why: "Anchors the math: 50M DAU, 5M posts/day, 50M comments/day, 500M votes/day (555M total writes/day). At a 100:1 read-to-write ratio, this generates 55.5B reads/day (~642K QPS avg, ~1.5M peak). Storage grows at 35 GB/day raw content before indexing overhead.",
+          question: "Do votes on very old posts and threads still count?",
+          why: "Most votes land in the first days of a post. If old entities are rare, the Redis vote-state key can expire after 30 days and only those rare votes check PostgreSQL, which keeps the memory bill and the database load bounded.",
         },
       ],
       inScope: [
-        "Nested comment trees (materialized path)",
-        "Hot, best, and controversial ranking",
-        "Subreddit isolation and ranked feeds",
-        "Async vote aggregation (Redis + Kafka)",
-        "Capacity estimation with shown math",
+        "Subreddits, posts, flair and cross-posting",
+        "Nested comments as a materialized path with lazy branch loading",
+        "Asynchronous vote pipeline with Redis Lua checks, Kafka and idempotent consumers",
+        "Hot, best, controversial, rising, top and new ranking with Redis sorted sets",
+        "Bounded home feed merge and subreddit-scoped sharding",
+        "Search, moderation hooks and vote manipulation defenses",
       ],
       outOfScope: [
-        "Full ML ranking model training pipeline",
-        "Direct messaging and real-time chat infrastructure",
-        "Ad insertion and monetization",
+        "Training the spam and toxicity models",
+        "Direct messaging and chat (see Real-Time Chat)",
+        "Ads and monetization",
+        "Coin purchases and payments behind awards",
       ],
       assumptions: [
-        "50M DAU, 100:1 read-to-write ratio on feeds and posts (555M writes/day, 55.5B reads/day, ~642K avg read QPS)",
-        "Vote counts and karma may lag by several seconds, but only one vote per user per entity is strictly enforced via atomic Redis state transitions and durable database unique keys",
-        "Subreddit feeds are precomputed in Redis sorted sets, and the home feed merges ranked posts across subscribed subreddits with proactive background refreshes bounded to active users and lazy recomputation for inactive users",
+        "50M DAU posting 5M posts, 50M comments and 500M votes per day, which is 555M writes per day or about 6.4K per second, with a peak of about 5x (32K writes, 30K votes per second)",
+        "A 100:1 read-to-write ratio, so 55.5B reads per day or about 642K QPS on average (about 1.5M at peak), with over 95% served by Redis and the CDN",
+        "About 2 KB per post and 500 bytes per comment, so 35 GB per day of content plus about 22 GB per day of first-vote rows",
+        "Displayed vote totals may lag by up to 5 seconds at p99, and the primary region accepts all vote writes",
       ],
     },
     probes: [
       {
-        question:
-          "How would you model nested comment trees comparing materialized path, adjacency list, and closure table architectures?",
+        question: "How do you store nested comments so a 10,000-comment thread loads in under 500 ms?",
         answer:
-          "Adopt a materialized path model owned by the Comment Service. Each row stores an ancestor path such as 000001.000003.000007 formatted with fixed-width 6-character zero-padded base-36 segments, supporting up to 2.17B siblings per parent node while depth is directly derived from string segment count. Sibling allocation uses an atomic per-parent sequence to guarantee collision-free paths even during concurrent replies. Fetching top-level comments executes a single query filtering by post_id and depth = 0 ordered by Wilson score with a limit of 200, while expanding any branch queries the path prefix with a LIKE clause. Although an adjacency list using recursive common table expressions handles shallow conversations, it degrades heavily on posts with over 10,000 comments. Similarly, a closure table simplifies arbitrary ancestor lookups but imposes an O(depth) insert penalty for every reply, which becomes prohibitive at 50M comments per day. With an average comment size of 500 bytes, daily comment text generates roughly 25 GB of storage, and composite prefix indexes on (post_id, path) isolate subtree queries to an efficient single-index scan without recursive query overhead.",
+          "Use a materialized path. Each comment stores its lineage as fixed-width base-36 segments such as 000001.000003.000007, where 6 characters give 36 to the 6th power (about 2.18B) siblings per parent, depth is the segment count, and a varchar(1024) column fits about 146 levels. A unique index on (post_id, path) serves a subtree with WHERE path LIKE '000001.000003.%'. In PostgreSQL that index needs varchar_pattern_ops (or the C collation) to be used for a prefix match under a normal locale. Concurrent replies take their next segment from an atomic per-parent counter, and the unique index catches any collision after a counter loss. An adjacency list needs a recursive CTE that degrades on deep threads, a closure table inserts one row per ancestor for every reply (about 200M rows per day if comments average depth 4), and nested sets rewrite boundaries on every insert. The cost of the path is that moving a branch rewrites descendant paths, which forums almost never do.",
         level: "senior",
       },
       {
-        question:
-          "How would you implement hot, best, and controversial ranking?",
+        question: "ORDER BY path does not give a best-sorted tree. How do you serve one?",
         answer:
-          "The Ranking Worker consumes vote-events from Kafka and maintains precomputed Redis sorted sets partitioned by subreddit and ranking mode. For hot posts, it computes log10(ups - downs) + sign x seconds_since_epoch / 45000, recalculating values every 5 minutes as well as on high-velocity vote bursts for items in the 100K hot post cache (1 GB). Rising ranking measures short-term engagement velocity for posts created within the last 6 to 12 hours ((delta_ups_1h * 2 + delta_comments_1h * 3) / (age_in_hours + 0.5)^1.5) and publishes to feed:sub:{subreddit_id}:rising, distinct from the logarithmic decay in Hot and raw reverse-chronology in New. New sorting is strictly chronological (created_at timestamp) and does not require recomputation. For best comments, it uses the Wilson score lower confidence bound materialized in wilson_score so that a comment with 100 upvotes and 20 downvotes reliably outranks an unverified 5-upvote comment. Controversial ranking evaluates total vote magnitude multiplied by the ratio of minority to majority votes whenever both positive and negative votes exist. Sorting strictly by raw vote counts would allow historical viral content to crowd out fresh discussions. The primary operational alert tracks ranking_worker_lag_seconds to detect when workers fall behind peak traffic of 30,000 votes per second.",
+          "Path order is creation order inside each parent, so sorting by it keeps children grouped but ignores score. The server therefore does two steps. It reads the top 200 root comments from the (post_id, depth, wilson_score DESC) index, then expands a branch by prefix with a limit of 50 and a path cursor. It then sorts the siblings under each parent in memory by the requested sort (Wilson for best, controversial_score or score otherwise) and assembles the tree. A branch with more replies than the limit returns a reply count and a load-more cursor. A front-page thread is read by many users, so the assembled first page is cached in Redis per (post_id, sort) for a short TTL of about 30 seconds. The cost is that every vote on a comment rewrites its row and its sort indexes, so the vote writer batches updates per comment.",
         level: "senior",
       },
       {
-        question:
-          "How do you isolate subreddits while still building a home feed?",
+        question: "Why not run UPDATE posts SET score = score + 1 on every vote, and what does the real write path look like?",
         answer:
-          "Partition the storage tier by subreddit_id for subreddits and posts, and by post_id for comments. Posts are co-located with their subreddit shard, ensuring that community feed queries (WHERE subreddit_id = ?) never scatter-gather across database nodes. Comments are sharded by post_id so that an entire discussion thread and its materialized path index reside locally on a single shard. The Subreddit Service tracks community memberships in the user_subreddits table, while the Feed Service gathers the top 25 posts from each subscribed community and merges them into feed:home:{user_id} with a 300-second TTL. To keep background workloads bounded at 50M DAU, proactive refreshes are restricted to recently active users (~2.5M concurrent window, yielding ~8,300 merges/sec), while inactive users are rebuilt lazily on read. Cross-posting creates an independent post record containing a crosspost_parent_id reference, ensuring vote tallies, comments, and moderation remain completely isolated to each community. Across 5M posts per day distributed over thousands of communities, per-subreddit indexes keep feed regeneration bounded.",
-        level: "senior",
-      },
-      {
-        question:
-          "How would you aggregate 500M votes per day without locking post rows?",
-        answer:
-          "The Vote Service never executes synchronous SQL UPDATE statements on the request path. Instead, the request executes an atomic Lua CAS transition in Redis against user_votes:{user_id}:{entity_type}:{entity_id} to verify and record the state change, publishes an event carrying {event_id, user_id, entity_type, entity_id, old_direction, new_direction, delta, timestamp} to Kafka with acks=all, and responds with HTTP 200 within 50ms. Concurrent requests from the same user cannot both pass the atomic CAS check. Downstream consumers deduplicate messages by event_id before mutating counters: vote-db-writer checks a transactional deduplication table before applying score deltas to posts/comments rows, while vote-counter verifies an atomic key in Redis with a 7-day TTL matching Kafka topic retention (SET processed_events:counter:{event_id} 1 EX 604800 NX), falling back to the PostgreSQL processed_events ledger on cache miss, before executing HINCRBY. Replaying Kafka events across the 7-day retention window therefore cannot cause double-increment counter drift. If a Redis vote-state key is missing or expired, the service queries PostgreSQL first before executing the CAS transition, ensuring cache TTL expiry never permits duplicate votes. Kafka producer timeouts are treated as ambiguous outcomes, where event_id-based consumer idempotency makes replay safe, and the service reconciles Redis state against the durable stream rather than blindly rolling back on timeout. Definite pre-publish errors trigger immediate Redis rollback and an HTTP 503 error. Sizing Kafka for peak throughput of 30,000 votes per second requires at least 64 partitions to support parallel consumer groups.",
+          "A viral post can take 30K votes per second, and a row update that holds its lock for about a millisecond caps one row at roughly 1,000 per second, so the post row would be the bottleneck. The request instead runs a Lua script in Redis against user_votes:{user_id}:{type}:{id}, which compares the old and new direction and computes the delta (0 to +1 is +1, +1 to -1 is -2, +1 to 0 is -1). It then publishes {event_id, user_id, entity, old, new, delta} to vote-events with acks=all and returns 200 in under 50 ms. The topic has 128 partitions keyed by user_id, which keeps one user's flips in order and spreads a viral post's votes over every partition, where keying by entity_id would pin all 30K per second to one. The database writer coalesces each batch per entity, so 1,000 votes become one row update, and the counter consumer applies HINCRBY to the Redis score hash.",
         level: "staff",
       },
       {
-        question: "What breaks first when traffic grows 10x?",
+        question: "The Redis vote key expired or was lost in a failover. How do you still stop a second vote?",
         answer:
-          "Vote ingestion and hot-post read paths, not fan-out timelines (this is subreddit-scoped, not a Twitter follow graph). At 10x votes (~300K/sec peak), Kafka consumer lag grows and Redis hot keys on viral posts saturate a single shard. Comment threads on front-page posts also spike: loading 200 top-level comments plus lazy branches must stay under 500ms p99. Fixes: partition vote-events by entity_id hash, replicate hot score keys across Redis shards, rate-limit votes per user (100/min), and serve stale rankings from Redis while workers catch up. Monitor vote_consumer_lag and per-post Redis QPS before PostgreSQL CPU.",
+          "Keys live 30 days and every vote rewrites them, so for an entity younger than 30 days a missing key normally means no prior vote. For an older entity the service reads user_votes in PostgreSQL before running the check, which only a small share of votes need. A key lost in a failover within the few seconds before the database writer catches up is the remaining gap, and it is closed by the writer, which computes the delta from the stored previous direction inside one transaction. A repeated vote then produces a delta of zero and cannot inflate the score. The composite primary key (user_id, entity_type, entity_id) is the final backstop. The trade-off is memory, since 13.5B vote keys at about 100 bytes is roughly 1.3 TB, so the 30-day window is a cost lever.",
+        level: "staff",
+      },
+      {
+        question: "Redis accepted the vote, but the Kafka publish timed out. Do you roll back?",
+        answer:
+          "Not blindly. A timeout is ambiguous because the broker may have committed the record before the response was lost. If the service rolled Redis back and the event later arrives, the database would count a vote the user sees as removed. A definite pre-publish failure, such as a validation error or a connection that never opened, rolls Redis back and returns 503. For a timeout the service keeps the Redis state, retries the publish with the same event_id, and a reconciler compares Redis state against the durable user_votes rows. Consumers dedupe by event_id with a PostgreSQL ledger and a Redis SET NX key that has a 7-day TTL, matching Kafka retention, so a duplicate or replayed event adds nothing. The price is the dedupe ledger itself, since 3.5B Redis keys is about 350 GB and the ledger table must be pruned by dropping whole days.",
+        level: "staff",
+      },
+      {
+        question: "Explain hot, best and controversial ranking, and when each score is recomputed.",
+        answer:
+          "Hot is sign x log10(max(|ups - downs|, 1)) + seconds_since_2005-12-08 / 45000, where sign is the sign of ups minus downs and only multiplies the vote term, so each 10x in net votes is worth 12.5 hours of age (45,000 seconds). The age term is fixed at creation, which means a post's hot score changes only when its votes change, so there is no time-based decay job and the worker recomputes on vote batches with a 5-minute sweep as a safety net. Best uses the lower bound of the Wilson 95% confidence interval, so a comment with 100 upvotes and 20 downvotes (about 0.76) beats one with 5 upvotes and no downvotes (about 0.57), and both are stored as columns so the sort is an index scan. Controversial multiplies total votes by the minority-to-majority ratio, a simplified variant of Reddit's published form. Rising uses a short-window velocity ((delta_ups_1h x 2 + delta_comments_1h x 3) / (age_hours + 0.5)^1.5) for posts under 12 hours. New is created_at and needs no worker.",
         level: "senior",
       },
       {
-        question:
-          "How do you roll out a schema or API change without downtime?",
+        question: "How do you build the home feed for 50M users without 166,667 merges per second?",
         answer:
-          "Follow the expand-contract phased migration pattern across schema and API boundaries. For comment path format modifications, add a nullable path_v2 column, enable dual-writing on incoming comments, backfill historical rows asynchronously, switch read traffic behind a dynamic feature flag, and finally deprecate the legacy column after 30 days. For client contracts, host versioned endpoints /api/v1 and /api/v2 concurrently so that existing clients remain stable while the new version upgrades the underlying ranking implementation. Emergency rollbacks require toggling the feature flag within 5 minutes, mitigating the risk of incorrect deployments that could inadvertently reshuffle ranking across every community.",
+          "Rebuilding every user's feed every 300 seconds would be 50M / 300 = 166,667 merges per second. Only users active in the last 15 minutes (about 2.5M) are refreshed proactively, which is about 8,300 merges per second, and everyone else is built lazily the first time they open the app. A merge reads the top 25 posts from each of the user's top 50 subreddits (1,250 candidates, 50 Redis reads, so about 417K reads per second at the proactive rate), dedupes cross-posts by crosspost_parent_id, interleaves them by normalized hot score and caches the result in feed:home:{user_id} for 300 seconds. An expired feed is served stale while a background task rebuilds it. Joining or leaving a subreddit marks the cache dirty.",
+        level: "senior",
+      },
+      {
+        question: "A thread gets 50,000 comments in an hour. What breaks?",
+        answer:
+          "Writes are not the problem because 50,000 per hour is about 14 per second, and root comments take their segment from an atomic counter. The reads are. Everyone loads the same thread, so the first page for (post_id, sort) is cached in Redis for about 30 seconds and the rest is served from replicas, which keeps the load off the primary at hundreds of thousands of thread reads per second. The second problem is the comment sort indexes. Each vote on a comment updates wilson_score and its index entries, so the writer batches per comment instead of per vote. The third is a hot parent comment with thousands of replies, where per-parent counter allocation serializes, so the Redis counter is preferred over locking the parent row. The post is capped by the 200 root-comment limit and lazy branches, so the response size stays bounded.",
+        level: "senior",
+      },
+      {
+        question: "What breaks first at 10x traffic?",
+        answer:
+          "Vote ingestion and hot Redis keys, before PostgreSQL. At about 300K votes per second the Lua check on a single user key is still fine, but the score hash of a viral post saturates one Redis shard, so hot keys are replicated or a post's counter is split into sub-keys that are summed on read. Kafka with 128 partitions keyed by user_id carries 300K per second at about 2.3K per partition, so lag comes from consumers, which scale with partitions. PostgreSQL then needs sharding, posts by subreddit_id so a feed query hits one shard (a huge subreddit becomes a skewed shard that needs its own) and comments by post_id so a thread stays on one shard. Cross-subreddit work such as global search and the home feed merge reads from Elasticsearch and Redis, never from a scatter-gather over shards.",
+        level: "senior",
+      },
+      {
+        question: "How do you defend the vote counts against bots and vote rings?",
+        answer:
+          "The first layer is structural, since the primary key (user_id, entity_type, entity_id) means one account has one vote per entity, and a limit of 100 votes per minute per account blocks scripted bursts. The second layer is detection on the vote-events stream. A job looks for accounts that vote in lockstep, shared IP subnets with identical voting patterns, and new accounts that vote far above their age and karma. Flagged accounts are shadow banned, so their requests succeed but their votes are excluded from score aggregation and the attacker learns nothing. Public scores are slightly fuzzed so bot authors cannot verify whether a vote counted. Because the aggregation is a replayable stream, scores can be recomputed after a ring is found by replaying from Kafka within the 7-day window, and from user_votes beyond it.",
         level: "staff",
       },
     ],
@@ -619,7 +678,7 @@ export const content: ProblemContent = {
           "Cross-AZ Redis cluster with hot-key replication",
         ],
         trigger:
-          "Daily storage growth of 35 GB necessitates automated archiving, single-region feed generation fails to sustain 50M DAU load, and cross-border regulatory policies require regional data residency",
+          "Durable growth of about 57 GB per day (about 21 TB per year before indexes and replicas) necessitates archiving of old posts and votes, single-region feed generation fails to sustain 50M DAU load, and cross-border regulatory policies require regional data residency",
       },
     ],
     operational: {
@@ -686,8 +745,8 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "PostgreSQL storage: 35 GB/day new content (5M posts x 2 KB + 50M comments x 500 B)",
-        "Redis memory: 1 GB hot post cache (100K posts x 10 KB) plus feed sorted sets per active subreddit",
+        "PostgreSQL storage: 35 GB/day of new content (5M posts x 2 KB + 50M comments x 500 B) plus about 22 GB/day of first-vote rows, before indexes and replicas",
+        "Redis memory: about 1.3 TB of 30-day vote-state keys (13.5B x ~100 B), about 350 GB of 7-day counter dedupe keys (3.5B x ~100 B), the 1 GB hot post cache and feed sorted sets capped at 1,000 posts per subreddit and sort",
         "Kafka throughput: vote-events dominates at 500M messages/day (555M total write events/day)",
         "Elasticsearch indexing: multi-index ingestion across posts, comments, and subreddits (~55M daily submissions)",
       ],
@@ -753,7 +812,7 @@ export const content: ProblemContent = {
           </p>
           <CapacityTable rows={capacityRows} />
           <p className="text-sm text-muted mt-2">
-            <strong>Read Workload &amp; Feed Merge Sizing</strong>: At 50M DAU, total write volume across posts (5M), comments (50M), and votes (500M) reaches 555M writes/day (~6,424 writes/sec average, 35,000 peak). With a 100:1 read-to-write browsing ratio, total read traffic reaches 55.5 Billion reads/day (~642,360 average read QPS, peaking at ~1.5M QPS). Feed reads account for ~40% (~257K QPS), comment thread loads account for ~50% (~321K QPS), and search/user reputation lookups represent ~10% (~64K QPS). Over 95% of feed and score reads hit Redis and CDN edge tiers directly. Rebuilding home feeds for all 50M users every 5 minutes would require an impossible 166,667 merges/sec. Instead, proactive merges are strictly bounded to the active user window (~2.5M concurrent users in a 15-minute window), requiring only ~8,300 merges/sec across horizontally sharded feed workers, while inactive users are rebuilt lazily on demand.
+            <strong>Read Workload &amp; Feed Merge Sizing</strong>: At 50M DAU, total write volume across posts (5M), comments (50M), and votes (500M) reaches 555M writes/day (~6,424 writes/sec average, 35,000 peak). With a 100:1 read-to-write browsing ratio, total read traffic reaches 55.5 Billion reads/day (~642,360 average read QPS, peaking at ~1.5M QPS). Feed reads account for ~40% (~257K QPS), comment thread loads account for ~50% (~321K QPS), and search/user reputation lookups represent ~10% (~64K QPS). Over 95% of feed and score reads hit Redis and CDN edge tiers directly. Rebuilding home feeds for all 50M users every 5 minutes would require an impossible 166,667 merges/sec. Instead, proactive merges are strictly bounded to the active user window (~2.5M users active in the last 15 minutes), requiring only ~8,300 merges/sec across horizontally sharded feed workers, while inactive users are rebuilt lazily on demand. Each merge reads 50 subreddit sorted sets, so that is about 417K Redis reads/sec on top of direct reads. Durable storage grows by about 57 GB/day (35 GB of content plus about 22 GB of first-vote rows), and the Redis vote-state keys (about 1.3 TB) and counter dedupe keys (about 350 GB) are the largest memory costs.
           </p>
         </>
       ),
@@ -793,7 +852,7 @@ export const content: ProblemContent = {
             <p>Handles post authoring, validation, media ingestion, and event broadcasting:</p>
             <ul>
               <li><strong>Create post</strong>: Validates content length and mandatory subreddit flair, uploads media attachments to S3, persists the record to PostgreSQL (sharded by <code>subreddit_id</code>), and publishes a <code>post-events</code> message to Kafka.</li>
-              <li><strong>Post types</strong>: Text, link, image, video, and poll submissions, each stored with type-specific metadata schemas.</li>
+              <li><strong>Post types</strong>: Text, link, image, and video submissions, each stored with type-specific metadata schemas.</li>
               <li><strong>Flair</strong>: Enforces per-subreddit tag taxonomies such as Discussion, Question, or News.</li>
               <li><strong>Cross-posting</strong>: Creates an independent post record in the target subreddit referencing the original through <code>crosspost_parent_id</code>. Vote scores, comments, and community moderation remain fully isolated.</li>
               <li><strong>Awards &amp; gilding</strong>: Handles community awards via <code>giveAward</code>, validating user coin balance, recording the transaction in the <code>awards</code> table, incrementing <code>posts.award_count</code>, updating Redis awards hash caches, and publishing an <code>award-events</code> message to Kafka.</li>
@@ -817,8 +876,8 @@ export const content: ProblemContent = {
             <p>Orchestrates comment lifecycle operations, tree indexing, and branch retrieval:</p>
             <ul>
               <li><strong>Materialized path storage</strong>: Encodes lineage hierarchy using dotted string paths formatted with fixed-width 6-character zero-padded base-36 segments such as <code>000001.000003.000007</code> where depth is directly derived from string segment count.</li>
-              <li><strong>Concurrent sibling allocation</strong>: Allocates the next monotonic sibling segment under the parent using an atomic per-parent sequence (such as Redis counter <code>seq:comment:{'{'}parent_id{'}'}</code> or PostgreSQL atomic counter <code>UPDATE comments SET child_seq = child_seq + 1 WHERE comment_id = ? RETURNING child_seq</code>). For root comments, it allocates from <code>seq:post:{'{'}post_id{'}'}</code>. Sibling segments are formatted as fixed-width 6-character zero-padded base-36 identifiers (such as <code>000001</code>, <code>000002</code>, <code>00000Z</code>), which support over 2.17B ($36^6$) siblings per parent while preserving strict ASCII lexicographical sort order. Appending this segment to the parent&apos;s path (<code>parent.path + &apos;.&apos; + allocated_segment</code>) ensures concurrent replies to the same parent receive distinct non-colliding paths without race conditions.</li>
-              <li><strong>Sorting modes &amp; ranking consistency</strong>: Supports best sorting using materialized <code>wilson_score</code>, top sorting by net score, new sorting by timestamp, and controversial sorting using materialized <code>controversial_score</code>. Top-level comments (<code>depth = 0</code>) are queried using <code>idx_post_wilson</code> (<code>ORDER BY wilson_score DESC</code>) or <code>idx_post_controversial</code> (<code>ORDER BY controversial_score DESC</code>), while child branches are fetched by path prefix (<code>WHERE post_id = ? AND path LIKE &apos;000001.000003.%&apos;</code>). Within each branch, child comments are ordered by <code>path</code> for natural pre-order conversation tree rendering in the UI. A single SQL query with <code>ORDER BY path, score</code> does not produce a globally Wilson-sorted tree because child nodes must remain structurally grouped under their respective parents.</li>
+              <li><strong>Concurrent sibling allocation</strong>: Allocates the next monotonic sibling segment under the parent using an atomic per-parent sequence (such as Redis counter <code>seq:comment:{'{'}parent_id{'}'}</code> or PostgreSQL atomic counter <code>UPDATE comments SET child_seq = child_seq + 1 WHERE comment_id = ? RETURNING child_seq</code>). For root comments, it allocates from <code>seq:post:{'{'}post_id{'}'}</code>. Sibling segments are formatted as fixed-width 6-character zero-padded base-36 identifiers (such as <code>000001</code>, <code>000002</code>, <code>00000Z</code>), which support about 2.18B (36 to the 6th power) siblings per parent while preserving strict ASCII lexicographical sort order. Appending this segment to the parent&apos;s path (<code>parent.path + &apos;.&apos; + allocated_segment</code>) ensures concurrent replies to the same parent receive distinct non-colliding paths without race conditions. The Redis counter is only an allocator, so a unique index on <code>(post_id, path)</code> is the real guard, and after a counter loss the allocator is reseeded from the highest existing child segment before accepting replies. The PostgreSQL variant locks the parent row for each reply, so a very hot parent comment serializes its replies on that row, which is another reason to prefer the Redis counter.</li>
+              <li><strong>Sorting modes &amp; ranking consistency</strong>: Supports best sorting using materialized <code>wilson_score</code>, top sorting by net score, new sorting by timestamp, and controversial sorting using materialized <code>controversial_score</code>. Top-level comments (<code>depth = 0</code>) are queried using <code>idx_post_wilson</code> (<code>ORDER BY wilson_score DESC</code>) or <code>idx_post_controversial</code> (<code>ORDER BY controversial_score DESC</code>), while child branches are fetched by path prefix (<code>WHERE post_id = ? AND path LIKE &apos;000001.000003.%&apos;</code>). Within a branch, <code>path</code> order is creation order and doubles as a stable pagination cursor. A single SQL query with <code>ORDER BY path, score</code> does not produce a Wilson-sorted tree because children must stay grouped under their parents. So Comment Service fetches the rows for the requested depth and window, then sorts the siblings under each parent in memory by the requested sort (Wilson for best) before building the response tree.</li>
               <li><strong>Lazy loading</strong>: Returns top-level comments first and fetches nested reply subtrees on demand using cursor pagination on the path prefix.</li>
               <li><strong>Awards &amp; gilding</strong>: Bestows awards on comment nodes via <code>giveAward</code>, persisting to the <code>awards</code> table, incrementing <code>comments.award_count</code>, and dispatching an <code>award-events</code> message to Kafka.</li>
               <li><strong>Soft delete</strong>: When a comment is removed, if it has child replies, its content is masked to &quot;[deleted]&quot; and <code>is_removed = true</code> to preserve path continuity for descendant replies, whereas a leaf node with no replies can simply be pruned.</li>
@@ -856,7 +915,7 @@ export const content: ProblemContent = {
             <h3>Vote Service</h3>
             <p>Processes high-throughput vote traffic while preventing write contention on relational rows:</p>
             <ul>
-              <li><strong>Throughput challenge</strong>: Ingesting 500M votes per day generates intense write contention (~6,000 votes/sec average, 30,000 peak) when thousands of users interact with the same viral post simultaneously.</li>
+              <li><strong>Throughput challenge</strong>: Ingesting 500M votes per day generates intense write contention (about 5,800 votes/sec average, 30,000 peak) when thousands of users interact with the same viral post simultaneously.</li>
               <li><strong>Atomic Lua CAS transition</strong>: Concurrent requests from the same user cannot both pass the Redis check. The Vote Service executes an atomic Lua script against <code>user_votes:{'{'}user_id{'}'}:{'{'}entity_type{'}'}:{'{'}entity_id{'}'}</code>:
                 <ul>
                   <li><strong>Same direction</strong>: Returns an idempotent no-op without mutating state or re-emitting events.</li>
@@ -865,7 +924,7 @@ export const content: ProblemContent = {
                   <li><strong>Removed vote (direction 0)</strong>: Atomically deletes the key and calculates net delta (<code>+1</code> to <code>0</code> is <code>-1</code>, while <code>-1</code> to <code>0</code> is <code>+1</code>).</li>
                 </ul>
               </li>
-              <li><strong>Durable source of truth &amp; TTL fallback</strong>: Redis user-vote state acts as a fast serving and deduplication cache. PostgreSQL <code>user_votes</code> is the durable source of truth. If a Redis vote-state key is missing or expired, the service queries PostgreSQL first before applying the transition to prevent duplicate votes across TTL boundaries. The composite primary key <code>(user_id, entity_type, entity_id)</code> in PostgreSQL serves as the immutable authoritative backstop.</li>
+              <li><strong>Durable source of truth &amp; TTL fallback</strong>: Redis user-vote state acts as a fast serving and deduplication cache. PostgreSQL <code>user_votes</code> is the durable source of truth. Keys live 30 days and are rewritten on every vote, so for an entity younger than 30 days a missing key means no prior vote. Only votes on entities older than 30 days (a small share of traffic, since most votes land in the first days of a post) check PostgreSQL first, which keeps the database off the hot path. The composite primary key <code>(user_id, entity_type, entity_id)</code> in PostgreSQL serves as the immutable authoritative backstop.</li>
               <li><strong>Redis + Kafka failure semantics</strong>:
                 <ol>
                   <li>The service applies the atomic CAS state change tentatively in Redis.</li>
@@ -876,11 +935,11 @@ export const content: ProblemContent = {
               </li>
               <li><strong>Downstream consumer processing &amp; delta idempotency</strong>:
                 <ul>
-                  <li><code>vote-db-writer</code>: Transactionally deduplicates incoming events by <code>event_id</code> against the durable PostgreSQL <code>processed_events</code> table (enforced by <code>PRIMARY KEY (consumer_group, event_id)</code>) prior to upserting <code>user_votes</code> and executing <code>UPDATE posts/comments SET score = score + delta</code>. This ensures Kafka replays or consumer retries across the full 7-day retention window never apply duplicate score deltas.</li>
+                  <li><code>vote-db-writer</code>: Transactionally deduplicates incoming events by <code>event_id</code> against the durable PostgreSQL <code>processed_events</code> table (enforced by <code>PRIMARY KEY (consumer_group, event_id)</code>) prior to upserting <code>user_votes</code> and executing <code>UPDATE posts/comments SET score = score + delta</code>. It first coalesces each batch per entity, so 1,000 votes on a viral post become one row update, and it derives the delta from the stored previous direction inside the same transaction, so even a lost dedupe row or a Redis key lost in a failover cannot double count. This ensures Kafka replays or consumer retries across the full 7-day retention window never apply duplicate score deltas.</li>
                   <li><code>vote-counter</code>: Enforces fast-path event idempotency in Redis using an atomic check-and-set with a 7-day TTL matching Kafka topic retention (<code>SET processed_events:counter:{'{'}event_id{'}'} 1 EX 604800 NX</code>), backed by the durable PostgreSQL <code>processed_events</code> ledger on cache miss. If the event has already been recorded, counter application is skipped. Otherwise, it applies net delta increments to Redis score hashes at <code>score:{'{'}entity_type{'}'}:{'{'}entity_id{'}'}</code> via <code>HINCRBY</code>. The Redis counter cache is explicitly non-authoritative and continuously reconciled against PostgreSQL durable scores.</li>
                 </ul>
               </li>
-              <li><strong>Cache reconstruction</strong>: If Redis is lost, vote counts and user vote states are reconstructed from PostgreSQL <code>user_votes</code> or replayed from compacted Kafka event logs.</li>
+              <li><strong>Cache reconstruction</strong>: If Redis is lost, vote counts and user vote states are reconstructed from PostgreSQL <code>user_votes</code> or replayed from the Kafka <code>vote-events</code> log for events still inside its 7-day retention (the topic is not compacted).</li>
             </ul>
           </section>
 
@@ -905,13 +964,13 @@ export const content: ProblemContent = {
             <h4>Controversial Ranking</h4>
             <CodeBlock language="python" code={controversialScoreFn} />
             <p className="text-sm text-muted mt-2">
-              Evaluates total vote volume balanced against the ratio of minority to majority votes (<code>(ups + downs) * (min(ups, downs) / max(ups, downs))</code>), surfacing discussions with intense engagement and an even upvote/downvote split. For comments, this metric is materialized in the <code>comments.controversial_score</code> column and indexed with <code>idx_post_controversial</code> for efficient depth-0 subtree queries.
+              Evaluates total vote volume balanced against the ratio of minority to majority votes (<code>(ups + downs) * (min(ups, downs) / max(ups, downs))</code>, a simplified variant of the published formula, which raises the magnitude to the power of the balance), surfacing discussions with intense engagement and an even upvote/downvote split. For comments, this metric is materialized in the <code>comments.controversial_score</code> column and indexed with <code>idx_post_controversial</code> for efficient depth-0 subtree queries.
             </p>
 
             <h4>Rising Ranking (Velocity of Fresh Posts)</h4>
             <CodeBlock language="python" code={risingScoreFn} />
             <p className="text-sm text-muted mt-2">
-              Measures short-term engagement acceleration for posts submitted within the last 6 to 12 hours. Unlike Hot ranking (which applies logarithmic scaling across cumulative votes over a 12.5-hour half-life) or Top ranking (which tallies raw vote totals over fixed windows), Rising surfaces breakout discussions before they accumulate large aggregate totals. The Ranking Worker computes rising scores every 60 to 120 seconds and maintains the <code>feed:sub:{'{'}subreddit_id{'}'}:rising</code> sorted set in Redis.
+              Measures short-term engagement acceleration for posts submitted within the last 6 to 12 hours. Unlike Hot ranking (which applies logarithmic scaling across cumulative votes, where each 12.5 hours of age costs about 10x in net votes) or Top ranking (which tallies raw vote totals over fixed windows), Rising surfaces breakout discussions before they accumulate large aggregate totals. The Ranking Worker computes rising scores every 60 to 120 seconds and maintains the <code>feed:sub:{'{'}subreddit_id{'}'}:rising</code> sorted set in Redis.
             </p>
 
             <h4>New Ranking (Strict Chronological Ordering)</h4>
@@ -926,7 +985,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Event stream consumption</strong>: Subscribes to Kafka <code>vote-events</code> and <code>post-events</code> topics across dedicated consumer groups.</li>
               <li><strong>Score recalculation</strong>: Periodically recomputes logarithmic hot scores, short-term rising velocity, comment Wilson scores, and controversial scores. New sorting is strictly timestamp-based and bypassed by the scoring worker.</li>
-              <li><strong>Sorted set publication</strong>: Updates Redis sorted sets including <code>feed:sub:{'{'}subreddit_id{'}'}:hot</code>, <code>feed:sub:{'{'}subreddit_id{'}'}:rising</code>, <code>feed:sub:{'{'}subreddit_id{'}'}:top</code>, and <code>feed:sub:{'{'}subreddit_id{'}'}:controversial</code>.</li>
+              <li><strong>Sorted set publication</strong>: Each sorted set is capped at 1,000 posts, and deeper pages fall back to the PostgreSQL indexes. Top uses one key per time window (hour, day, week, month, year, all) rebuilt on a schedule. It updates Redis sorted sets including <code>feed:sub:{'{'}subreddit_id{'}'}:hot</code>, <code>feed:sub:{'{'}subreddit_id{'}'}:rising</code>, <code>feed:sub:{'{'}subreddit_id{'}'}:top</code>, and <code>feed:sub:{'{'}subreddit_id{'}'}:controversial</code>.</li>
               <li><strong>Asynchronous justification</strong>: A viral post receiving 30,000 votes per second cannot execute database row updates synchronously, meaning that offloading recalculation to background workers guarantees consistent API latencies.</li>
             </ul>
           </section>
@@ -937,7 +996,7 @@ export const content: ProblemContent = {
               Assembles personalized feeds by aggregating content across communities a user follows while strictly bounding compute overhead at 50M DAU:
             </p>
             <ul>
-              <li><strong>Active user bounding</strong>: Rather than refreshing all 50M users every 5 minutes (which would require 166,667 merges/sec), background merges are bounded strictly to the active user window (~2.5M concurrent users active within a 15-minute sliding window), requiring only ~8,300 merges/sec across horizontally sharded feed workers.</li>
+              <li><strong>Active user bounding</strong>: Rather than refreshing all 50M users every 5 minutes (which would require 166,667 merges/sec), background merges are bounded strictly to the active user window (~2.5M users active within a 15-minute sliding window), requiring only ~8,300 merges/sec across horizontally sharded feed workers.</li>
               <li><strong>Lazy recomputation for inactive users</strong>: Inactive users are not refreshed proactively, so their feeds are recomputed lazily on demand when they open the application.</li>
               <li><strong>Bounded candidate pool</strong>: The merge job evaluates the user&apos;s top 50 subscribed subreddits, fetching the top 25 hot posts from each community&apos;s Redis sorted set (capping candidate IDs at 1,250). It interleaves posts by normalized hot score rather than naive alternation.</li>
               <li><strong>Deduplication &amp; caching</strong>: Deduplicates cross-posts using <code>crosspost_parent_id</code> and caches the assembled feed at <code>feed:home:{'{'}user_id{'}'}</code> with a 300-second TTL.</li>
@@ -950,7 +1009,7 @@ export const content: ProblemContent = {
             <h3>Search Service (Elasticsearch)</h3>
             <p>Powers full-text exploration across forum posts, comments, and community directories:</p>
             <ul>
-              <li><strong>Multi-index architecture &amp; shard routing</strong>: Segregates documents across <code>posts_index</code>, <code>comments_index</code>, and <code>subreddits_index</code>. Posts are routed by <code>subreddit_id</code> to isolate community-scoped queries to a single shard, comments are routed by <code>post_id</code> to co-locate discussion trees, and subreddits use edge-ngram analyzers for instant prefix autocomplete.</li>
+              <li><strong>Multi-index architecture &amp; shard routing</strong>: Community-scoped queries hit one shard through routing, while global search fans out to every shard of the posts index. It segregates documents across <code>posts_index</code>, <code>comments_index</code>, and <code>subreddits_index</code>. Posts are routed by <code>subreddit_id</code> to isolate community-scoped queries to a single shard, comments are routed by <code>post_id</code> to co-locate discussion trees, and subreddits use edge-ngram analyzers for instant prefix autocomplete.</li>
               <li><strong>Query capabilities &amp; ranking</strong>: Executes BM25 full-text scoring with title boosts, faceted filtering by community, author, post type, and creation time ranges, supporting sorting by relevance, recency (<code>new</code>), or net engagement (<code>top</code>).</li>
               <li><strong>Asynchronous pipeline (<code>search-indexer</code>)</strong>: A dedicated Kafka consumer group consumes <code>post-events</code>, <code>comment-events</code>, and subreddit metadata to update Elasticsearch indices in near real time. Content removals and soft deletions immediately mark documents unavailable or purge them from search results.</li>
             </ul>
@@ -1105,7 +1164,7 @@ Fields:
   upvotes: 150
   downvotes: 3
   score: 147
-  hot_score: 123456.789
+  hot_score: 14721.3046
 
 # Score and Counter Cache (per comment)
 Key:     score:comment:{comment_id}
@@ -1218,7 +1277,7 @@ TTL:     300 seconds (5 minutes, rebuilt proactively for active users and lazily
                 {
                   concern: "Hot score staleness",
                   solution:
-                    "Background jobs recalculate community scores every 5 minutes, while streaming consumers apply immediate updates to viral posts",
+                    "Consumers recompute a post's hot score whenever its votes change, because the age term is fixed at creation, and a 5-minute sweep repairs anything missed",
                 },
                 {
                   concern: "Database hot spots on popular posts",
@@ -1412,7 +1471,7 @@ l4_database:
                 <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">
                   Back-of-the-Envelope Estimation
                 </Link>{" "}
-                to quantify write and read throughput: 50M daily active users submitting 5M posts, 50M comments, and 500M votes generate 555M write operations/day (~6,424/sec avg, 35K peak). At a 100:1 read-to-write ratio, total read traffic reaches 55.5B reads/day (~642K avg QPS), justifying asynchronous batching before hitting PostgreSQL and caching over 95% of reads in Redis and edge CDNs.
+                to quantify write and read throughput: 50M daily active users submitting 5M posts, 50M comments, and 500M votes generate 555M write operations/day (~6,424/sec avg, 32K peak). At a 100:1 read-to-write ratio, total read traffic reaches 55.5B reads/day (~642K avg QPS), justifying asynchronous batching before hitting PostgreSQL and caching over 95% of reads in Redis and edge CDNs.
               </li>
               <li>
                 Establish multi-layer caching across client, CDN, Redis, and database tiers, tailoring time-to-live expirations to the staleness tolerance of each sorting mode.
@@ -1496,7 +1555,7 @@ Production Decision: Atomic Redis Lua CAS paired with Kafka event publishing (ac
 
 Option 2: Materialized Path (Recommended)
   Schema: comments(comment_id, post_id, path, depth, child_seq, wilson_score, controversial_score, content, score)
-  Example path: "000001.000003.000007.00000F" representing ancestor lineage from root (6-character base-36 segments, 2.17B siblings/parent)
+  Example path: "000001.000003.000007.00000F" representing ancestor lineage from root (6-character base-36 segments, about 2.18B siblings/parent)
   Subtree query: WHERE post_id = ? AND path LIKE '000001.000003.%'
   Advantages:
     - Single query retrieves entire subtrees without recursive joins
@@ -1544,7 +1603,7 @@ Option 3: Wilson Score Confidence Interval (Recommended for Comments)
     - Stored in the materialized wilson_score column and indexed for instant top-level retrieval
 
 Option 4: Reddit Hot Ranking Model (Recommended for Posts)
-  Calculation: log10(max(|ups - downs|, 1)) + sign(ups - downs) * (seconds_since_epoch / 45000)
+  Calculation: sign(ups - downs) * log10(max(|ups - downs|, 1)) + (seconds_since_2005-12-08 / 45000)
   Key properties:
     - Logarithmic vote scaling: Each 10x increase in net upvotes yields 1 additional score unit, preventing hyper-viral posts from dominating forever
     - Temporal decay: Adds 1 score unit every 12.5 hours (45,000 seconds), ensuring fresh high-velocity posts naturally overtake older discussions

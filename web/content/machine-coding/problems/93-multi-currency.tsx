@@ -198,6 +198,10 @@ public class Main {
                 System.out.println(k + ": " + v);
             }
         });
+
+        // Rounding proof: 0.0100 * 1 * 0.985 is exactly 0.00985, a tie at four places, so half-even gives 0.0098.
+        FXQuote tieQuote = fxRateService.generateQuote(CurrencyCode.USD, CurrencyCode.USD, 10000);
+        System.out.println("Half-even tie check (0.0100 USD to USD): " + conversionService.convert(new BigDecimal("0.0100"), tieQuote));
     }
 }
 `;
@@ -210,47 +214,76 @@ export enum CurrencyCode {
   JPY = "JPY"
 }
 
+// Money is a bigint count of 1/10,000 units (4 decimal places). Rates and fees are bigint counts of 1/1,000,000.
+// There is no floating point anywhere, so rounding matches Java BigDecimal and Python Decimal exactly.
+export const MONEY_SCALE = 4;
+export const RATE_SCALE = 6;
+
+function pow10(n: number): bigint {
+  return BigInt("1" + "0".repeat(n));
+}
+
+// Divide and round half to even, exact for any bigint (denominator must be positive).
+export function divRoundHalfEven(num: bigint, den: bigint): bigint {
+  const q = num / den;
+  const r = num % den;
+  const twice = (r < BigInt(0) ? -r : r) * BigInt(2);
+  const away = r < BigInt(0) ? BigInt(-1) : BigInt(1);
+  if (twice > den) return q + away;
+  if (twice < den) return q;
+  return q % BigInt(2) === BigInt(0) ? q : q + away;
+}
+
+// Parse a plain decimal string such as "100.0000" into a bigint with the given number of decimal places.
+export function parseDecimal(text: string, scale: number): bigint {
+  const negative = text.startsWith("-");
+  const [whole, frac = ""] = (negative ? text.slice(1) : text).split(".");
+  const padded = (frac + "0".repeat(scale)).slice(0, scale);
+  const extra = frac.slice(scale);
+  let value = BigInt(whole + padded);
+  if (extra.length > 0) {
+    value = divRoundHalfEven(BigInt(whole + frac), pow10(extra.length));
+  }
+  return negative ? -value : value;
+}
+
+export function formatDecimal(value: bigint, scale: number): string {
+  const negative = value < BigInt(0);
+  const digits = (negative ? -value : value).toString().padStart(scale + 1, "0");
+  const text = digits.slice(0, digits.length - scale) + "." + digits.slice(digits.length - scale);
+  return negative ? "-" + text : text;
+}
+
+export const money = (text: string): bigint => parseDecimal(text, MONEY_SCALE);
+export const formatMoney = (value: bigint): string => formatDecimal(value, MONEY_SCALE);
+
 export class CurrencyBalance {
-  private balances = new Map<CurrencyCode, number>();
+  private balances = new Map<CurrencyCode, bigint>();
 
   constructor(public walletId: string) {
     Object.values(CurrencyCode).forEach(c => {
-      this.balances.set(c, 0.0);
+      this.balances.set(c, BigInt(0));
     });
   }
 
-  public getBalance(code: CurrencyCode): number {
-    return this.balances.get(code) ?? 0.0;
+  public getBalance(code: CurrencyCode): bigint {
+    return this.balances.get(code) ?? BigInt(0);
   }
 
-  public credit(code: CurrencyCode, amount: number): void {
-    const rounded = this.bankersRounding(amount, 4);
-    const current = this.getBalance(code);
-    this.balances.set(code, this.bankersRounding(current + rounded, 4));
+  public credit(code: CurrencyCode, amount: bigint): void {
+    this.balances.set(code, this.getBalance(code) + amount);
   }
 
-  public debit(code: CurrencyCode, amount: number): void {
-    const rounded = this.bankersRounding(amount, 4);
+  public debit(code: CurrencyCode, amount: bigint): void {
     const current = this.getBalance(code);
-    if (current < rounded) {
+    if (current < amount) {
       throw new Error("Insufficient funds in " + code);
     }
-    this.balances.set(code, this.bankersRounding(current - rounded, 4));
+    this.balances.set(code, current - amount);
   }
 
-  public getAllBalances(): Map<CurrencyCode, number> {
+  public getAllBalances(): Map<CurrencyCode, bigint> {
     return new Map(this.balances);
-  }
-
-  private bankersRounding(num: number, decimals: number): number {
-    const m = Math.pow(10, decimals);
-    const n = +(num * m).toFixed(8);
-    const i = Math.floor(n), f = n - i;
-    const e = 1e-8;
-    const r = (f > 0.5 - e && f < 0.5 + e)
-      ? ((i % 2 === 0) ? i : i + 1)
-      : Math.round(n);
-    return r / m;
   }
 }
 
@@ -258,11 +291,12 @@ export class FXQuote {
   public quoteId: string;
   public expiresAt: number;
 
+  // rate and fee are bigint counts of 1/1,000,000.
   constructor(
     public from: CurrencyCode,
     public to: CurrencyCode,
-    public rate: number,
-    public fee: number,
+    public rate: bigint,
+    public fee: bigint,
     ttlMs: number
   ) {
     this.quoteId = Math.random().toString(36).substring(2, 9);
@@ -275,20 +309,20 @@ export class FXQuote {
 }
 
 export class FXRateService {
-  private exchangeRates = new Map<string, number>();
-  private spreadMarkup = 0.015;
+  private exchangeRates = new Map<string, bigint>();
+  private spreadMarkup = parseDecimal("0.015", RATE_SCALE);
 
   constructor() {
-    this.exchangeRates.set("USD_EUR", 0.9250);
-    this.exchangeRates.set("USD_GBP", 0.7880);
-    this.exchangeRates.set("USD_JPY", 155.60);
-    this.exchangeRates.set("EUR_USD", 1.0810);
-    this.exchangeRates.set("GBP_USD", 1.2690);
-    this.exchangeRates.set("JPY_USD", 0.0064);
+    this.exchangeRates.set("USD_EUR", parseDecimal("0.9250", RATE_SCALE));
+    this.exchangeRates.set("USD_GBP", parseDecimal("0.7880", RATE_SCALE));
+    this.exchangeRates.set("USD_JPY", parseDecimal("155.60", RATE_SCALE));
+    this.exchangeRates.set("EUR_USD", parseDecimal("1.0810", RATE_SCALE));
+    this.exchangeRates.set("GBP_USD", parseDecimal("1.2690", RATE_SCALE));
+    this.exchangeRates.set("JPY_USD", parseDecimal("0.0064", RATE_SCALE));
   }
 
-  public getMidMarketRate(from: CurrencyCode, to: CurrencyCode): number {
-    if (from === to) return 1.0;
+  public getMidMarketRate(from: CurrencyCode, to: CurrencyCode): bigint {
+    if (from === to) return pow10(RATE_SCALE);
     const pair = from + "_" + to;
     const rate = this.exchangeRates.get(pair);
     if (rate !== undefined) return rate;
@@ -296,7 +330,7 @@ export class FXRateService {
     const fromUSD = this.exchangeRates.get(from + "_USD");
     const toUSD = this.exchangeRates.get("USD_" + to);
     if (fromUSD !== undefined && toUSD !== undefined) {
-      return fromUSD * toUSD;
+      return divRoundHalfEven(fromUSD * toUSD, pow10(RATE_SCALE));
     }
     throw new Error("Unsupported currency pair: " + pair);
   }
@@ -308,27 +342,15 @@ export class FXRateService {
 }
 
 export class ConversionService {
-  public convert(sourceAmount: number, quote: FXQuote): number {
+  public convert(sourceAmount: bigint, quote: FXQuote): bigint {
     if (quote.isExpired()) {
       throw new Error("FX quote has expired");
     }
 
-    const grossTarget = sourceAmount * quote.rate;
-    const feeDeduction = grossTarget * quote.fee;
-    const netTarget = grossTarget - feeDeduction;
-
-    return this.bankersRounding(netTarget, 4);
-  }
-
-  private bankersRounding(num: number, decimals: number): number {
-    const m = Math.pow(10, decimals);
-    const n = +(num * m).toFixed(8);
-    const i = Math.floor(n), f = n - i;
-    const e = 1e-8;
-    const r = (f > 0.5 - e && f < 0.5 + e)
-      ? ((i % 2 === 0) ? i : i + 1)
-      : Math.round(n);
-    return r / m;
+    // net = amount * rate * (1 - fee), computed exactly and rounded once, half to even.
+    const one = pow10(RATE_SCALE);
+    const exactNet = sourceAmount * quote.rate * (one - quote.fee);
+    return divRoundHalfEven(exactNet, pow10(2 * RATE_SCALE));
   }
 }
 
@@ -343,7 +365,7 @@ export class CrossCurrencyTransfer {
     receiver: CurrencyBalance,
     sendCurrency: CurrencyCode,
     recvCurrency: CurrencyCode,
-    sendAmount: number
+    sendAmount: bigint
   ): boolean {
     const quote = this.fxRateService.generateQuote(sendCurrency, recvCurrency, 10000);
     const recvAmount = this.conversionService.convert(sendAmount, quote);
@@ -352,7 +374,7 @@ export class CrossCurrencyTransfer {
       sender.debit(sendCurrency, sendAmount);
       receiver.credit(recvCurrency, recvAmount);
 
-      console.log("FX TRANSFER: Sent " + sendAmount + " " + sendCurrency + " -> Recv " + recvAmount + " " + recvCurrency);
+      console.log("FX TRANSFER: Sent " + formatMoney(sendAmount) + " " + sendCurrency + " -> Recv " + formatMoney(recvAmount) + " " + recvCurrency);
       return true;
     } catch (e) {
       return false;
@@ -370,18 +392,22 @@ export function runDemo(): void {
   const alice = new CurrencyBalance("W_ALICE");
   const bob = new CurrencyBalance("W_BOB");
 
-  alice.credit(CurrencyCode.USD, 500.0);
-  bob.credit(CurrencyCode.EUR, 100.0);
+  alice.credit(CurrencyCode.USD, money("500.0000"));
+  bob.credit(CurrencyCode.EUR, money("100.0000"));
 
-  console.log("Initial Alice USD: " + alice.getBalance(CurrencyCode.USD));
-  console.log("Initial Bob EUR: " + bob.getBalance(CurrencyCode.EUR));
+  console.log("Initial Alice USD: " + formatMoney(alice.getBalance(CurrencyCode.USD)));
+  console.log("Initial Bob EUR: " + formatMoney(bob.getBalance(CurrencyCode.EUR)));
 
   console.log("\\nExecuting cross-currency transfer: Alice sends 100 USD to Bob in EUR");
-  const success = transferService.executeTransfer(alice, bob, CurrencyCode.USD, CurrencyCode.EUR, 100.0);
+  const success = transferService.executeTransfer(alice, bob, CurrencyCode.USD, CurrencyCode.EUR, money("100.0000"));
   console.log("Transfer Success: " + success);
 
-  console.log("Alice USD Balance: " + alice.getBalance(CurrencyCode.USD));
-  console.log("Bob EUR Balance: " + bob.getBalance(CurrencyCode.EUR));
+  console.log("Alice USD Balance: " + formatMoney(alice.getBalance(CurrencyCode.USD)));
+  console.log("Bob EUR Balance: " + formatMoney(bob.getBalance(CurrencyCode.EUR)));
+
+  // Rounding proof: 0.0100 * 1.000000 * 0.985 is exactly 0.00985, a tie at four places, so half-to-even gives 0.0098 (half-up would give 0.0099).
+  const tieQuote = fxRateService.generateQuote(CurrencyCode.USD, CurrencyCode.USD, 10000);
+  console.log("Half-even tie check (0.0100 USD to USD): " + formatMoney(conversionService.convert(money("0.0100"), tieQuote)));
 }
 
 
@@ -513,6 +539,10 @@ if __name__ == '__main__':
 
     print("Alice USD Balance: " + str(alice.get_balance("USD")))
     print("Bob EUR Balance: " + str(bob.get_balance("EUR")))
+
+    # Rounding proof: 0.0100 * 1 * 0.985 is exactly 0.00985, a tie at four places, so half-even gives 0.0098.
+    tie_quote = fx_service.generate_quote("USD", "USD", 10000)
+    print("Half-even tie check (0.0100 USD to USD): " + str(conversion_service.convert(Decimal("0.0100"), tie_quote)))
 `;
 
 export const content: ProblemContent = {
@@ -529,15 +559,59 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Factory", where: "`FXRateService.generateQuote()` builds a quote carrying the rate, spread fee and expiry timestamp." },
-      { pattern: "Value object", where: "Java and Python keep money in immutable `BigDecimal` and `Decimal` at four places. TypeScript uses a rounded `number`." },
+      { pattern: "Value object", where: "Java `BigDecimal` and Python `Decimal` hold money at four places. TypeScript holds a `bigint` count of 1/10,000 units." },
       { pattern: "Single responsibility", where: "Rate lookup, conversion and transfer are three separate classes." },
     ],
     keyIdea: "Keep the rate table sparse and anchored on USD. A missing pair is derived as (from to USD) times (USD to target). A quote locks the rate plus spread for a TTL, and conversion rounds half-to-even so rounding bias cancels out.",
-    hazard: "A user confirming at a rate that has already moved. `convert()` refuses an expired `FXQuote`. Java `BigDecimal` and Python `Decimal` round half-to-even exactly, while TypeScript `number` only approximates it.",
+    hazard: "Confirming at a rate that already moved. `convert()` refuses an expired `FXQuote`. All three languages round half-to-even exactly, and a driver tie check prints 0.0098 in each.",
     extensions: [
       "Add CHF by adding one USD leg to the rate table. Cross rates then work with no other change.",
       "Make debit and credit atomic, with a compensating reversal if the credit side fails.",
       "Apply a tiered spread so large transfers or premium users pay a lower fee.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "The wallet needs transfers for many unrelated users in parallel. What do you do about the lock in executeTransfer?",
+        answer: "The synchronized method on CrossCurrencyTransfer is the only thing that makes the read then write inside CurrencyBalance.debit safe, and it serializes every wallet. I would lock per wallet instead and always take the two locks in a fixed order by walletId, so a transfer from A to B and one from B to A cannot deadlock. Better still, make debit atomic with one compute call on the balances map, so a direct debit call is safe too. The cost is more code, and a transfer to yourself needs a single lock.",
+        level: "staff",
+      },
+      {
+        question: "In TypeScript the money is a bigint. Why not number, and what new risks does bigint bring?",
+        answer: "A number cannot hold 0.1 exactly, so sums drift. The bigint counts 1/10,000 units for money and 1/1,000,000 for rates and fee. ConversionService.convert multiplies amount, rate and one minus fee as integers and calls divRoundHalfEven once, so it matches Java and Python digit for digit. The risks are that money and rate are both plain bigint, so mixing the scales compiles and is wrong by a factor, and JSON.stringify throws on bigint. I would wrap money in a small branded type and serialize it as a string.",
+        level: "senior",
+      },
+      {
+        question: "How do you prove the rounding and the quote expiry work, without sleeping in the test?",
+        answer: "For rounding, convert 0.0100 with a USD to USD quote. The result is 0.00985 before rounding, a tie, so half even must give 0.0098 and half up would give 0.0099. For expiry, FXQuote reads System.currentTimeMillis, so pass a negative ttlMs or inject a clock, and assert convert throws IllegalStateException. Note that executeTransfer mints its own quote with a ten second life, so expiry can only be tested through ConversionService directly. Also assert that a short balance returns false instead of throwing.",
+        level: "senior",
+      },
+      {
+        question: "Japanese yen has no minor unit, but the blueprint keeps four decimals everywhere. What goes wrong and where do you fix it?",
+        answer: "A transfer into JPY can credit 1.2345 yen, an amount nobody can pay out, because CurrencyBalance.credit and ConversionService.convert both round to four places for every code. I would give CurrencyCode a minorUnits field, round the converted amount to the target currency's scale in convert, and let each balance use its own scale. In TypeScript the single MONEY_SCALE constant has to become a lookup by currency code, since bigint values at different scales cannot be added by accident. The cost is that every formatting and parse call needs the code.",
+        level: "staff",
+      },
+      {
+        question: "A client times out and retries the same transfer, or reuses one quote for many conversions. What happens today?",
+        answer: "Both succeed. executeTransfer has no idempotency key, so a retry debits again. FXQuote creates a quoteId but nothing stores or checks it, so one live quote can be converted until it expires. I would keep a quote store keyed by quoteId and remove the entry atomically when a transfer uses it, so only the first caller wins. A separate idempotency key per transfer returns the saved result on a retry. The cost is storage plus a sweeper that evicts expired quotes, and the retry key must be saved in the same step as the balance change.",
+        level: "senior",
+      },
+      {
+        question: "What if credit fails after debit already succeeded inside executeTransfer?",
+        answer: "The sender's money disappears. The catch block only returns false, and there is no reversal. Today nothing in credit can throw, but a limit check or a frozen wallet would. The smallest fix is to validate the receiver first, and on a credit failure call sender.credit with the same sendAmount. That reversal can fail too, so a real system writes both legs as ledger entries in one database transaction. If the wallets live in different services, use a saga with an explicit reversal step and a retry that is safe to repeat.",
+        level: "staff",
+      },
+      {
+        question: "Rates will now refresh from a feed every second. What changes in FXRateService?",
+        answer: "getMidMarketRate reads two keys separately for a cross rate, so a refresh between the reads can pair legs from different moments. I would hold the table as an immutable snapshot behind an AtomicReference, replace it whole, and store the snapshot version on FXQuote so an audit can reproduce the rate. The blueprint also lists JPY_USD as 0.0064 next to USD_JPY at 155.60, which are not inverses, so a round trip loses about 0.4 percent. Storing one direction and deriving the other removes that drift. The cost is a division and a rounding rule.",
+        level: "staff",
+      },
+      {
+        question: "Premium users and large transfers should pay a lower spread. Where does that go?",
+        answer: "The spread is a private constant inside FXRateService, and generateQuote gets neither the user nor the amount. I would add a small FeePolicy interface that takes the pair, amount and customer tier and returns a fee, and pass the amount into generateQuote. The fee is already stored on FXQuote, so ConversionService stays unchanged, which is the point of that seam. The spread should also become a BigDecimal field instead of a double. The risk is that the quote must keep the fee it was priced with, so a later policy change never alters an open quote.",
+        level: "senior",
+      },
     ],
   },
   title: "Multi-Currency Wallet",
@@ -554,7 +628,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Multi-Holding Wallet Balance</strong>: Holds concurrent balance registers for USD, EUR, GBP, and JPY in a single customer entity.</li>
               <li><strong>Exchange Conversion Quote Locks</strong>: Offers dynamic lock-in pricing quotes with TTL protection bounds before conversion execution.</li>
-              <li><strong>Precision Rounding Safeguards</strong>: Utilizes Banker's Rounding (Round-Half-To-Even) to prevent floating-point calculation drift. Java uses <code>BigDecimal</code> and Python uses <code>Decimal</code>, which are exact. TypeScript has no built-in decimal type, so its blueprint rounds a <code>number</code> to four places after each operation, which is an approximation.</li>
+              <li><strong>Precision Rounding Safeguards</strong>: Utilizes Banker's Rounding (Round-Half-To-Even) to prevent floating-point calculation drift. Java uses <code>BigDecimal</code> and Python uses <code>Decimal</code>, which are exact. TypeScript has no built-in decimal type, so its blueprint keeps money as a <code>bigint</code> count of 1/10,000 units and rates as a <code>bigint</code> count of 1/1,000,000, which is just as exact.</li>
               <li><strong>Cross-Currency Settlements</strong>: Debits sending wallets in sending assets, calculates conversion rates with fees, and credits targets in foreign denominations atomically.</li>
             </ul>
           </section>
@@ -593,7 +667,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
   │ + getMidMarketRate(from, to)  «AHA USD cross»  │                                                                   │ + credit(code, amount)  debit(code, amount)  │
   │ + generateQuote(from, to, ttlMs)               │                                                                   └──────────────────────────────────────────────┘
   └────────────────────────────────────────────────┘
-                                                                                     rate service mints quote; balances keyed by currency code
+                                                                                     rate service mints quote, balances keyed by currency code
                                                                ┌─────────────────────┴─────────────────────┐
                                                                │                                           │
                                                                ▼                                           ▼
@@ -608,7 +682,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
 
   AHA: sparse rate table still covers EVERY pair. Missing direct pair? derive via USD cross: rate = (from->USD) × (USD->to).
   Quotes LOCK a rate + spread for a short TTL; convert() refuses an expired quote so users can't settle at a moved rate.
-  BANKER'S ROUNDING (half-to-even) cancels bias across millions of txns; all balances quantized to 4 dp on every credit/debit.
+  BANKER'S ROUNDING (half-to-even) cancels bias across millions of txns. All balances quantized to 4 dp on every credit/debit.
 
   Legend:   ──▶ association    TTL = quote lifetime    spread = markup fee    «enum» = value set
 `} />
@@ -628,11 +702,11 @@ Multi-Currency Wallet  ·  UML Class Diagram
         <div className="stack-md">
           <p>Money math is unforgiving: a wrong rate path, a stale quote, or naive rounding all leak value over millions of transactions. This design pins down three things: how a rate is found, how long it is valid, and how the final amount is rounded.</p>
           <h3>Cross-Rate Derivation</h3>
-          <p>Not every currency pair has a direct quote. The rate service first looks for the exact pair; if it is missing it derives the rate through a USD cross by multiplying the source-to-USD and USD-to-target legs. The aha moment is that a sparse rate table still covers every pair as long as each currency has a USD anchor, so the table stays small while coverage stays complete.</p>
+          <p>Not every currency pair has a direct quote. The rate service first looks for the exact pair. If it is missing, it derives the rate through a USD cross by multiplying the source-to-USD and USD-to-target legs. The aha moment is that a sparse rate table still covers every pair as long as each currency has a USD anchor, so the table stays small while coverage stays complete.</p>
           <h3>Quote Locking With TTL</h3>
           <p>Rates move continuously, so the price a user sees must be the price they get for a short window. The service mints a quote carrying the rate, the spread fee, and an expiry timestamp. Conversion refuses to execute against an expired quote, which eliminates the race where a user confirms at a rate that has already moved against the platform.</p>
           <h3>Banker's Rounding</h3>
-          <p>Converting then truncating with ordinary rounding biases totals upward over time because exact halves always round up. Round-half-to-even sends exact halves to the nearest even digit, so rounding errors cancel across many transactions and the books stay balanced. All balances are held at four decimal places and every credit and debit is quantized the same way. Java does this with <code>BigDecimal</code> and Python with <code>Decimal</code>, so the stored values are exact decimals. TypeScript stores a double precision <code>number</code> and a <code>bankersRounding()</code> helper snaps it to four places, which hides the representation error for the amounts in the demo but does not remove it, because most decimal fractions have no exact binary form. A production TypeScript version would keep integer minor units or use a decimal library.</p>
+          <p>Converting then truncating with ordinary rounding biases totals upward over time because exact halves always round up. Round-half-to-even sends exact halves to the nearest even digit, so rounding errors cancel across many transactions and the books stay balanced. All balances are held at four decimal places and every credit and debit is quantized the same way. Java does this with <code>BigDecimal</code> and Python with <code>Decimal</code>, so the stored values are exact decimals. TypeScript stores each balance as a <code>bigint</code> count of 1/10,000 units and each rate and fee as a <code>bigint</code> count of 1/1,000,000. The conversion multiplies amount, rate and one minus the fee as integers and calls <code>divRoundHalfEven()</code> once at the end, so it produces the same digits as Java and Python. The driver ends with a tie check where 0.0100 times 0.985 is exactly 0.00985, which all three languages round to 0.0098 where half-up rounding would give 0.0099.</p>
           <ol>
             <li>Look up the direct pair, else derive it through the USD cross.</li>
             <li>Apply the spread fee and seal rate plus expiry into a quote.</li>
@@ -650,7 +724,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Factory Pattern (FX Quotes)</strong>: Encapsulates currency quote creation with randomized tokens, expiration timestamps, and markup configurations.</li>
-            <li><strong>Value Object Pattern</strong>: Java and Python keep amounts in the immutable <code>BigDecimal</code> and <code>Decimal</code> types, and Java also makes <code>FXQuote</code> immutable with final fields. No class wraps them in a dedicated money type. TypeScript uses a plain <code>number</code> with a rounding helper, so it gets the four place rounding but not exact decimal arithmetic.</li>
+            <li><strong>Value Object Pattern</strong>: Java and Python keep amounts in the immutable <code>BigDecimal</code> and <code>Decimal</code> types, and Java also makes <code>FXQuote</code> immutable with final fields. No class wraps them in a dedicated money type. TypeScript uses a plain <code>bigint</code> of minor units with small parse and format helpers, so it gets the same exact four place arithmetic.</li>
           </ul>
         </div>
       ),

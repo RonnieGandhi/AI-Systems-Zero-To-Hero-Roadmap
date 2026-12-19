@@ -32,7 +32,7 @@ const tableUsage = [
     "usage": "Fanout event pipelines to processing workers"
   },
   {
-    "problem": "Uber Proximity / Dispatch matching",
+    "problem": "Ride Dispatch Matching (illustrative design)",
     "usage": "Geo-partitioned streaming pipeline to match riders and drivers"
   },
   {
@@ -102,7 +102,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">The classic mistake is using Kafka like SQS. Emphasize ordering is per-partition only, consumers track offsets, and retention means replay is possible. If they ask about exactly-once, mention idempotent producers plus transactional writes, and note that it is hard.</p>
+            <p className="text-sm mt-1">The classic mistake is using Kafka like SQS. Emphasize ordering is per-partition only, consumers track offsets, and retention means replay is possible. If they ask about exactly-once, mention idempotent producers plus transactional writes, and note that it is hard and applies to read-process-write flows inside Kafka (a side effect in an external database is still at-least-once unless the consumer is idempotent).</p>
           </div>
         </div>
       )
@@ -192,21 +192,21 @@ export const content: ConceptContent = {
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🔥 Hot Partitions (Skew)</span>
               <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> When key-based partitioning (e.g. partition by country code) sends a massive percentage of traffic to a single partition (like key: 'US'), overloading that broker while others sit idle.</p>
-              <p className="text-xs mb-2"><strong>Mitigation:</strong> Introduce composite partition keys (e.g. <code>user_id + '_' + event_type</code>) or add random salt suffixes to distribute heavy workloads evenly.</p>
+              <p className="text-xs mb-2"><strong>Mitigation:</strong> Introduce composite partition keys (e.g. <code>user_id + '_' + event_type</code>) or add random salt suffixes to distribute heavy workloads evenly, accepting that salting gives up ordering for that key.</p>
               <AsciiDiagram diagram={diagram2} />
             </div>
 
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🐢 Consumer Lag</span>
               <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Downstream consumers process events slower than producers are publishing them, causing the consumer to fall further behind (lag grows). This can exhaust storage or delay business workflows.</p>
-              <p className="text-xs mb-2"><strong>Mitigation:</strong> Add more partitions to the topic and increase consumer instances within the Consumer Group (up to the partition limit) or optimize consumer processing with batching/multi-threading.</p>
+              <p className="text-xs mb-2"><strong>Mitigation:</strong> Add more partitions to the topic (note that this changes the key-to-partition mapping for new records, so per-key ordering across the change is not preserved) and increase consumer instances within the Consumer Group (up to the partition count) or optimize consumer processing with batching/multi-threading.</p>
               <AsciiDiagram diagram={diagram4} />
             </div>
 
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🛑 Rebalance Pauses (Stop-The-World)</span>
-              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> When a consumer joins or leaves the group (or crashes or fails to heartbeat), Kafka revokes all partition assignments, pauses processing, then reassigns partitions, which induces periodic latency spikes.</p>
-              <p className="text-xs font-mono mb-2"><strong>Mitigation:</strong> Tune heartbeat intervals (<code>session.timeout.ms</code>) and use Static Group Membership (Kafka 2.3+) to prevent rebalances during short networking blips or rolling deployments.</p>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> When a consumer joins or leaves the group (or crashes or fails to heartbeat), the group rebalances. With the classic eager protocol every consumer revokes all of its partitions, pauses, then receives a new assignment, which induces latency spikes. The cooperative protocol (Kafka 2.4+) moves only the affected partitions.</p>
+              <p className="text-xs font-mono mb-2"><strong>Mitigation:</strong> Tune <code>session.timeout.ms</code>, <code>heartbeat.interval.ms</code>, and <code>max.poll.interval.ms</code> so slow processing is not mistaken for a dead consumer. Use Static Group Membership (<code>group.instance.id</code>, Kafka 2.3+) and the cooperative assignor to avoid rebalances during short network blips or rolling deployments.</p>
               <AsciiDiagram diagram={diagram6} />
             </div>
           </div>
@@ -267,18 +267,18 @@ export const content: ConceptContent = {
           <ul>
             <li><code>acks=0</code>: Producer fire-and-forget. Zero durability guarantee.</li>
             <li><code>acks=1</code>: Returns success the instant the leader broker writes it locally. Risk: leader dies before replication.</li>
-            <li><code>acks=all</code>: Leader writes locally and waits for all active ISR followers to sync. Full durability, higher write latency.</li>
+            <li><code>acks=all</code>: Leader writes locally and waits until every replica currently in the ISR has the record. Durability also depends on <code>min.insync.replicas</code> (for example 2 with replication factor 3), because if the ISR shrinks to just the leader, <code>acks=all</code> alone no longer protects against a leader loss. Higher write latency.</li>
           </ul>
           
           <h3>Log Compaction Internals</h3>
-          <p className="text-sm">Normally, Kafka purges logs by age (TTL) or log size limit. But for key-value streams (like database records captured via CDC), we only care about the latest state of a key. <strong>Log Compaction</strong> periodically garbage-collects old keys, keeping only the final updated version per key:</p>
+          <p className="text-sm">Normally, Kafka deletes old log segments by age (<code>retention.ms</code>, default 7 days) or by size (<code>retention.bytes</code>, unlimited by default). But for key-value streams (like database records captured via CDC), we only care about the latest state of a key. <strong>Log Compaction</strong> periodically garbage-collects old keys, keeping only the final updated version per key:</p>
           <AsciiDiagram diagram={diagram5} />
           
           <h3>Zero-Copy Reads & OS Page Cache</h3>
-          <p className="text-sm">Traditional brokers read file contents into kernel buffer, copy them to user-space application memory, copy them back to kernel socket buffer, and then to network card. Kafka bypasses this entirely using the <strong>sendfile</strong> system call. The OS transfers data directly from the kernel page cache to the network NIC, eliminating CPU overhead and context switches.</p>
+          <p className="text-sm">Traditional brokers read file contents into kernel buffer, copy them to user-space application memory, copy them back to kernel socket buffer, and then to network card. Kafka bypasses this entirely using the <strong>sendfile</strong> system call. The OS transfers data directly from the kernel page cache to the network NIC, cutting CPU copies and context switches. Zero-copy does not apply when brokers encrypt traffic with TLS, because the data must pass through user space.</p>
 
           <h3>ZooKeeper vs KRaft Consensus</h3>
-          <p className="text-sm">Historically, Kafka relied on ZooKeeper to manage cluster states, partition assignments, and broker membership. Under KRaft (modern Kafka), consensus is integrated directly into Kafka brokers using a customized <strong>Raft-based metadata log</strong>. This eliminates the external coordination dependency, allows instant cluster boots, and supports millions of partitions.</p>
+          <p className="text-sm">Historically, Kafka relied on ZooKeeper to manage cluster states, partition assignments, and broker membership. Under KRaft (modern Kafka), consensus is integrated directly into Kafka brokers using a customized <strong>Raft-based metadata log</strong>. This removes the external coordination dependency, speeds up controller failover and recovery, and raises the practical partition limit per cluster. KRaft became production-ready in Kafka 3.3, and ZooKeeper mode was removed in Kafka 4.0.</p>
 
           <h3>Retention vs Compaction: Know Your Stream Type</h3>
           <p className="text-sm">Kafka offers two log lifecycle modes, and choosing wrong breaks downstream consumers:</p>
@@ -286,7 +286,7 @@ export const content: ConceptContent = {
             <li><strong>Time or size retention (delete)</strong>: Old segments drop after N days or N GB. Correct for clickstreams, metrics, and audit logs where history beyond the window is worthless.</li>
             <li><strong>Log compaction</strong>: Keeps the latest record per key forever, and tombstones with null values delete keys. Correct for CDC changelog topics where consumers rebuild current state from the log.</li>
           </ul>
-          <p className="text-sm"><strong>Event sourcing pitfall:</strong> Never enable compaction on an append-only event-sourcing topic where every state transition must be preserved, because compaction garbage-collects intermediate events and destroys the audit trail. Pair event sourcing with infinite retention (delete policy disabled) or an external snapshot and archive, not key compaction.</p>
+          <p className="text-sm"><strong>Event sourcing pitfall:</strong> Never enable compaction on an append-only event-sourcing topic where every state transition must be preserved, because compaction garbage-collects intermediate events and destroys the audit trail. Pair event sourcing with unlimited retention (<code>retention.ms=-1</code> with the delete policy) or an external snapshot and archive, not key compaction.</p>
         </div>
       )
     }

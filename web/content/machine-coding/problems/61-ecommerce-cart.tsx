@@ -171,9 +171,7 @@ class ShippingEstimator {
     public double estimateShipping(String destinationZip, double totalWeightKg) {
         double baseRate = 5.00;
         double weightSurcharge = totalWeightKg * 1.50;
-        // Surcharge based on zip length
-        double zipFactor = destinationZip.length() * 0.50;
-        return baseRate + weightSurcharge + zipFactor;
+        return baseRate + weightSurcharge;
     }
 }
 
@@ -286,6 +284,7 @@ public class Main {
         OrderService orderService = new OrderService();
         TaxCalculator taxCalculator = new TaxCalculator();
         ShippingEstimator shippingEstimator = new ShippingEstimator();
+        System.out.println("Shipping check (zip NY-10001, 2.0 kg): " + String.format("%.2f", shippingEstimator.estimateShipping("NY-10001", 2.0)));
 
         // 1. Setup tax rates
         taxCalculator.addRule("NY-10001", TaxCategory.PHYSICAL_GOODS, 0.08); // 8%
@@ -558,6 +557,7 @@ export function runDemoSimulation(): void {
   const service = new OrderService();
   const tax = new TaxCalculator();
   const shipping = new ShippingEstimator();
+  console.log("Shipping check (zip NY-10001, 2.0 kg): " + shipping.estimateShipping("NY-10001", 2.0).toFixed(2));
 
   tax.addRule("90210", TaxCategory.PHYSICAL_GOODS, 0.08);
 
@@ -758,6 +758,7 @@ if __name__ == "__main__":
     service = OrderService()
     tax = TaxCalculator()
     shipping = ShippingEstimator()
+    print(f"Shipping check (zip NY-10001, 2.0 kg): {shipping.estimate_shipping('NY-10001', 2.0):.2f}")
 
     tax.add_rule("90210", TaxCategory.PHYSICAL_GOODS, 0.08)
 
@@ -798,6 +799,45 @@ export const content: ProblemContent = {
       "Roll back the stock deduction when payment fails by undoing the checkout operations in reverse order.",
       "Add a stacking rule or coupon cap as one more `Promotion` with its own priority.",
       "Hold stock for a few minutes while the shopper pays instead of deducting at checkout.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Marketing wants to stack SAVE10 with a flat five dollar coupon. What breaks in placeOrder?",
+        answer: "placeOrder finds one Promotion with findFirst and calls apply once, so stacking needs a list of matching promos. Every Promotion already has getPriority but nothing sorts on it. I would collect matching promos, sort by priority, and fold apply over the running subtotal. Order matters because percent then flat differs from flat then percent. The cost is that the proportional tax split now sees only the final discounted subtotal, so tests must pin the order.",
+        level: "senior",
+      },
+      {
+        question: "Two shoppers check out the last PS5 at the same moment. How does the code stop an oversell?",
+        answer: "placeOrder takes the ReentrantLock for each product, then re-reads the AtomicInteger stock and throws IllegalStateException if it is short. Only after every line passes does it call addAndGet with a negative quantity. The loser sees the already reduced stock and fails cleanly with nothing deducted. The check and the deduction both sit inside the lock, so the atomic counter alone would not be enough, because a check then deduct across two lines could interleave.",
+        level: "senior",
+      },
+      {
+        question: "Why sort the items before locking, and what if you drop the sort?",
+        answer: "The sort by productId gives every checkout the same global lock order. Without it, a cart with A then B and a cart with B then A can each hold one lock and wait on the other forever. With the sort, the later thread simply queues on the first shared product. The cost is that all locks are held for the whole pricing step, so slow tax or shipping code would lengthen contention. I would move pricing before locking and keep only check and deduct inside.",
+        level: "senior",
+      },
+      {
+        question: "Payment can fail after placeOrder deducted stock. How do you add rollback without double restoring?",
+        answer: "Today placeOrder deducts inside the locks and never undoes it. I would split it into reserve and confirm. Reserve deducts stock and returns a reservation with a time to live. A failed payment calls release, which does addAndGet with a positive quantity under the same sorted locks. Confirm marks the reservation used so a second release becomes a no-op. The failure mode is a crash between reserve and confirm, which needs an expiry sweep to return stock.",
+        level: "staff",
+      },
+      {
+        question: "The inventory map lives in one JVM. What breaks when checkout runs on many servers?",
+        answer: "The ReentrantLock map and AtomicInteger counters only protect threads inside one process. With many servers, two nodes can both pass the stock check and both deduct, so you oversell. I would move the counter to a database row or Redis and replace the check and deduct with one conditional decrement that fails when stock is below the quantity. Sorted ordering still helps if you lock rows in a transaction. The cost is a network round trip per product and retries on conflict.",
+        level: "staff",
+      },
+      {
+        question: "How would you test the guest cart merge and proportional tax deterministically?",
+        answer: "Both are plain computation, so I feed fixed inputs with no threads. For tax, build a cart with a taxed PS5 and tax free milk, apply a PercentagePromo, and assert the item share math through TaxCalculator rules, using a tolerance since values are doubles. For the merge, I would assert tax category and weight survive. Today mergeCarts rebuilds a Product with weight 0 and PHYSICAL_GOODS for new lines, which is a defect that a test would expose.",
+        level: "senior",
+      },
+      {
+        question: "Why is money a double here, and what would you change?",
+        answer: "Prices, discounts and tax all use double, so sums like subtotal times a share can drift by fractions of a cent and the final Math.round hides it. I would store minor units as long in CartItem.snapshotPrice and in Promotion.apply, and round once per line when TaxCalculator returns tax. The cost is touching every signature, but receipts then match the ledger exactly. A BigDecimal with a fixed rounding mode is the alternative when rates are fractional.",
+        level: "staff",
+      },
     ],
   },
   title: "E-commerce Cart & Checkout",

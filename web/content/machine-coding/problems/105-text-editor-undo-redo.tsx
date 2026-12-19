@@ -1132,6 +1132,45 @@ export const content: ProblemContent = {
       "Large files: replace the string with a piece table or gap buffer so an insert stops copying the whole text.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why is the invalid edit executed before any stack changes in UndoRedoManager.execute?",
+        answer: "execute calls command.execute first, and Document.insert, delete and replace throw IllegalArgumentException for a bad range. If that happens, redoStack.clear and undoStack.addLast never run, so a rejected edit leaves history untouched, and the demo shows the undo depth unchanged after a bad deleteRange. If the order were reversed, a failed edit would wipe the redo stack and push a command that was never applied, and a later undo would corrupt the text.",
+        level: "senior",
+      },
+      {
+        question: "How does typing coalescing work, and when does a run end?",
+        answer: "TextEditor.type passes typing true, and UndoRedoManager merges only if a typing run is open, the gap from lastTypedAt is within coalesceWindowMs, and the top command accepts tryMerge. InsertCommand.tryMerge accepts only a keystroke at exactly position plus text length, then appends to its text. moveCursor calls seal, and undo and redo clear typingRunOpen. Delete and replace pass typing false, so they always start a new step. The merged step keeps the first keystroke's cursor memento, so undo returns the caret to the run start.",
+        level: "senior",
+      },
+      {
+        question: "Add multi cursor editing. What changes in the Command design?",
+        answer: "I would add a CompositeCommand that holds a list of child commands and implements the Command interface. execute applies children from the highest position to the lowest, so earlier offsets stay valid, and undo runs them in reverse. UndoRedoManager needs no change because it sees one Command, so one undo reverses the whole group. Cursor would become a list, and CursorMemento would hold several positions. The failure mode is partial application, so execute must undo already applied children if a later one throws.",
+        level: "staff",
+      },
+      {
+        question: "Undo and a keystroke race from two threads. What does the lock protect and what does it not?",
+        answer: "Every public TextEditor method is synchronized, so the text, caret, both stacks and the typing run flag change together. Without it, a thread could merge a sixth character into the top InsertCommand while another thread undoes it, leaving a stray character and a step that claims six. The lock does not protect a pair of calls. Checking undoDepth then calling undo can lose the race, so a compound operation or a version number on edits would be needed.",
+        level: "staff",
+      },
+      {
+        question: "Observers run inside the lock. What goes wrong and how would you fix it?",
+        answer: "notifyObservers is called from synchronized methods, so a slow EditorObserver stalls typing and undo, and one that waits on another thread needing the editor can deadlock. The current code already copies text and cursor into locals before the loop, so the fix is small. Collect those values under the lock, then deliver them after releasing it, ideally by posting to a UI thread queue. The cost is that observers may see an event slightly late, or out of order without a sequence number.",
+        level: "staff",
+      },
+      {
+        question: "Large files make Document slow. What changes, and what stays?",
+        answer: "Document wraps a StringBuilder, so every insert in the middle shifts the tail, which is O(n). I would swap its internals for a gap buffer or a piece table while keeping insert, delete and replace signatures. The Command classes, UndoRedoManager and TextEditor stay the same, because they only talk to Document. A delete command also stores the removed string, so undoing a large delete holds that text in memory. A piece table can store only a reference to the original piece.",
+        level: "senior",
+      },
+      {
+        question: "How do you test coalescing and history eviction deterministically?",
+        answer: "TextEditor takes a LongSupplier clock, so a test passes an AtomicLong and advances it by hand instead of sleeping. Type five characters 100 ms apart with a 500 ms window and assert undoDepth is 1, then advance 2000 ms, type again and assert it is 2. For eviction, build the editor with maxHistory 4, do five non typing edits, and assert undoDepth stays 4 and the oldest edit is no longer undoable. Also assert a new edit after undo makes redoDepth zero.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Text Editor with Undo and Redo",
   order: 105,
   sections: [

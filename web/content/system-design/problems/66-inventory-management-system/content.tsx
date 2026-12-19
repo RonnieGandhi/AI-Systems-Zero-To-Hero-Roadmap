@@ -108,21 +108,48 @@ CREATE TABLE stock_audit_log (
     INDEX idx_sku_time (sku_id, created_at DESC)
 );`;
 
-const redisInventory = `# Sellable stock cache (read path)
+const redisInventory = `# Hash tag rule: every key that a Lua script touches together carries {sku_id}
+# as the first brace pair. Redis Cluster hashes only that part, so all of one
+# SKU's keys land in one slot and one script can run on them atomically.
+
+# Sellable stock cache (read path)
 stock:{sku_id}:{warehouse_id}  → INT (sellable = available - reserved)
 TTL: 60 seconds (refreshed from PostgreSQL)
 
 # Flash sale atomic counters
-flash_stock:{sale_id}:{sku_id}  → INT
+flash_stock:{sku_id}:{sale_id}  → INT
 No TTL (managed explicitly)
 
+# Per-user purchase counter for a flash SKU
+user_limit:{sku_id}:{user_id}  → INT (units this user holds)
+TTL: 86400
+
 # Reservation TTL keys
-reservation:{reservation_id}   → JSON { sku_id, warehouse_id, quantity, user_id }
+reservation:{sku_id}:{reservation_id}  → JSON { warehouse_id, quantity, user_id }
 TTL: 600 (10 minutes)
 
-# Idempotency (prevent duplicate reserve/confirm)
+# Idempotency (prevent duplicate reserve/confirm), read before any script runs
 idempotency:{key}  → response JSON
 TTL: 86400`;
+
+const flashReserveScript = `-- Keys (all three carry the {sku_id} hash tag, so they map to one Redis Cluster slot):
+-- 1: flash_stock:{sku_id}:{sale_id}
+-- 2: user_limit:{sku_id}:{user_id}
+-- 3: reservation:{sku_id}:{reservation_id}
+-- Args: qty, per_user_max, ttl_seconds, reservation_json
+local qty = tonumber(ARGV[1])
+local held = tonumber(redis.call('GET', KEYS[2]) or '0')
+if held + qty > tonumber(ARGV[2]) then
+  return 'user_limit'
+end
+local remaining = redis.call('DECRBY', KEYS[1], qty)
+if remaining < 0 then
+  redis.call('INCRBY', KEYS[1], qty)
+  return 'sold_out'
+end
+redis.call('INCRBY', KEYS[2], qty)
+redis.call('SET', KEYS[3], ARGV[4], 'EX', tonumber(ARGV[3]))
+return 'reserved'`;
 
 const kafkaInventory = `Topic: stock-changes         (every mutation → consumed by channel sync, analytics, alerts)
 Topic: reservation-events    (reserved, confirmed, released → consumed by order service)
@@ -131,11 +158,11 @@ Topic: low-stock-alerts      (sku dropped below reorder point → notify procure
 const ftRows = [
   { concern: "Overselling", solution: "Reservation pattern + PostgreSQL CHECK constraint + Redis DECR atomic" },
   { concern: "Reservation leak (never confirmed/released)", solution: "TTL-based expiry + cron cleanup job every 1 min" },
-  { concern: "Redis ↔ PostgreSQL divergence", solution: "Periodic reconciliation (every 5 min); Redis is cache, PostgreSQL is truth" },
+  { concern: "Redis ↔ PostgreSQL divergence", solution: "Periodic reconciliation every 5 minutes, where Redis is the cache and PostgreSQL is the truth" },
   { concern: "Double decrement (retry)", solution: "Idempotency key on every reserve/confirm request" },
-  { concern: "Warehouse system offline", solution: "Queue updates in Kafka; apply when system recovers; use last-known stock" },
-  { concern: "Flash sale thundering herd", solution: "Redis absorbs all traffic; PostgreSQL writes batched asynchronously" },
-  { concern: "Database failover", solution: "PostgreSQL synchronous replication; promote standby on primary failure" },
+  { concern: "Warehouse system offline", solution: "Queue updates in Kafka and apply them when the system recovers, using last-known stock meanwhile" },
+  { concern: "Flash sale thundering herd", solution: "Redis absorbs all traffic and PostgreSQL writes are batched asynchronously" },
+  { concern: "Database failover", solution: "PostgreSQL synchronous replication, promoting the standby on primary failure" },
 ];
 
 const kafkaEventDesign = `Topic: stock-changes
@@ -155,7 +182,7 @@ Consumer groups:
 Topic: reservation-events (reserved, confirmed, released) consumed by Order Service saga
 Topic: low-stock-alerts: notify procurement team
 
-Sync path: GET /stock reads Redis cache-aside; reserve uses PostgreSQL + Redis DECR
+Sync path: GET /stock reads Redis cache-aside. Reserve uses PostgreSQL + Redis DECR
 Async path: channel sync and analytics never block stock check < 10ms
 DLQ: stock-changes-dlq; alert when consumer lag > 30s`;
 
@@ -197,7 +224,7 @@ export const content: ProblemContent = {
     "slug": "66-inventory-management-system",
     "targetLevel": "senior",
     "sheetGuidance": {
-      "arch25": "Distinguish available, reserved, and sellable stock; reserve TTL; PostgreSQL truth with Redis cache.",
+      "arch25": "Distinguish available, reserved, and sellable stock, with a reserve TTL and PostgreSQL as truth behind a Redis cache.",
       "arch50": "Flash sale Redis DECR path handling 500K ops/sec with async database reconciliation.",
       "arch75": "Staff: 200K stock checks/sec read path, zero-oversell prevention, idempotent reserve and confirm saga."
     },
@@ -214,17 +241,17 @@ export const content: ProblemContent = {
       "assumptions": ["500M SKU-warehouse rows, 200K checks/sec, 500K flash ops/sec peak, zero oversell"]
     },
     "probes": [
-      { "question": "available vs reserved vs sellable?", "answer": "Available equals physical shelf inventory. Reserved represents stock temporarily held for active checkout reservations. Sellable equals available minus reserved. Stock check requests return sellable inventory from Redis stock:{sku}:{wh} refreshed every 60s from PostgreSQL truth.", "level": "senior" },
+      { "question": "available vs reserved vs sellable?", "answer": "Available equals physical shelf inventory. Reserved represents stock temporarily held for active checkout reservations. Sellable equals available minus reserved. Stock check requests return sellable inventory from Redis stock:{sku_id}:{warehouse_id} refreshed every 60s from PostgreSQL truth.", "level": "senior" },
       { "question": "Two-phase reserve pattern?", "answer": "Reserve: a PostgreSQL transaction increments reserved stock while an idempotency key prevents duplicates, simultaneously decrementing the Redis cache with a 600s TTL. Confirm: permanently decrements available on order placement. Release: a cron job running every minute releases expired reservations back to available, protected by CHECK reserved <= available.", "level": "senior" },
-      { "question": "Flash sale 500K ops/sec?", "answer": "PostgreSQL cannot withstand 500K ops/sec on single rows. Pre-load flash_stock:{sale}:{sku} into Redis and execute atomic Lua DECR operations, rolling back if remaining drops below zero. Reconcile back to PostgreSQL via asynchronous batching post-sale, while standard catalog items continue using PostgreSQL with Redis cache.", "level": "senior" },
+      { "question": "Flash sale 500K ops/sec?", "answer": "PostgreSQL cannot withstand 500K ops/sec on single rows. Pre-load flash_stock:{sku_id}:{sale_id} into Redis and run one Lua script that checks the per-user counter, DECRBYs the stock and writes the reservation. Every key in the script carries the {sku_id} hash tag so Redis Cluster keeps them in one slot, and the script undoes the decrement if remaining drops below zero. Reconcile back to PostgreSQL via asynchronous batching post-sale, while standard catalog items continue using PostgreSQL with Redis cache.", "level": "senior" },
       { "question": "Redis vs PostgreSQL drift?", "answer": "PostgreSQL remains the source of truth. A reconciliation job runs every 5 minutes to read PostgreSQL sellable stock and correct Redis drift exceeding 0.1%, with automated alerts firing on post-sale flash mismatches.", "level": "staff" },
       { "question": "Idempotent reserve?", "answer": "The Idempotency-Key header maps to Redis idempotency:{key} storing the response for 24 hours. Retries return the original reservation_id without duplicate stock holds.", "level": "senior" },
       { "question": "200K stock checks/sec?", "answer": "Redis MGET queries return stock in sub-millisecond time, hitting PostgreSQL only on cache misses (<5%). 500M rows at 200 bytes equals 100 GB, fitting comfortably in sharded PostgreSQL or regional instances.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1: PostgreSQL Only", "description": "SELECT quantity FOR UPDATE on checkout.", "components": ["PostgreSQL"], "trigger": "Lock contention; flash sale meltdown" },
-      { "phase": "Phase 2: Redis Cache and Reservations", "description": "Cache-aside sellable; reservation table with TTL cron.", "components": ["PostgreSQL", "Redis", "Kafka stock-changes"], "trigger": "200K checks/sec" },
-      { "phase": "Phase 3: Flash Redis Path", "description": "Dedicated flash_stock keys; async PG reconciliation.", "components": ["Redis Lua", "Batch sync job"], "trigger": "500K ops/sec flash events" }
+      { "phase": "Phase 1: PostgreSQL Only", "description": "SELECT quantity FOR UPDATE on checkout.", "components": ["PostgreSQL"], "trigger": "Lock contention and flash sale meltdown" },
+      { "phase": "Phase 2: Redis Cache and Reservations", "description": "Cache-aside sellable stock plus a reservation table with a TTL cron.", "components": ["PostgreSQL", "Redis", "Kafka stock-changes"], "trigger": "200K checks/sec" },
+      { "phase": "Phase 3: Flash Redis Path", "description": "Dedicated flash_stock keys with async PostgreSQL reconciliation.", "components": ["Redis Lua", "Batch sync job"], "trigger": "500K ops/sec flash events" }
     ],
     "operational": {
       "slos": [
@@ -233,12 +260,12 @@ export const content: ProblemContent = {
         { "metric": "Oversell rate", "target": "0", "rationale": "Legal and CX disaster" }
       ],
       "incidents": [
-        { "scenario": "Reservation leak", "detection": "sellable trending to 0 with no sales", "mitigation": "Expiry cron; manual release" },
-        { "scenario": "Flash oversell", "detection": "PG < 0 after sync", "mitigation": "Halt sale; honor orders to count; refund rest" },
-        { "scenario": "Redis failover", "detection": "Cache miss storm", "mitigation": "Rebuild from PG; rate limit checks" }
+        { "scenario": "Reservation leak", "detection": "sellable trending to 0 with no sales", "mitigation": "Expiry cron, with manual release as backup" },
+        { "scenario": "Flash oversell", "detection": "PG < 0 after sync", "mitigation": "Halt the sale, honor orders up to the count and refund the rest" },
+        { "scenario": "Redis failover", "detection": "Cache miss storm", "mitigation": "Rebuild from PostgreSQL and rate limit checks" }
       ],
       "costDrivers": ["Redis cluster for flash", "PostgreSQL 100 GB + IOPS", "Kafka stock events"],
-      "multiRegion": "Inventory regional per warehouse; no cross-region reserve without transfer workflow."
+      "multiRegion": "Inventory is regional per warehouse, with no cross-region reserve without a transfer workflow."
     }
   },
   title: "Design an Inventory Management System",
@@ -254,7 +281,7 @@ export const content: ProblemContent = {
           <ul>
             <li><strong>Track stock levels</strong>: Real-time quantity tracking per SKU across warehouses, stores, and channels</li>
             <li><strong>Stock reservation</strong>: Temporarily hold inventory for pending orders (soft lock) before payment confirmation</li>
-            <li><strong>Stock decrement</strong>: Atomically reduce stock on confirmed purchase; prevent overselling</li>
+            <li><strong>Stock decrement</strong>: Atomically reduce stock on a confirmed purchase to prevent overselling</li>
             <li><strong>Multi-warehouse</strong>: Track inventory per warehouse/fulfillment center with inter-warehouse transfers</li>
             <li><strong>Replenishment alerts</strong>: Notify when stock falls below reorder point (low-stock threshold)</li>
             <li><strong>Batch updates</strong>: Bulk ingest from suppliers, warehouse scans, POS systems</li>
@@ -278,7 +305,7 @@ export const content: ProblemContent = {
             <li><strong>Low Latency</strong>: Stock check in &lt; 10 ms; reservation in &lt; 50 ms</li>
             <li><strong>High Throughput</strong>: Handle 100K+ stock operations/sec during flash sales</li>
             <li><strong>Availability</strong>: 99.99%: inventory service is in the critical path for every checkout</li>
-            <li><strong>Durability</strong>: Stock data never lost; every mutation is logged</li>
+            <li><strong>Durability</strong>: Stock data is never lost and every mutation is logged</li>
             <li><strong>Idempotency</strong>: Duplicate requests (network retries) must not double-decrement stock</li>
             <li><strong>Scalability</strong>: 100M+ SKUs across 1,000+ warehouses</li>
           </ul>
@@ -345,23 +372,14 @@ export const content: ProblemContent = {
 Solution: Use Redis as the fast path for stock decrements.
 
 Pre-sale setup:
-  SET flash_stock:{sku_id} 1000
-
-On purchase attempt:
-  local remaining = redis.call('DECR', 'flash_stock:SKU-FLASH-1')
-  if remaining >= 0 then
-    -- SUCCESS: user got one
-    -- Async: write to PostgreSQL, create order
-    return 'reserved'
-  else
-    -- SOLD OUT
-    redis.call('INCR', 'flash_stock:SKU-FLASH-1')  -- undo the DECR
-    return 'sold_out'
-  end
-
-Why this works:
-  Redis DECR is atomic (single-threaded) → no race conditions
-  500K DECR operations/sec → Redis handles easily (100K ops/sec per shard)
+  SET flash_stock:{SKU-FLASH-1}:{sale-9} 1000`} />
+            <p>A reservation touches three keys at once: the stock counter, the per-user purchase counter and the reservation record. They must change together or not at all, so they run inside one Lua script. Redis Cluster only runs a multi-key script when every key sits in the same hash slot, and it hashes only the part inside the first pair of braces. Every key of the script therefore starts with <code>{"{sku_id}"}</code> as its first brace pair, exactly like the flash sale design in the <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale System</Link> article, which tags everything with its sale id. Here the SKU is the natural tag because it is also the PostgreSQL shard key, and a script never needs keys of two SKUs. An order with several SKUs runs one script per SKU, and the PostgreSQL transaction stays the single place that makes the whole order atomic.</p>
+            <CodeBlock language="lua" code={flashReserveScript} />
+            <p>Confirm and release look the SKU up from the reservation row in PostgreSQL, so they can build the same tagged keys and run their own script in the same slot. Redis runs commands one at a time, so the script cannot interleave with another request.</p>
+            <CodeBlock language="text" code={`Why this works:
+  The script is atomic (single-threaded) → no race between the stock check and the user counter
+  500K ops/sec spread over many hot SKUs → at least 5 shards at about 100K ops/sec each
+  One SKU's keys share one slot, so a single SKU is bounded by one shard's throughput
   After Redis confirms → async write to PostgreSQL (no lock contention)`} />
           </section>
         </div>
@@ -534,7 +552,7 @@ Decision: PostgreSQL for most e-commerce (ACID is critical).
 
 Pull (polling):
   Each channel polls our API every 30 seconds for stock updates
-  ✓ Simple; channel controls frequency
+  ✓ Simple, and the channel controls frequency
   ✗ 30-second stale window → overselling risk
   ✗ Wasteful: 90% of polls return "no change"
 

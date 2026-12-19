@@ -56,7 +56,10 @@ const SHEET_META: Record<MachineCodingSheetKey, Omit<MachineCodingSheet, "itemId
 
 
 export const getAllMachineCodingProblems = cache((): MachineCodingItem[] => {
-  const rawProblems = getAllProblems().map((problem, index) => {
+  // The registry is alphabetical ("100" sorts before "11"), so sort by the numeric slug prefix to make MaCo 30 and MaCo 60 the first 30 and 60 problems.
+  const numericPrefix = (slug: string) => Number.parseInt(slug, 10);
+  const ordered = [...getAllProblems()].sort((a, b) => numericPrefix(a.slug) - numericPrefix(b.slug));
+  const rawProblems = ordered.map((problem, index) => {
     const meta = problemsMetadata[problem.slug];
     const category = meta ? meta.category : (problem.category as any)?.toString() || "";
     const keyFocus = meta ? meta.keyFocus : (problem.keyFocus as any)?.toString() || "";

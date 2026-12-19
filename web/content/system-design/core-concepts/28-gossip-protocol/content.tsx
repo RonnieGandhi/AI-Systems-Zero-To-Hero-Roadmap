@@ -10,18 +10,18 @@ export const summary = "Gossip protocols spread cluster membership and health st
 const tableAccrualValues = [
   {
     "threshold": "phi = 1",
-    "probability": "10% probability that the heartbeat is merely late (due to transient network lag).",
-    "action": "Increase heartbeat monitoring frequency and prepare fallback routes."
+    "probability": "About a 10% chance that the node is actually alive and the heartbeat is merely late (phi = -log10 of that probability).",
+    "action": "Illustrative policy: keep watching, no state change."
   },
   {
     "threshold": "phi = 3",
-    "probability": "0.1% probability of late heartbeat (highly likely the node is struggling).",
-    "action": "Flag node status as 'SUSPECT' inside local routing directories."
+    "probability": "About a 0.1% chance that the heartbeat is merely late (the node is very likely struggling).",
+    "action": "Illustrative policy: flag the node as suspect in local routing directories."
   },
   {
     "threshold": "phi = 8",
-    "probability": "0.00001% probability (almost certain the node has crashed or partitioned).",
-    "action": "Eject node from active cluster list, trigger Cassandra replica repair loops."
+    "probability": "About a 0.000001% chance (10^-8) that the heartbeat is merely late, so the node has almost certainly crashed or is partitioned.",
+    "action": "Mark the node down. Cassandra's default phi_convict_threshold is 8, and a down node is handled by hints and later repair rather than automatic re-replication."
   }
 ];
 
@@ -34,7 +34,7 @@ const tableUsage = [
   {
     "system": "Consul Service Mesh",
     "application": "P2P Service Discovery & Health",
-    "rationale": "Utilizes Serf (based on Swim protocol) to maintain high-speed cluster membership list sync and node failure detections."
+    "rationale": "Uses Serf (based on the SWIM protocol) to maintain cluster membership and failure detection. The service catalog itself is replicated by Raft on the servers, so gossip is the membership layer, not the whole data path."
   }
 ];
 
@@ -97,7 +97,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔄 Anti-Entropy Sync</p>
-              <p className="text-xs mt-1">Reconcile divergent states. Nodes periodically select a random neighbor to compare full datasets, resolving inconsistencies via Merkle Trees.</p>
+              <p className="text-xs mt-1">Reconcile divergent states. Nodes periodically select a random neighbor and compare state, and for large datasets they can compare Merkle Tree roots instead of full copies.</p>
             </div>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
@@ -117,11 +117,11 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">Designing massive, highly-available distributed databases (AP systems) that scale to hundreds of nodes without a single coordinator bottleneck.</p>
+              <p className="text-xs mt-1">Designing massive, highly-available distributed databases (AP systems) that scale to hundreds or thousands of nodes without a single coordinator bottleneck.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">Single-point-of-failure outages, network congestions from centralized master heartbeats, and cluster split-brain partition errors.</p>
+              <p className="text-xs mt-1">Single-point-of-failure outages and network congestion from centralized master heartbeats. Gossip does not prevent split views during a partition. It only reconciles them afterward.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
@@ -225,7 +225,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Gossip connects to CAP tradeoffs, leader-based replication, and Merkle repair. It is an AP membership pattern that sits on the availability side of the <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem</Link>, and it contrasts with the Raft and etcd CP metadata path in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>. The anti-entropy sync that runs during gossip rounds uses the <Link prefetch={false} href="/system-design/core-concepts/27-merkle-tree" className="content-internal-link">Merkle Tree</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/88-service-discovery" className="content-internal-link">Service Discovery</Link> problem covers Consul and etcd health checks and registration, while the <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">Distributed Coordination (ZooKeeper)</Link> problem is the CP alternative to gossip membership.</p>
+          <p className="text-sm">Gossip connects to CAP tradeoffs, leader-based replication, and Merkle repair. It is an AP membership pattern that sits on the availability side of the <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem</Link>, and it contrasts with the Raft and etcd CP metadata path in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>. Anti-entropy exchanges between replicas can use the <Link prefetch={false} href="/system-design/core-concepts/27-merkle-tree" className="content-internal-link">Merkle Tree</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/88-service-discovery" className="content-internal-link">Service Discovery</Link> problem covers Consul and etcd health checks and registration, while the <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">Distributed Coordination (ZooKeeper)</Link> problem is the CP alternative to gossip membership.</p>
         </div>
       )
     },
@@ -241,9 +241,16 @@ export const content: ConceptContent = {
             <li><strong>Ping</strong>: Node A selects a random node B and sends a direct ping.</li>
             <li><strong>Indirect probe</strong>: If B does not ack within the timeout, A asks k other nodes to ping B on A&apos;s behalf, which distinguishes an A-to-B network partition from a real B crash.</li>
             <li><strong>Suspicion</strong>: If the indirect probes also fail, A marks B as suspect and gossips the suspicion rather than ejecting immediately.</li>
-            <li><strong>Refutation</strong>: If B is alive, it refutes the suspicion, and phi accrual delays ejection until confidence is high.</li>
+            <li><strong>Refutation</strong>: If B is alive, it refutes the suspicion by gossiping a higher incarnation number, and the suspicion timeout delays ejection so the refutation has time to spread. (Phi accrual is a separate, adaptive detector used by Cassandra and Akka.)</li>
           </ol>
           <p className="text-sm">This indirect-probe step is what separates SWIM from naive heartbeat timeouts, because a single network blip between A and B does not falsely eject B.</p>
+
+          <h3>Convergence Arithmetic</h3>
+          <p className="text-sm">With push gossip where each informed node tells one random peer per round, the informed set roughly doubles early on, then slows down at the end because random picks often hit nodes that already know. The expected time to inform all N nodes is about log2(N) + ln(N) rounds.</p>
+          <CodeBlock language="text" code={`N = 1,000  : log2 = 10.0, ln = 6.9  -> about 17 rounds
+N = 10,000 : log2 = 13.3, ln = 9.2  -> about 23 rounds
+At a 1 second gossip interval, 1,000 nodes converge in roughly 17 seconds.`} />
+          <p className="text-xs mt-2">Growing the cluster 10x adds only about 6 rounds. A larger fanout shortens the time further at the cost of more messages per round. Per-node traffic stays constant as the cluster grows.</p>
 
           <h3>Decentralized Consensus vs Gossip Dissemination</h3>
           <p className="text-sm">System designers often confuse **Consensus Protocols** (e.g., Raft, Paxos) with **Gossip Protocols** (e.g., SWIM). While both orchestrate cluster states, they target opposite priorities on the CAP spectrum:</p>

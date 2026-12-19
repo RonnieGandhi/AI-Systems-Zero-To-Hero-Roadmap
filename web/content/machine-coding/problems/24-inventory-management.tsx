@@ -512,6 +512,45 @@ export const content: ProblemContent = {
       "Replace the fixed-interval scan with a `DelayQueue` ordered by `expiryTime`, so reclaim wakes only when a hold is due.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does Product.reserve notify observers after unlocking and not inside the lock?",
+        answer: "Inside the lock, a slow RestockAlertSystem would hold the ReentrantLock and stall every buyer of that product. So reserve decides lowStock and remaining under the lock, then calls notifyLowStock after unlock. The cost is that alerts can arrive out of order, and the remaining value may already be stale when the observer reads it. An observer that throws also propagates to the buyer after the stock has been moved, so wrap each call in a try catch.",
+        level: "senior",
+      },
+      {
+        question: "Alerts fire on every reserve below the threshold. How do you alert once per crossing?",
+        answer: "In Product.reserve, capture availableQty before the decrement under the lock, and set lowStock only when the old value was above lowStockThreshold and the new value is at or below it. That keeps the check atomic with the decrement. Re-arm the alert in restock and release when the quantity climbs back above the threshold. Without the re-arm step, a product that recovers and falls again would never alert a second time.",
+        level: "senior",
+      },
+      {
+        question: "Confirm and the TTL sweeper race on the same reservation. Who wins?",
+        answer: "Both call ConcurrentHashMap.remove, and only one gets a non null result. If the sweeper wins, it calls Product.release and confirmPurchase returns false. If confirm wins and the hold is still valid, Product.confirm drains reservedQty and the sweeper skips it. One gap remains. confirmPurchase removes the entry first, then sees isExpired is true and returns false without releasing, so those units stay stuck in reservedQty forever.",
+        level: "staff",
+      },
+      {
+        question: "How do you test expiry without Thread.sleep?",
+        answer: "Reservation computes isExpired from System.currentTimeMillis, and the sweeper is scheduled on a real ScheduledExecutorService. Inject a Clock into Reservation and make cleanExpiredReservations callable directly from the test. Then reserve with a ttl, advance the fake clock past it, call the cleanup, and assert getAvailableQty is back to the original value. Also test confirm after expiry, which is the path that exposes the stuck reservedQty.",
+        level: "senior",
+      },
+      {
+        question: "Many threads reserve the same hot product. What is the ceiling and what do you change?",
+        answer: "Every reserve and release on a product serializes on its single ReentrantLock, so throughput for one hot product is bounded by that critical section, which is short because observers run outside it. Different products never contend. If one product is truly hot, shard its stock into several buckets and reserve from a random one, accepting that the last few units may be stranded in other buckets and that the low stock check becomes approximate.",
+        level: "staff",
+      },
+      {
+        question: "reserveStock does two steps. What if the process dies between them or put fails?",
+        answer: "InventoryService.reserveStock first calls Product.reserve, then reservations.put. The sweeper only sees the map, so a crash or exception between those two lines leaves units in reservedQty with no Reservation to expire them. Within one process the window is tiny. To close it, put the Reservation first and roll back on failure, or persist both in one transaction when stock moves to a database with a TTL column.",
+        level: "staff",
+      },
+      {
+        question: "Why scan with a fixed interval and not a DelayQueue?",
+        answer: "The scheduleAtFixedRate sweep every 100 ms walks all reservations, which is O(R) per tick even when nothing is due, and an expired hold can sit up to one interval after its expiryTime. A DelayQueue ordered by expiryTime wakes only when the head is due, so the work is proportional to expirations. The cost is that confirm must also remove the entry from the queue, which is O(n), so keep the map as the source of truth.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Inventory Management",
   order: 24,
   sections: [

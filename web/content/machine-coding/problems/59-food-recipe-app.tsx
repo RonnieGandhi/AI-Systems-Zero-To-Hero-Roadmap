@@ -526,8 +526,8 @@ export const content: ProblemContent = {
       "DietaryTag",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`UnitConverter` keeps same-family ratio conversion apart from cross-family density conversion." },
-      { pattern: "Open/Closed", where: "A new `Unit` needs one `baseFactor`, never a new pairwise rule, and new dietary tags extend the filter without edits." },
+      { pattern: "Single Responsibility", where: "`UnitConverter` owns unit math while `RecipeService` owns scaling and pantry ranking." },
+      { pattern: "Immutable Value Object", where: "`Ingredient` is final and never mutated, so scaling and conversion return fresh instances." },
     ],
     keyIdea: "Route every conversion through one base unit per family. Crossing weight and volume needs the ingredient's density, since weight divided by density gives volume and volume times density gives weight. A cup of flour and a cup of lead differ.",
     hazard: "A big recipe that merely shares staples outranking a small makeable one. `getMatchScore()` divides matched by total ingredients after the dietary filter. `scaleRecipe()` returns fresh `Ingredient` objects, never mutating the shared recipe.",
@@ -535,6 +535,45 @@ export const content: ProblemContent = {
       "Add ingredient substitutions, such as a vegan swap, that lift a recipe's match score.",
       "Weight the pantry score by ingredient importance instead of a flat fraction.",
       "Report unknown ingredient densities instead of silently converting with a default.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does UnitConverter route through a base unit instead of storing a conversion for every unit pair?",
+        answer: "Each Unit enum entry carries a type and a baseFactor, so convert multiplies by the source factor to reach grams or milliliters and divides by the target factor. Seven units need seven numbers, not a pairwise table. Adding something like OUNCES means one new enum entry with factor 28.35 and no change to UnitConverter. The cost is that the converter is a branch on family, so a unit that is not a clean multiple, like temperature, would not fit and would need its own conversion rule.",
+        level: "senior",
+      },
+      {
+        question: "A user converts 1 cup of an ingredient that is not in the density table. What happens and how do you fix it?",
+        answer: "convert calls densities.getOrDefault(name, 1.0), so an unknown ingredient silently uses 1 gram per milliliter. One cup of honey would come out as 240 grams when it is really about 340. The failure is a wrong number with no warning. The fix is the third extension on the card. Make the lookup return an Optional or throw an UnknownDensityException, so RecipeService can show a message such as no density for this ingredient. The same family conversions would stay unaffected because they never read the table.",
+        level: "senior",
+      },
+      {
+        question: "Two users scale the same Recipe to different servings at the same time. Is anything shared and unsafe?",
+        answer: "No. scaleRecipe reads recipe.getIngredients() and builds new Ingredient objects, and Ingredient has only final fields, so nothing is written to the shared Recipe. The Java catalog is a CopyOnWriteArrayList, so a concurrent addRecipe never breaks a running findRecipesByIngredients stream, which sees a snapshot. The one weak spot is that Recipe holds the caller's ingredients list as given, so a caller who later mutates that list would change the stored recipe. Copying with List.copyOf in the constructor closes it.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the ranking in findRecipesByIngredients, including ties and the dietary filter?",
+        answer: "Build small Recipe fixtures with known ingredient lists and assert the order directly. A two ingredient recipe with both in the pantry must beat a ten ingredient recipe with three matches, which proves matched over total beats raw overlap. Add one recipe missing a required DietaryTag and assert it never appears. For ties, assert insertion order, because the Java sorted call is stable and the demo relies on it. Test an empty ingredient list, which getMatchScore scores as 0.0, and an empty filter set, which keeps every recipe.",
+        level: "senior",
+      },
+      {
+        question: "Rounding in scaleRecipe uses two decimals. Where does that go wrong and what would you change?",
+        answer: "roundToSensibleFraction does Math.round(value * 100) divided by 100. Scaling 0.25 teaspoon down to one serving out of eight gives 0.03, and a tiny amount can round to 0.0, which silently drops an ingredient from the plan. Two decimals also prints 0.33 cups, not one third. I would keep full precision in the stored result and format only at display time, using a fraction formatter per Unit, so the rounding policy lives in one place. The cost is a presentation layer that now needs to know cooking friendly steps like quarters.",
+        level: "staff",
+      },
+      {
+        question: "The catalog grows to a million recipes and the pantry search is slow. What breaks and what do you build?",
+        answer: "findRecipesByIngredients streams every recipe in the list, computes getMatchScore for each, and sorts them all, so cost is the full catalog per query and it lowercases every ingredient name each time. I would build an inverted index from lowercase ingredient name to recipe ids, plus a dietary tag index, and score only recipes that share at least one pantry item. Then take the top K with a heap, not a full sort. The cost is keeping the indexes in step on addRecipe, and CopyOnWriteArrayList stops being a good write path.",
+        level: "staff",
+      },
+      {
+        question: "Why is the density table a static map inside UnitConverter and not injected, and when does that hurt?",
+        answer: "A static final map filled in a static block is the simplest thing that works for four ingredients, and convert stays a pure static function that is easy to call. It hurts when densities must come from a database, differ per region or be edited by admins. You cannot swap the table in a test and you cannot extend it without a deploy. I would turn UnitConverter into an instance that takes a DensityProvider interface, with the static map as one implementation. RecipeService then receives it through its constructor.",
+        level: "staff",
+      },
     ],
   },
   title: "Food Recipe App",
@@ -549,9 +588,9 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Ingredient Density Unit Conversion</strong>: Converts fluid volume into metric weight utilizing dynamic density tables (e.g. converting sugar, flour, and milk accurately).</li>
+              <li><strong>Ingredient Density Unit Conversion</strong>: Converts between volume and weight using a per-ingredient density table (sugar, flour, milk, and water) with a default density of 1.0 for unknown ingredients.</li>
               <li><strong>Dynamic Servings Scaling Engine</strong>: Adjusts raw volume metrics based on target-to-base ratio and performs decimal fraction formatting.</li>
-              <li><strong>Dietary Tag Classification Matching</strong>: Restricts options strictly by filtering against specific dietary profiles (e.g. Vegetarian, Vegan, Gluten-Free).</li>
+              <li><strong>Dietary Tag Classification Matching</strong>: Keeps only recipes that carry every requested dietary tag (for example Vegetarian, Vegan, or Gluten-Free).</li>
               <li><strong>Ingredient Overlap Recommendation Scoring</strong>: Analyzes a user's local pantry list to sort matching recipes by matching ratios.</li>
             </ul>
           </section>
@@ -631,9 +670,9 @@ Food Recipe App  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Encapsulates separate unit conversion strategies (intra-family ratio shifts vs cross-family density translation formulas).</li>
-            <li><strong>Open/Closed Principle (OCP)</strong>: The system permits extending unit conversions or introducing new ingredient types without modifying the core parsing routines.</li>
-            <li><strong>Dependency Inversion Principle (DIP)</strong>: The recipe matchmaking processor relies on high-level set operations rather than low-level database structural details.</li>
+            <li><strong>Single Responsibility Principle</strong>: <code>UnitConverter</code> holds only unit and density math, while <code>RecipeService</code> holds scaling and pantry ranking.</li>
+            <li><strong>Immutable Value Object</strong>: <code>Ingredient</code> has final fields in Java, and scaling and conversion always return new instances instead of editing the stored recipe.</li>
+            <li><strong>Table-driven design</strong>: Each <code>Unit</code> carries its family and base factor, so adding a unit means adding one enum entry rather than a new conversion rule. The converter itself is a plain branch on family and not a Strategy hierarchy.</li>
           </ul>
         </div>
       ),
@@ -697,8 +736,8 @@ Food Recipe App  ·  UML Class Diagram
             Implementing responsive recipe browsing under high volume user operations:
           </p>
           <ul>
-            <li><strong>Stateless Search Calculations</strong>: Executes pantry overlap filtering as pure, side-effect-free calculations on immutable catalog references to ensure seamless multithreading.</li>
-            <li><strong>Immutable Scaling Contexts</strong>: Generates new instances of ingredient objects during serving-size alterations instead of mutating standard database arrays.</li>
+            <li><strong>Stateless Search Calculations</strong>: Pantry filtering and scoring are side-effect-free calculations. The Java catalog is a <code>CopyOnWriteArrayList</code> so concurrent reads and adds are safe, while the TypeScript and Python blueprints use a plain list and assume a single thread.</li>
+            <li><strong>Immutable Scaling Contexts</strong>: Serving-size scaling and unit conversion create new ingredient objects instead of mutating the stored recipe.</li>
           </ul>
         </div>
       ),
@@ -733,8 +772,7 @@ Food Recipe App  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> separates intra-family ratio from cross-family density conversion.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open/Closed</Link> lets new units and tags extend without edits.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps unit math apart from recipe ranking.</li>
           </ul>
         </div>
       ),

@@ -721,6 +721,45 @@ export const content: ProblemContent = {
       "Make the 3x and 1x field weights a pluggable ranking strategy.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "A reply arrives before its parent. What happens to its thread, and how do you repair it?",
+        answer: "resolveThreading looks up inReplyTo in the emails map, finds nothing, and sets threadId to the reply's own id, so the thread is split. When the parent arrives later, nothing revisits the reply. I would keep a pending map from missing parent to waiting replies, and in receiveEmail after resolveThreading, rewrite those replies' threadId to the parent's. The cost is a pending map that can grow if parents never arrive, so it needs an expiry.",
+        level: "senior",
+      },
+      {
+        question: "Does threading use the Message-ID header or the internal id?",
+        answer: "The internal id. resolveThreading calls emails.containsKey on getInReplyTo, and emails is keyed by Email id, so the demo only works because m4 names m2 as its parent. The messageId field is stored but never used for lookup. Real mail replies reference the Message-ID header. I would add a messageId to Email map and look the parent up there, which costs one more concurrent map to keep in sync on receive.",
+        level: "staff",
+      },
+      {
+        question: "Two replies to the same parent arrive on different threads at once. Can a reply end up with the wrong thread?",
+        answer: "Yes, a narrow window exists. receiveEmail puts the email into emails before resolveThreading sets its threadId, so a concurrent reply can find the parent while its threadId is still null and copy null. The threadId field is volatile, which only guarantees visibility, not ordering. Fix by resolving the threadId before emails.put, or by computing the thread inside a per thread lock. The cost is a slightly longer critical path per message.",
+        level: "staff",
+      },
+      {
+        question: "Why is moveEmail safe when an email is moved while a user lists the folder?",
+        answer: "It removes the id from every Folder emailIds set, then adds it to the target, and each set is a concurrent key set, so readers never see a torn set. It is not atomic across the two steps, so a reader can briefly see the email in no folder. It also scans all folders, so cost grows with folder count. Storing a currentFolderId on Email and removing from just that one folder would be cheaper.",
+        level: "senior",
+      },
+      {
+        question: "The inbox has 5 million emails. What breaks in search and pagination?",
+        answer: "getFolderEmailsPaginated copies the whole emailIds set into a list and slices it, and the set has no stable order, so pages can repeat or skip items between calls. SearchIndex holds every token in memory and search scores all postings for each token. I would keep each folder as a list sorted by received time, page with a cursor, and move the index to an on disk inverted index with top K retrieval. The cost is more write work per email.",
+        level: "staff",
+      },
+      {
+        question: "Product wants a filter on body text and one that matches several conditions together. What do you touch?",
+        answer: "Write a BodyFilterStrategy that implements FilterStrategy, and add a method on FilterStrategyFactory. EmailClient and FilterRule stay unchanged because FilterRule only calls matches. For several conditions, add a CompositeFilterStrategy that holds a list and requires all or any to match. The one gap is that receiveEmail stops at the first matching rule, so ordering of filterRules matters and users may expect several rules to apply.",
+        level: "senior",
+      },
+      {
+        question: "How do you test search ranking and first match filter routing deterministically?",
+        answer: "Nothing depends on time or randomness. Receive m2 with security in the subject and m5 with security only in the body, then assert SearchIndex.search returns m2 first, because a subject hit scores 3 per occurrence and a body hit scores 1. For filters, add overlapping rules for boss and discount, receive an email matching both, and assert it lands only in the first rule's folder. Assert the INBOX is empty for it.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Email Client",
   order: 57,
   sections: [
@@ -835,7 +874,7 @@ Email Client  ·  UML Class Diagram
           <h3>The Inverted Index And Field Weighting</h3>
           <p>Scanning every email for a query would be linear in mailbox size, so the client inverts the data: each token maps to the emails that contain it and how many times. A query then reads only the tiny posting lists for its tokens and adds up the weighted counts per email. The aha moment is the field weighting. A subject hit counts three times a body hit, so an email whose subject is the query ranks above one that merely mentions it in passing, which matches how people actually search their mail.</p>
           <h3>Resolving Threads From Reply Headers</h3>
-          <p>Every message carries its own id and optionally the id of the message it replied to. When a new email arrives, the client looks up the parent: if found, the new email inherits the parent&rsquo;s thread id; if not, the email starts a new thread rooted at itself. Because thread id is inherited transitively, an arbitrarily deep reply chain collapses to one stable identifier, so the entire conversation is retrievable with a single key.</p>
+          <p>Every message carries its own id and optionally the id of the message it replied to. When a new email arrives, the client looks up the parent: if found, the new email inherits the parent&rsquo;s thread id. If not, the email starts a new thread rooted at itself. Because thread id is inherited transitively, an arbitrarily deep reply chain collapses to one stable identifier, so the entire conversation is retrievable with a single key.</p>
           <h3>Exclusive Routing In One Pass</h3>
           <p>On receipt the client walks its ordered filter rules and stops at the first match, giving each email exactly one destination folder. First-match-wins makes rule priority explicit and keeps an email from being duplicated across folders, while an unmatched email falls through to the inbox.</p>
           <ol>

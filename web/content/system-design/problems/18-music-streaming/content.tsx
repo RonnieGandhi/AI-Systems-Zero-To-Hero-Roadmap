@@ -9,15 +9,19 @@ const capacityRows = [
   { metric: "Total users", calculation: "Given (product assumption)", value: "500M" },
   { metric: "DAU", calculation: "Given (product assumption)", value: "200M" },
   { metric: "Total songs", calculation: "Given (assumption documented in value)", value: "100M" },
-  { metric: "Avg song size (reference)", calculation: "Typical duration (~160s) @ 256 Kbps reference", value: "~5 MB" },
+  { metric: "Avg song size (reference)", calculation: "Typical duration (~160 s) at 256 kbps: 160 s x 32 KB/s", value: "~5 MB" },
   { metric: "Single-tier catalog storage", calculation: "100M songs x ~5 MB reference", value: "500 TB" },
-  { metric: "Multi-variant catalog storage (4 tiers)", calculation: "500 TB x (600 Kbps ÷ 256 Kbps) ≈ 2.34x", value: "~1.17 PB (planning estimate before overhead)" },
-  { metric: "Concurrent listeners", calculation: "Given (peak load assumption)", value: "50M" },
-  { metric: "Aggregate streaming bandwidth", calculation: "50M x 256 Kbps reference", value: "12.8 Tbps" },
-  { metric: "CDN edge chunk request rate", calculation: "50M listeners ÷ 5-second chunk duration", value: "~10M req/sec" },
-  { metric: "Origin request rate (10% edge miss)", calculation: "10M req/sec x 10% miss rate", value: "~1M req/sec (shielded)" },
+  { metric: "Multi-variant catalog storage (4 tiers)", calculation: "24 + 96 + 160 + 320 = 600 kbps across tiers, so 500 TB x (600 ÷ 256) ≈ 2.34x", value: "~1.17 PB (planning estimate before overhead)" },
   { metric: "Songs played / day", calculation: "200M DAU x 10 songs/day", value: "2B (10 per user)" },
-  { metric: "Baseline stream rate (ingestion)", calculation: "2B ÷ 86,400 seconds", value: "~23K streams/sec baseline" },
+  { metric: "Baseline stream rate (daily average)", calculation: "2B ÷ 86,400 seconds", value: "~23K streams/sec" },
+  { metric: "Average concurrent listeners", calculation: "200M DAU x 10 songs x 160 s ÷ 86,400 s", value: "~3.7M" },
+  { metric: "Concurrent listeners (egress sizing peak)", calculation: "Given stress assumption, about 13x the average above, so egress is sized for a release day or evening peak and not for the mean", value: "50M" },
+  { metric: "Peak stream starts", calculation: "50M listeners ÷ ~160 s per song. This is what Kafka and Flink are sized for, not the 23K daily average", value: "~310K/sec" },
+  { metric: "Aggregate streaming bandwidth", calculation: "50M x 256 kbps blended average across tiers", value: "12.8 Tbps" },
+  { metric: "CDN edge chunk request rate", calculation: "50M listeners ÷ 5-second chunk duration (160 KB each at 256 kbps)", value: "~10M req/sec" },
+  { metric: "Edge-to-shield request rate (sizing case, 10% miss)", calculation: "10M req/sec x 10% miss rate = 1M req/sec and ~1.28 Tbps. The steady-state target is a 95% hit ratio, and the 10% case covers a viral release or a PoP failure", value: "~1M req/sec" },
+  { metric: "Listen history storage", calculation: "2B events/day x ~100 bytes = 200 GB/day, x 90-day TTL = 18 TB, x 3 replicas", value: "~54 TB" },
+  { metric: "Catalog metadata size", calculation: "100M tracks x ~1 KB of rows and audio features, so one database primary is enough", value: "~100 GB" },
 ];
 
 const musicStreamingApiSignatures = `// Audio streaming domain types and client service interface
@@ -72,12 +76,12 @@ export interface ModifyPlaylistTracksRequest {
 export interface PlaybackReportEvent {
   eventId: string;
   trackId: string;
-  durationListenedMs: number;
+  durationListenedMs: number; // listened since the previous report for this play
   completed: boolean;
   deviceId: string;
-  sessionId: string;
+  sessionId: string; // belongs to the user's playback session and moves with a Connect handoff
   quality: AudioQuality;
-  timestamp: number;
+  timestamp: number; // when the play started, part of the play key
 }
 
 export interface PlaybackReportResponse {
@@ -111,12 +115,14 @@ Content-Type: application/json
   },
   "album": {
     "id": "alb_opera_1975",
-    "name": "A Night at the Opera",
+    "title": "A Night at the Opera",
     "cover_url": "https://cdn.spotify.com/covers/alb_opera_1975.jpg"
   },
   "duration_ms": 354000,
-  "stream_url": "https://cdn.spotify.com/audio/trk_9b8f2a1c/320.ogg",
-  "preview_url": "https://cdn.spotify.com/preview/trk_9b8f2a1c.mp3"
+  "stream_url": "https://cdn.spotify.com/audio/trk_9b8f2a1c/320.ogg?sig=...&exp=...",
+  "preview_url": "https://cdn.spotify.com/preview/trk_9b8f2a1c.mp3",
+  "available_qualities": ["24kbps", "96kbps", "160kbps", "320kbps"],
+  "loudness_normalization_gain_db": -6.2
 }`;
 
 const searchExample = `GET /api/v1/search?q=bohemian+rhapsody&type=track,artist,album&limit=10 HTTP/1.1
@@ -131,7 +137,7 @@ Content-Type: application/json
     {
       "track_id": "trk_9b8f2a1c",
       "title": "Bohemian Rhapsody",
-      "artist": "Queen",
+      "artist": { "id": "art_queen_01", "name": "Queen" },
       "duration_ms": 354000
     }
   ]
@@ -285,10 +291,10 @@ const tracksSchema = `CREATE TABLE tracks (
     audio_features  JSON,                              -- tempo, key, energy, etc.
     cdn_path        VARCHAR(512),
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_public_id (public_id),
     INDEX idx_artist (artist_id),
-    INDEX idx_album (album_id),
-    FULLTEXT idx_title (title)
+    INDEX idx_album (album_id)
+    -- No FULLTEXT index: text search is served by Elasticsearch, fed by CDC.
+    -- The UNIQUE constraint on public_id already creates its lookup index.
 );
 
 CREATE TABLE artists (
@@ -298,8 +304,7 @@ CREATE TABLE artists (
     bio             TEXT,
     image_url       TEXT,
     follower_count  BIGINT DEFAULT 0,
-    genre           VARCHAR(64),
-    INDEX idx_public_id (public_id)
+    genre           VARCHAR(64)
 );
 
 CREATE TABLE albums (
@@ -309,8 +314,7 @@ CREATE TABLE albums (
     artist_id       BIGINT NOT NULL,
     cover_url       TEXT,
     release_date    DATE,
-    track_count     INT DEFAULT 0,
-    INDEX idx_public_id (public_id)
+    track_count     INT DEFAULT 0
 );`;
 
 const userLibrarySchema = `-- Idempotent user library keying around user_id + item_type + item_id
@@ -343,19 +347,22 @@ const playlistsSchema = `CREATE TABLE playlists (
     description     TEXT,
     is_public       BOOLEAN,
     follower_count  INT,
-    track_count     INT,
-    version         INT,         -- Authoritative version counter for optimistic concurrency
     cover_url       TEXT,
     created_at      TIMESTAMP,
     updated_at      TIMESTAMP
 );
 
+-- version and track_count are STATIC columns, stored once per partition. That puts them in the
+-- same partition and table as the rows they guard, so one conditional batch can check the
+-- version and write the track rows atomically (Cassandra rejects conditional batches that span tables).
 CREATE TABLE playlist_tracks (
     playlist_id     UUID,
     position        INT,         -- Sparse gap indexing (e.g. 10, 20, 30) with local renumbering
     track_id        TEXT,        -- String-safe external ID (e.g. 'trk_9b8f2a1c')
     added_by        UUID,
     added_at        TIMESTAMP,
+    version         INT STATIC,  -- Authoritative version counter for optimistic concurrency
+    track_count     INT STATIC,
     PRIMARY KEY (playlist_id, position)
 );`;
 
@@ -416,7 +423,7 @@ topics:
     name: "playback-events"
     partitions: 128
     partition_key: "user_id (guarantees per-user FIFO ordering)"
-    retention: "7 days (immutable audit trail)"
+    retention: "7 days (replay window, the Royalty Ledger is the audit record)"
     replication_factor: 3
     min_insync_replicas: 2
     producers:
@@ -424,11 +431,11 @@ topics:
     consumers:
       - name: "Flink royalty-aggregation"
         idempotency: "Authoritative idempotency deduplicates retried uploads using immutable event_id"
-        deduplication: "Secondary (user_id, track_id, session_id) sliding window suppresses duplicate beacons"
-        validation: "duration_listened_ms >= 30000 required for royalty qualification"
+        deduplication: "Reports for one play share the key (user_id, track_id, session_id, timestamp of the play start). Their durations are summed, and the aggregate closes after 5 minutes without a new report"
+        validation: "summed duration_listened_ms >= 30000 per play required for royalty qualification"
         fraud_filter: "Bot velocity tracking and repeat-loop detection"
         dead_letter_queue: "playback-events-dlq after 3 retries"
-        lag_alert_threshold: "Consumer lag > 300 seconds triggers on-call alert"
+        lag_alert_threshold: "Consumer lag > 300 seconds pages on-call"
 
   royalty_events:
     name: "royalty-events"
@@ -452,7 +459,7 @@ topics:
 
 execution_paths:
   synchronous: "Client requests track metadata, receives signed CDN URL, and starts playback upon first playable audio (< 200 ms under normal networks)"
-  asynchronous: "Client flushes durable playback events while the API responds with 202 Accepted ('pending'), and downstream Flink validates >=30s listens to emit qualified royalty events (2B daily streams, ~23K/sec)"`;
+  asynchronous: "Client flushes durable playback events while the API responds with 202 Accepted ('pending'), and downstream Flink validates >=30s listens to emit qualified royalty events (2B daily streams, ~23K/sec on average and ~310K/sec at the peak)"`;
 
 const rangeRequestsHttpExample = `GET /audio/trk_9b8f2a1c/320.ogg HTTP/1.1
 Host: cdn.spotify.com
@@ -468,7 +475,8 @@ ETag: "trk_9b8f2a1c_320_p0"`;
 
 const rangeRequestsExplainYaml = `# HTTP byte-range streaming mechanics vs monolithic downloads
 range_request_rationale:
-  byte_to_duration_math: "At 256 Kbps, 1 second of audio is 32 KB. A 5-second chunk is roughly 160 KB (5s * 256 Kbps / 8). A 256 KB chunk represents roughly 8 seconds of audio (256 KB * 8 / 256 Kbps = 8s)"
+  byte_to_duration_math: "At 256 kbps, 1 second of audio is 32 KB, so a 5-second chunk is 160 KB. At 320 kbps a second is 40 KB, so the 256 KB range in the example below is about 6.6 seconds, close to the 5-second design chunk"
+  seek_index: "The same second sits at a different byte offset in each tier, so track metadata carries a small per-tier index from time to byte offset, and a scrub to 3:00 looks up the offset instead of guessing"
   startup_latency_reconciliation: "Playback begins as soon as initial frame headers and first playable data arrive, targeting < 200 ms time-to-first-playable-audio on normal networks rather than waiting for a full 5-second chunk"
   steady_state_buffering: "Once playback begins, the client issues sequential 5-second range requests in the background, maintaining a 30 to 60 second steady-state buffer"
   arbitrary_seeking: "When a user scrubs to 3:00, the player directly requests the byte offset corresponding to 3:00 without downloading earlier audio"
@@ -495,7 +503,7 @@ bandwidth_measurement:
 
 switching_invariants:
   transition_boundary: "Quality shifts occur strictly at chunk boundaries and never mid-chunk"
-  decoder_continuity: "The OGG Vorbis decoder dynamically accommodates differing bitrates without pipeline re-initialization"
+  decoder_continuity: "Each tier is a separate Vorbis file with its own headers, so the player starts a new decoder with the next file's headers at the chunk boundary, with tiers aligned so the switch has no audible gap, and never switches mid-chunk"
   listener_experience: "The user experiences subtle acoustic refinement without audible gaps or playback stalls"
 
 pre_encoded_catalog_storage:
@@ -504,7 +512,7 @@ pre_encoded_catalog_storage:
     - "{track_id}/96.ogg"
     - "{track_id}/160.ogg"
     - "{track_id}/320.ogg"
-  caching_profile: "CDN edge PoPs cache pre-encoded files with high hit ratios on 160 kbps and 320 kbps tiers"
+  caching_profile: "CDN edge PoPs cache pre-encoded files, and popular tracks reach very high hit ratios on every tier"
   architectural_tradeoff:
     dynamic_transcoding: "Adds latency to initial chunk delivery and prevents efficient CDN edge caching"
     static_pre_encoding: "Trading inexpensive S3 storage for deterministic latency and optimal edge cacheability"`;
@@ -514,6 +522,13 @@ interface QueueTrack {
   id: string;
   artistId: string;
   genre: string;
+}
+
+function shuffleInPlace<T>(items: T[]): void {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
 }
 
 export function ditheredShuffle(tracks: QueueTrack[]): QueueTrack[] {
@@ -531,10 +546,12 @@ export function ditheredShuffle(tracks: QueueTrack[]): QueueTrack[] {
 
   for (const [, group] of artistMap.entries()) {
     const interval = total / group.length;
+    const offset = Math.random() * interval; // random start so artists do not all lead the queue
+    shuffleInPlace(group); // order inside one artist is random
     group.forEach((track, index) => {
-      // 3. Apply bounded random jitter (+/- 0.4 interval) to avoid rigid predictability
+      // 3. Apply bounded random jitter (+/- 0.2 interval) to avoid rigid predictability
       const jitter = (Math.random() - 0.5) * (interval * 0.4);
-      positioned.push({ track, position: index * interval + jitter });
+      positioned.push({ track, position: offset + index * interval + jitter });
     });
   }
 
@@ -550,27 +567,27 @@ fisher_yates_naive_random:
   user_perception: "Users perceive consecutive artist tracks as non-random behavior"
 
 spotify_dithered_shuffle:
-  step_1: "Group tracks by artist, genre, and acoustic tempo"
-  step_2: "Calculate equal interval spacing across the entire queue length"
-  step_3: "Apply bounded random jitter (+/- 0.4 interval) to prevent rigid repetition"
+  step_1: "Group tracks by artist and shuffle the tracks inside each group"
+  step_2: "Calculate equal interval spacing across the entire queue length, with a random start offset per artist"
+  step_3: "Apply bounded random jitter (+/- 0.2 interval, matching the code) to prevent rigid repetition"
   step_4: "Sort tracks by their jittered coordinates to establish final queue order"
   outcome: "Evenly distributed artists and moods matching human expectations of randomness"`;
 
 const collaborativePlaylistExplainYaml = `# Collaborative playlist mutation models, concurrency resolution, and multi-region writes
 concurrency_conflict_scenario:
   initial_state: ["Track A", "Track B", "Track C", "Track D"]
-  user_1_action: "Insert 'Track X' at index 3"
-  user_2_action: "Remove element at index 2 (aiming to delete 'Track B')"
+  user_1_action: "Insert 'Track X' at index 2 (zero-based, between Track B and Track C)"
+  user_2_action: "Remove the element at index 2 (aiming to delete 'Track C')"
   index_based_failure:
     step_1: "User 1 write executes first: ['Track A', 'Track B', 'Track X', 'Track C', 'Track D']"
-    step_2: "User 2 removes index 2: accidentally deletes newly inserted 'Track X' instead of intended 'Track B'"
+    step_2: "User 2 removes index 2: accidentally deletes newly inserted 'Track X' instead of intended 'Track C'"
 
 intent_based_anchor_resolution:
-  invariant: "Mutations reference relative track identifiers rather than volatile absolute array indices"
+  principle: "Mutations reference relative track identifiers rather than volatile absolute array indices"
   user_1_mutation: "INSERT track_id='Track X' AFTER anchor_id='Track B'"
-  user_2_mutation: "DELETE track_id='Track B'"
+  user_2_mutation: "DELETE track_id='Track C'"
   deterministic_reconciliation:
-    primary_result: "['Track A', 'Track X', 'Track C', 'Track D']"
+    primary_result: "['Track A', 'Track B', 'Track X', 'Track D']"
     orphaned_anchor_fallback: "If anchor 'Track B' is deleted prior to insertion, append 'Track X' to playlist tail"
 
 positional_indexing_strategy:
@@ -582,8 +599,8 @@ optimistic_concurrency_and_multi_region:
   optimistic_locking_flow:
     step_1: "Client reads playlist state and its authoritative version (e.g., version 2)"
     step_2: "Client submits mutation with expectedVersion: 2"
-    step_3: "Home region executes conditional update (UPDATE playlists SET version = 3 WHERE playlist_id = ? IF version = 2)"
-    step_4: "If update succeeds, apply positional track delta in playlist_tracks and increment version"
+    step_3: "Home region executes one conditional batch on the playlist partition (UPDATE playlist_tracks SET version = 3 WHERE playlist_id = ? IF version = 2, plus the track row writes). Version is a static column, so the check and the writes share a partition and commit atomically"
+    step_4: "If the condition holds, the batch applies the positional track delta and the new version together. A lightweight transaction costs about four round trips, so one playlist sustains only a few edits per second, which is fine for humans and not for bots"
     step_5: "On version conflict, abort mutation, return 409 Conflict, and prompt the client to refetch latest state, re-anchor, and retry"
   cross_region_replication: "Committed updates asynchronously replicate to follower Cassandra clusters for low-latency read caching without split-brain anomalies"
   realtime_fanout: "API Gateway pushes JSON playlist patches over active WebSockets to synchronize connected viewers"`;
@@ -614,21 +631,21 @@ ingestion_and_processing_stages:
     broker: "Apache Kafka topic 'playback-events'"
     partition_key: "user_id to guarantee in-order delivery per listener"
   stage_3_flink_stream_processing:
-    idempotency_and_deduplication: "Authoritative idempotency deduplicates retried uploads using immutable event_id, while a secondary 5-minute sliding window on (user_id, track_id, session_id) suppresses duplicate beacons"
-    duration_verification: "Validates duration_listened_ms >= 30000 before qualifying event as a payable stream"
+    idempotency_and_deduplication: "Authoritative idempotency deduplicates retried uploads using immutable event_id, kept in Flink state for 7 days (about 14B ids, roughly 220 GB when each id is stored as a 16-byte hash). Reports for one play share the play key (user_id, track_id, session_id, play start timestamp), and a session window that closes after 5 minutes without a report sums their durations. A repeat of the same song later in the session has a new start time, so it counts as a new play"
+    duration_verification: "Validates that the summed duration_listened_ms for a play is >= 30000 before qualifying it as a payable stream, and emits at most one royalty event per play key"
     fraud_mitigation:
-      velocity_rule: "Flag accounts streaming over 500 tracks per hour"
+      velocity_rule: "A single device cannot produce more than 120 qualifying streams per hour (30 s each), so anything above that is flagged outright and sustained high rates go to review"
       loop_detection: "Detect repeated track play loops exceeding 100 iterations from identical subnets"
       hardware_fingerprinting: "Reject simulated emulators and known scraper user-agents"
     aggregation_sink: "Emit hourly counts to PostgreSQL and publish qualified streams to Kafka 'royalty-events'"
   stage_4_financial_settlement:
-    frequency: "Nightly Spark batch accounting run"
+    frequency: "Nightly Spark batch writes daily per-territory counts to the ledger, and a monthly run applies the pro-rata split once the revenue pool is known"
     pro_rata_formula: "artist_payment = (artist_streams / total_platform_streams) * net_territory_revenue_pool"
     ledger_persistence: "Write finalized debits and credits to immutable Royalty Ledger DB"
 
 device_handoff_reconciliation:
   scenario: "User starts listening on smartphone and transfers stream to laptop via Spotify Connect"
-  resolution: "Handoff initiates a distinct session_id, ensuring both genuine listening intervals receive proper credit while suppressing duplicate beacons within the same session"`;
+  resolution: "The playback session_id and the play start timestamp travel with the handoff, so reports from the phone and the laptop share one play key. Flink sums their durations, counts one stream once the total reaches 30 seconds, and never double counts"`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -644,7 +661,7 @@ export const content: ProblemContent = {
     ],
     numbers: [
       { label: "peak bandwidth, 50M concurrent listeners", value: "12.8 Tbps" },
-      { label: "origin request rate at 10% edge miss", value: "~1M req/sec" },
+      { label: "shield requests at a 10% edge miss", value: "~1M req/sec" },
       { label: "baseline stream ingestion rate", value: "~23K streams/sec" },
       { label: "tap to first audio, normal network", value: "< 200 ms" },
     ],
@@ -672,89 +689,109 @@ export const content: ProblemContent = {
   ],
   seniorDepth: {
     slug: "18-music-streaming",
-    targetLevel: "senior",
+    targetLevel: "staff",
     sheetGuidance: {
-      arch25: "Separate the playback path (CDN byte-range streaming) from metadata (MySQL catalog, Cassandra playlists). State 50M concurrent listeners, 10M chunk requests/sec, and 12.8 Tbps peak bandwidth.",
-      arch50: "Add offline sync (short-lived signed CDN download URLs), Spotify Connect (Redis device sessions), and playback-events Kafka pipeline for royalty aggregation.",
-      arch75: "Staff level: design codec ladders across 24, 96, 160, and 320 kbps (~1.17 PB catalog planning estimate), configure multi-region CDN origin shielding (1M origin req/sec from 10M edge req/sec), and scale Flink royalty aggregation to 23K streams per second.",
+      arch25: "Separate the playback path (CDN byte-range streaming of pre-encoded files) from metadata (MySQL catalog, Cassandra playlists). State 50M concurrent listeners at peak, 10M chunk requests per second, and 12.8 Tbps of edge bandwidth.",
+      arch50: "Add offline sync with short-lived signed download URLs, Spotify Connect device sessions in Redis, and the playback-events Kafka pipeline that qualifies 30 second listens for royalties.",
+      arch75: "Staff level: size the codec ladder (~1.17 PB across four tiers), the shield tier (1M requests per second at a 10% miss sizing case), and Flink for about 310K plays per second at the peak against 23K per second on average, and explain what breaks first at 10x.",
     },
     preamble: {
-      prompt: "Design Spotify for on-demand music streaming with search, playlists, offline downloads, and cross-device playback supporting 200M DAU and 50M concurrent listeners.",
+      prompt: "Design Spotify for on-demand music streaming with search, playlists, offline downloads, and cross-device playback supporting 200M DAU, 100M tracks, and a peak of 50M concurrent listeners.",
       clarifyingQuestions: [
         {
-          question: "How do we deliver audio between pre-encoded bitrates via CDN and adaptive streaming like HLS?",
-          why: "At 12.8 Tbps peak (50M listeners streaming 256 kbps generating 10M chunk requests per second at 5-second intervals), pre-encoded files with HTTP range requests are simpler than live transcoding. Adaptive bitrate manifests matter primarily for heavy video streams.",
+          question: "Do we need adaptive streaming manifests like HLS, or can the client pick from pre-encoded files?",
+          why: "Audio at 24 to 320 kbps is small enough that four pre-encoded files per track and plain HTTP range requests are simpler than manifests. The same files stay edge-cacheable at 12.8 Tbps, and a client chooses a tier from measured throughput at chunk boundaries.",
         },
         {
-          question: "Where do playlists reside and how do collaborative edits handle conflicts?",
-          why: "When 200M DAU create playlists, write patterns scale rapidly. Cassandra handles high-cardinality playlist rows while optimistic locking with version counters and anchored position gaps handle collaborative playlists.",
+          question: "How many playlists and collaborators are there, and do collaborative edits need to be real time?",
+          why: "Playlists are about 100M partitions in this sizing, and a shared playlist needs a rule for concurrent edits. Anchored inserts plus a version check give deterministic merges without OT, at the price of a few edits per second per playlist.",
         },
         {
-          question: "How does offline synchronization function between full downloads and progressive caching?",
-          why: "Offline mode pre-downloads encoded files to device storage. At 5 MB per song, a 50-song playlist requires 250 MB, which demands resumable downloads and DRM token expiry handling.",
+          question: "What does offline mode promise, and how often must a device check in?",
+          why: "A 50 song playlist is about 250 MB at 5 MB per song, so downloads must resume. A device-bound license that must be renewed every 30 days limits how long a cancelled subscriber can keep listening.",
         },
         {
-          question: "How does the system track playback for royalty payments?",
-          why: "Serving 2B streams per day (approximately 23K streams per second) feeds a financial royalty ledger. Client-side durable buffering and asynchronous Kafka ingestion avoid lost royalty events without putting ledger writes on the critical playback path.",
+          question: "How exact must stream counts be, and who pays based on them?",
+          why: "Counts drive royalties, so a lost event is lost money for an artist and a duplicate is overpayment. That forces a durable client buffer, an immutable event_id, and downstream deduplication, with the 30 second rule evaluated off the playback path.",
         },
       ],
       inScope: [
-        "Audio streaming protocols and chunk delivery",
-        "Playlist management, versioning, and collaborative editing",
-        "Offline synchronization and DRM token caching",
-        "Audio codec selection and bitrate tiers",
-        "CDN delivery architecture and origin shielding",
-        "Capacity estimation with explicit math",
+        "Range-request audio delivery, bitrate ladder, and the first-audio latency budget",
+        "CDN edge and origin shield sizing, including the miss-rate sizing case",
+        "Playlist storage in Cassandra with anchored inserts and version checks",
+        "Offline downloads with device-bound licenses",
+        "Spotify Connect device sessions in Redis",
+        "The playback to royalty pipeline through Kafka and Flink",
       ],
       outOfScope: [
-        "Recommendation and home feed ranking ML models (covered in Recommendation System and Video Recommendation Engine)",
-        "Live chat and real-time text comments (covered in Live Comments System)",
+        "Recommendation and home feed ranking models, covered in Recommendation System and Video Recommendation Engine",
+        "Live chat and real-time text comments, covered in Live Comments System",
         "DRM license server internals and key exchange cryptography",
-        "Specialized podcast ingestion internals (RSS scraping, dynamic ad insertion) and social presence feeds (detailed in Podcast Delivery Platform and User Presence System), both of which reuse the core audio range delivery and CDN primitives designed here",
+        "Podcast ingestion internals such as RSS polling and ad insertion, covered in Podcast Delivery Platform",
       ],
       assumptions: [
-        "200M DAU, 50M concurrent listeners, and 2B song plays per day (averaging ~23K streams per second)",
-        "100M songs at 5 MB reference (compressed at 256 kbps) totaling 500 TB single-tier, or ~1.17 PB across all four pre-encoded bitrates (600/256 ≈ 2.34x planning estimate before overhead) in S3 behind CDN edge caches",
-        "Peak aggregate bandwidth reaches 12.8 Tbps (10M chunk requests/sec at CDN edge, ~1M origin requests/sec at 10% miss) with an ideal normal-network startup target under 200 ms (time-to-first-playable-audio)",
-        "Pre-encoded bitrates (24, 96, 160, and 320 kbps OGG Vorbis) without live transcoding on the synchronous playback path",
+        "200M DAU playing 10 songs each, so 2B plays per day and about 23K streams per second on average",
+        "A 50M concurrent peak, which is about 13x the 3.7M average, used to size egress, and about 310K stream starts per second at that peak",
+        "100M songs at 5 MB reference, 500 TB in one tier or about 1.17 PB across four OGG Vorbis tiers (24, 96, 160, 320 kbps)",
+        "12.8 Tbps of edge bandwidth, 10M chunk requests per second at the edge, and a 10% miss sizing case that sends ~1M requests per second to the shield tier",
       ],
     },
     probes: [
       {
-        question: "How would you design audio streaming delivery?",
-        answer: "The invariant is uninterrupted playback where audio bytes must arrive faster than the real-time decode rate. The client requests song metadata from the Music Catalog Service in MySQL, then receives a CDN signed URL for the chosen bitrate (24, 96, 160, or 320 kbps OGG). At 256 kbps, a 5-second chunk is roughly 160 KB, whereas 256 KB represents roughly 8 seconds of audio. To achieve a low startup latency under 200 ms on normal networks, the player decodes and begins playback as soon as the first playable audio frames arrive, rather than waiting for a full 5-second chunk, and then issues background HTTP range requests to build a 30 to 60 second steady-state buffer. With 50M concurrent listeners requesting 5-second chunks, edge CDN servers handle roughly 10M chunk requests per second and 12.8 Tbps aggregate bandwidth. At a 10% edge miss rate, origin shields absorb cache misses, passing roughly 1M requests per second to S3. Gapless playback prefetches the first 5 seconds of the next track during the final bars of the current song. Operations alert when the CDN origin miss rate exceeds 5%, because a viral release without proactive edge warming will quickly saturate origin bandwidth.",
+        question: "Walk me through how audio gets from the catalog to the speaker, and where the 200 ms to first audio goes.",
+        answer: "App servers never touch audio bytes. The client asks the API for track metadata, which returns a signed CDN URL for the chosen tier, then pulls the file with HTTP range requests. At 256 kbps a second of audio is 32 KB, so a 5-second chunk is 160 KB. To start in under 200 ms on a warm connection, the player decodes as soon as the first frames arrive instead of waiting for a full chunk. Metadata takes about 50 ms and the first range comes from a nearby edge. The player then keeps requesting 5-second ranges until it holds 30 to 60 seconds of buffer. Seeking works because track metadata carries a small per-tier index from time to byte offset, since the same second sits at a different byte offset in each tier. Gapless playback prefetches the first 5 seconds of the next track near the end of the current one. A cold connection with DNS and TLS takes longer, so the SLO is stated for a warm one.",
         level: "senior",
       },
       {
-        question: "How would you design the playlist service?",
-        answer: "Playlists must survive concurrent edits from the owner and collaborators without lost updates. Cassandra stores playlist_tracks by playlist_id and position. Positional track ordering uses sparse integer spacing such as 10, 20, and 30 to avoid rewriting subsequent rows during inserts. If repeated insertions exhaust integer gaps, the service locally renumbers a bounded range of neighboring items or uses fractional positioning. Playlist metadata includes an authoritative version counter for optimistic concurrency control. Each playlist is assigned a home write region where mutations execute conditional updates (IF version = expectedVersion). Creating a 500-song playlist submits the initial tracks as a single-partition batch write within the authoritative playlist partition in its home region. At 200M DAU, if 10% of users maintain 5 playlists each, the system manages 100M playlist partitions, which Cassandra scales horizontally across nodes. The primary operational alert triggers when p99 playlist read latency exceeds 50 ms.",
+        question: "Two collaborators edit one playlist at the same time. One inserts a track, the other deletes one. How do you avoid deleting the wrong song?",
+        answer: "Index-based edits break because an insert shifts every later index, so a delete aimed at index 2 hits the newly inserted track. Instead each mutation names a track, either insert after track X or delete track Y. Positions are sparse integers (10, 20, 30), so an insert between two tracks takes 15 and rewrites nothing, and when a gap is used up the service renumbers a bounded window of neighbours. Every mutation carries expectedVersion and goes to the playlist's home region. There a lightweight transaction on a static version column checks and bumps the version in one batch with the row writes, which works because the version and the track rows share a partition. A stale writer gets 409, refetches and retries. If the anchor was deleted meanwhile, the track is appended at the tail. A lightweight transaction costs about four round trips, so one playlist handles only a few edits per second, which is why a viral playlist is rate-limited and not allowed to hold its partition hostage.",
         level: "senior",
       },
       {
-        question: "How would you design offline sync?",
-        answer: "Offline mode guarantees playback without network connectivity, enforcing the invariant that downloaded songs play directly from local storage even in airplane mode. The client requests a short-lived signed CDN download URL with an authentication token for the selected bitrate file. The CDN serves the immutable audio file cached at the edge or fetched from origin S3, while the client executes downloads with resumable multipart transfers that checkpoint on disconnect. The track is stored in an encrypted local copy with a DRM license token that expires after 30 days and refreshes on reconnect. Playlist synchronization diffs server state against the local cache so that only missing or updated songs trigger re-downloads. A 50-song offline playlist at 5 MB per song requires 250 MB, so the system caps per-device storage at 10 GB for standard users. Under an offline-originated playback/download workload planning assumption where 5% of the 2B daily plays correspond to offline requests or track syncs, the system plans for up to 100M download/refresh requests per day (approximately 1,200 requests per second). Resumable downloads are critical because flaky mobile networks otherwise cause failed transfers and user frustration.",
+        question: "How do offline downloads work, and what stops a cancelled subscriber from listening forever?",
+        answer: "The client requests a short-lived signed CDN URL for the chosen tier and downloads with resumable range requests that checkpoint on disconnect. The file is stored encrypted, and a device-bound license token decides whether it can be decrypted. The token expires after 30 days, and the app refreshes it on reconnect, which also re-checks the subscription, so a cancelled user loses access at the next expiry. A 50 song playlist at 5 MB per song is 250 MB, and a per-device cap of 10 GB for standard users bounds the storage. Sync diffs the server playlist against the local copy, so only missing or changed songs download. If 5% of the 2B daily plays correspond to download or refresh requests, that is about 100M requests per day, or roughly 1,200 per second, which is small next to streaming. The trade-off is the 30 day window itself. A shorter window cuts abuse but strands travellers.",
         level: "senior",
       },
       {
-        question: "How would you design codec selection?",
-        answer: "Codec choice balances audio fidelity against network bandwidth and object storage costs. We use four pre-encoded OGG Vorbis tiers: 24 kbps for low-bandwidth previews, 96 kbps for default cellular streaming, 160 kbps for standard Wi-Fi playback, and 320 kbps for premium high-fidelity listening. Codec tier selection occurs on the client based on network type, user preferences, and subscription status, eliminating server-side transcoding on the critical playback path. The catalog stores all four pre-encoded files per track in S3. Because audio size scales proportionally with bitrate (24 + 96 + 160 + 320 = 600 kbps total encoded across tiers, compared to the 256 kbps 5 MB reference), the four variants require approximately 600/256 ≈ 2.34x the reference storage, totaling ~1.17 PB before metadata and replication overhead for 100M songs, with cold tracks tiered to Glacier. Storing a single 128 kbps file would simplify storage but waste cellular data and sound degraded on premium headphones. Staff engineers also enforce loudness normalization through ReplayGain metadata so volume levels stay consistent between disparate album masters.",
+        question: "How does a play become a royalty payment exactly once, even with retries and a phone-to-laptop handoff?",
+        answer: "The client writes each report to a local SQLite buffer with an immutable event_id and uploads with exponential backoff, so a network failure never drops a report. The API validates the token, writes to the playback-events topic, partitioned by user_id, and returns 202 with processing_status pending. It never claims royalty eligibility, because that is decided downstream. Flink deduplicates by event_id, keeps those ids in state for 7 days (about 14B ids, roughly 220 GB when each id is stored as a 16-byte hash), and groups reports by a play key of user, track, session and play start time. It sums their durations and emits one royalty event once the total reaches 30 seconds, then applies fraud rules. A Connect handoff keeps the session id and start time, so the phone's 20 seconds and the laptop's 20 seconds add up to one qualifying stream and not two. A repeat of the same song later in the session has a new start time, so it counts as a new play. The failure mode is a report arriving after the 7 days of state, which a nightly reconciliation against the ledger catches.",
+        level: "senior",
+      },
+      {
+        question: "How do Spotify Connect and single-stream enforcement work, and what if two devices both think they are active?",
+        answer: "Each device registers with the Device Session Service and sends a heartbeat. Redis holds session:{user}:active with the device_id that is decoding audio, a hash of device payloads, and a sorted set scored by last heartbeat, so a reaper removes devices with no heartbeat for 60 seconds using one range delete. A transfer is a compare-and-set on the active key with a generation number, and the target device is told over its WebSocket or MQTT connection and resumes at the exact millisecond offset. CDN range tokens carry the device_id, and the service refuses to issue tokens to a non-active device on a standard account, so a stale device stops at the next chunk. If the compare-and-set loses a race, the loser is told it is no longer active. Redis is a cache of liveness and not an authority for billing, so losing it only makes devices reregister.",
+        level: "senior",
+      },
+      {
+        question: "Why 4 tiers at 24, 96, 160 and 320 kbps, what does that cost in storage, and how do you keep it affordable?",
+        answer: "A single 128 kbps file would waste cellular data and sound poor on good headphones, and live transcoding would add latency and defeat edge caching. Four pre-encoded OGG Vorbis files per track cost 24 + 96 + 160 + 320 = 600 kbps against the 256 kbps reference, so 2.34x the 500 TB reference, about 1.17 PB before replication. The client picks a tier from measured throughput (above 500 kbps takes 320, 200 to 500 takes 160, 100 to 200 takes 96, below that 24) and switches only at chunk boundaries. About 30K new tracks per day at roughly 11.7 MB each is around 10 TB per month of growth. Long-tail tracks, such as those under 1,000 plays a month, move to S3 Infrequent Access or Glacier Instant Retrieval, which still serve a read in milliseconds, and original masters sit in a deep archive for re-encoding. Glacier Flexible Retrieval is not acceptable for playable audio, because a restore takes minutes to hours.",
         level: "staff",
       },
       {
-        question: "How would you design CDN delivery at 12.8 Tbps?",
-        answer: "The CDN serves as the primary backbone for cost control and low latency, ensuring that over 95% of audio bytes stream directly from edge PoPs rather than origin S3 buckets. Song files are immutable and content-addressed by song ID and bitrate, allowing long-term caching with headers set to Cache-Control: max-age=31536000, immutable. With 50M concurrent listeners streaming 5-second chunks (~160 KB each at 256 kbps), the CDN edge experiences roughly 10M chunk requests per second and 12.8 Tbps aggregate bandwidth. Regional origin shield PoPs aggregate cache misses across more than 300 edge locations, reducing S3 GET operations from 10M chunk requests per second down to roughly 1M requests per second at peak (assuming a 10% edge miss rate) before collapsing redundant queries. High-visibility new releases undergo proactive CDN warming where the ingestion pipeline distributes the top 1,000 tracks to edge PoPs prior to launch. At 12.8 Tbps peak load, an origin outage without shielding causes widespread playback failure, making multi-region S3 replication paired with geo-routed origin shields mandatory.",
+        question: "Size the CDN. What does 12.8 Tbps mean for edge, shield, and origin?",
+        answer: "The 50M concurrent listeners at a blended 256 kbps are 12.8 Tbps, and in 5-second chunks of 160 KB they make 10M requests per second at the edge. The steady-state target is a 95% edge hit ratio, but we size the shield and origin for a 10% miss, which is 1M requests per second and about 1.28 Tbps. That case is a viral release or a PoP failure, and it is the one that hurts. Regional origin shields collapse misses for the same chunk from many edges into one fetch, so S3 sees well below 1M requests per second. Files are immutable and keyed by track and bitrate, so they carry Cache-Control max-age 31536000 immutable and never need invalidation. Before a big release, the top 1,000 tracks are warmed to edge PoPs. A multi-CDN setup with DNS failover covers an edge provider failure. The cost anchor is 2B plays x 5 MB = 10 PB a day, which at an illustrative $0.02 per GB is about $200K a day, so hit ratio is a cost lever as much as a latency one.",
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10x?",
-        answer: "The primary bottlenecks will occur at CDN origin egress and the Music Catalog MySQL read replicas. At a hypothetical 500M concurrent-listener peak (10x the 50M baseline, generating 100M chunk requests per second at the edge), even a modest 2% origin miss rate routes 2M requests per second against S3, which is unsustainable for origin throughput without tiered regional origin shielding. The remediation requires dynamic TTL adjustments on popularity-based edge caching, tiered regional origin shields, and caching the top 10,000 song metadata records in Redis clusters. The secondary bottleneck emerges in the playback-events Kafka cluster handling a hypothetical 10x ingestion surge of ~230K playback events per second (compared to the ~23K streams/sec baseline), which requires scaling partition counts and Flink worker parallelism proportionally.",
-        level: "senior",
+        question: "The royalty pipeline averages 23K events per second. What do you actually provision for?",
+        answer: "The average hides the peak. At 50M concurrent listeners and about 160 seconds per song there are around 310K stream starts per second, so playback-events is sized for that, which is about 2.4K events per second on each of its 128 partitions. Producers use acks=all with min.insync.replicas 2 so a 202 is only returned after the event is durable. Flink needs enough parallelism to keep up with the peak and to drain a backlog faster than it arrives, and consumer lag above 300 seconds pages on-call. The 7 day Kafka retention gives a replay window if Flink is down. The royalty ledger writer is idempotent on the play key, so replays cannot double pay. The incident to plan for is a New Year's Eve spike, handled by scaling Flink task managers and partitions, while the dashboard shows an explicit staleness header. The trade-off is cost, since over-provisioning for a 13x peak that lasts hours is expensive, and a lag of minutes is acceptable because royalties settle monthly.",
+        level: "staff",
+      },
+      {
+        question: "The catalog serves metadata for every play start. Do you shard MySQL?",
+        answer: "Not at first. 100M tracks at roughly 1 KB each is about 100 GB, which fits one primary with read replicas, and writes are tiny, around 30K new tracks a day. The read side is the issue, because playback starts reach about 310K per second at peak. A hot set of popular tracks is small, so an in-process cache plus Redis absorbs nearly all reads, and the database sees only misses. Release day stampedes are handled with request coalescing and jittered TTLs. Elasticsearch gets updates through CDC from MySQL, so search is eventually consistent by a second or two, which is fine for a catalog. The sharding trigger is write volume or size growth that a single primary cannot back up, and neither is near. Sharding earlier would add cross-shard joins between tracks, albums and artists for no benefit.",
+        level: "staff",
+      },
+      {
+        question: "What breaks first at 10x, which is 500M concurrent streams?",
+        answer: "That figure is a capacity exercise, since it exceeds the DAU, but it shows where the design bends. Edge bandwidth becomes 128 Tbps and 100M chunk requests per second. At the same 10% miss rate the shield tier would see 10M requests per second and about 12.8 Tbps, so the shield and origin egress break first, and the CDN bill breaks with them. The remedies are a higher hit ratio through larger edge storage for popular tracks, popularity-based TTLs, and caches deployed inside ISP networks. The second break is playback-events at about 3.1M events per second, which needs roughly ten times the partitions and Flink parallelism. The catalog database stays fine behind caches. Cassandra playlists scale by adding nodes, since partitions are independent.",
+        level: "staff",
       },
     ],
     evolution: [
       {
         phase: "Phase 1: Monolith with Direct S3 Streaming (under 1M DAU)",
-        description: "A single service serves catalog metadata from PostgreSQL and streams audio files directly from S3. Playlists reside in JSONB columns without CDN caching or offline mode, proving the core catalog and playback mechanics first.",
+        description: "A single service serves catalog metadata from PostgreSQL and streams audio files directly from S3. Playlists live in JSONB columns without CDN caching or offline mode, which proves the core catalog and playback mechanics first.",
         components: [
           "Monolith (catalog and playback API)",
           "PostgreSQL (songs, artists, playlists)",
@@ -773,27 +810,27 @@ export const content: ProblemContent = {
           "Redis (device sessions, Spotify Connect)",
           "Kafka (playback-events feeding Flink royalty pipeline)",
         ],
-        trigger: "50M concurrent listeners reach 12.8 Tbps (10M chunk req/sec), playlist writes saturate PostgreSQL, and users require offline downloads.",
+        trigger: "Peak concurrency approaches the 50M design point (12.8 Tbps, 10M chunk requests per second), playlist writes saturate PostgreSQL, and users require offline downloads.",
       },
       {
-        phase: "Phase 3: Spotify Scale Multi-Region Architecture (50M to 200M DAU)",
-        description: "Multi-region CDN deployment with origin shields, offline synchronization with DRM license tokens, Redis recommendation caching, ClickHouse listening analytics, and an immutable Royalty Ledger DB. Storage tiering moves tracks with fewer than 1,000 monthly plays to S3 Glacier, optimizing the ~1.17 PB multi-variant catalog.",
+        phase: "Phase 3: Global Multi-Region Architecture (50M to 200M DAU)",
+        description: "Multi-CDN deployment with origin shields, offline synchronization with device-bound license tokens, Redis recommendation caching, ClickHouse listening analytics, and an immutable Royalty Ledger DB. Long-tail tracks tier to S3 Infrequent Access or Glacier Instant Retrieval to control the ~1.17 PB multi-variant catalog.",
         components: [
-          "Multi-region CDN with origin shields",
+          "Multi-CDN with regional origin shields",
           "Offline sync (signed CDN resumable downloads)",
           "Flink royalty aggregation (2B plays per day)",
           "Redis recommendation cache",
-          "S3 storage tiering (Standard to Glacier)",
+          "S3 storage tiering (Standard, Infrequent Access, Glacier Instant Retrieval)",
         ],
-        trigger: "12.8 Tbps CDN egress costs become unsustainable without tiered caching, while royalty reporting demands exact play counts with immutable audit trails.",
+        trigger: "CDN egress costs become unsustainable without a tiered cache hierarchy, and royalty reporting demands exact play counts with an immutable audit trail.",
       },
     ],
     operational: {
       slos: [
         {
           metric: "Song start latency (tap to first audio)",
-          target: "< 200 ms p99 (normal network)",
-          rationale: "Client achieves time-to-first-playable-audio under normal network conditions by decoding initial audio frames immediately while continuing to buffer ahead via 5-second range requests, and metadata lookup completes under 50 ms.",
+          target: "< 200 ms p99 (normal network, warm connection)",
+          rationale: "The budget is about 50 ms for metadata, one range request to a nearby edge, and decoding of the first frames, since the player does not wait for a full 5-second chunk.",
         },
         {
           metric: "Playback continuity (rebuffer rate)",
@@ -803,38 +840,48 @@ export const content: ProblemContent = {
         {
           metric: "CDN cache hit ratio",
           target: "> 95%",
-          rationale: "At 12.8 Tbps total bandwidth (10M chunk requests/sec), a 5% cache miss routes 500K requests/sec and 640 Gbps of traffic to origin S3, which must remain within origin capacity limits.",
+          rationale: "At 12.8 Tbps total bandwidth (10M chunk requests/sec), a 5% miss routes 500K requests/sec and 640 Gbps to the shield tier. Capacity is planned for 10% (1M requests/sec) so a viral release does not take the origin down.",
         },
         {
           metric: "Catalog search p99",
           target: "< 100 ms",
-          rationale: "Elasticsearch powers search for 200M DAU, while query autocomplete generates an additional 30B queries per day.",
+          rationale: "Elasticsearch serves search for 200M DAU, and autocomplete at an assumed 30B queries per day is about 350K queries per second.",
+        },
+        {
+          metric: "Royalty pipeline lag",
+          target: "< 300 seconds consumer lag",
+          rationale: "Royalties settle daily and monthly, so minutes of lag cost nothing as long as no event is lost and the lag is visible.",
         },
       ],
       incidents: [
         {
           scenario: "Viral album release overwhelms CDN origin",
-          detection: "Origin egress surges 10x, cache hit ratio drops below 80%, and song start latency exceeds 2 seconds.",
+          detection: "Origin egress surges 10x, the cache hit ratio drops below 80%, and song start latency exceeds 2 seconds.",
           mitigation: "Trigger proactive CDN warming prior to release, rely on origin shields to absorb miss bursts, and temporarily throttle non-premium bitrates to 96 kbps.",
         },
         {
           scenario: "Playlist service hot partition on collaborative playlist",
           detection: "Cassandra p99 write latency on a single playlist_id partition exceeds 500 ms.",
-          mitigation: "Rate-limit rapid reorder operations, batch position updates client-side, and shard viral collaborative playlists into sub-partitions.",
+          mitigation: "Rate-limit rapid reorder operations, batch position updates client-side, and cap collaborator edits per second, since each edit is a lightweight transaction.",
         },
         {
           scenario: "Royalty pipeline lag after New Year's Eve spike",
-          detection: "Kafka consumer lag on playback-events exceeds 1 hour while Flink checkpoints struggle to complete.",
-          mitigation: "Scale Flink task managers horizontally, increase Kafka partition counts, and serve the royalty dashboard with an explicit data staleness header.",
+          detection: "Consumer lag on playback-events passes the 300 second alert and then exceeds 1 hour while Flink checkpoints struggle to complete.",
+          mitigation: "Scale Flink task managers horizontally, increase Kafka partition counts, and serve the royalty dashboard with an explicit data staleness header. The 7 day retention leaves room to catch up.",
+        },
+        {
+          scenario: "Device session store loses state",
+          detection: "Heartbeat registrations drop to zero and Connect transfers fail.",
+          mitigation: "Devices reregister on their next heartbeat. Playback in progress is unaffected, because audio flows from the CDN and not through the session store.",
         },
       ],
       costDrivers: [
-        "CDN egress bandwidth dominates operational cost at 12.8 Tbps peak (modeled using an illustrative planning assumption of $0.02 per GB egress across 2B daily streams averaging 5 MB)",
-        "S3 storage holds ~1.17 PB across four pre-encoded audio variants (growing by approximately 10 TB per month), using Glacier tiering for long-tail tracks",
-        "Cassandra playlist storage scales with 200M DAU maintaining an average of 10 playlists each",
-        "Elasticsearch cluster hosts 100M song documents while serving 30B autocomplete queries daily",
+        "CDN egress dominates at 12.8 Tbps peak. An illustrative $0.02 per GB across 2B daily streams averaging 5 MB is 10 PB a day, so about $200K a day.",
+        "S3 storage holds ~1.17 PB across four pre-encoded variants, growing by about 10 TB per month from roughly 30K new tracks a day, with Infrequent Access and Glacier Instant Retrieval for the long tail.",
+        "Cassandra stores about 100M playlist partitions and 18 TB of listen history (about 54 TB with 3 replicas).",
+        "Elasticsearch hosts 100M song documents and serves autocomplete at an assumed 30B queries per day.",
       ],
-      multiRegion: "Audio objects in S3 are globally replicated using S3 cross-region replication (with MySQL catalog metadata replicated asynchronously to regional read replicas), while CDN PoPs stream audio locally to users. Each playlist is assigned an authoritative home write region where mutations execute optimistic locking via conditional updates on version, after which committed changes replicate asynchronously across Cassandra data centers for local read caching. Royalty stream aggregation executes in the primary processing region with daily settlement exports to rights-holder payment systems.",
+      multiRegion: "Audio objects in S3 are replicated across regions with S3 cross-region replication, and the MySQL catalog replicates asynchronously to regional read replicas. CDN PoPs serve audio close to users, so playback is effectively active-active, which suits immutable files. Each playlist has a home write region where conditional updates run, and committed changes replicate asynchronously across Cassandra data centers for local reads. The royalty pipeline runs in one primary region with daily settlement exports to rights-holder systems, because a single ordered ledger avoids cross-region conflicts.",
     },
   },
   title: "Design a Music Streaming Service (Spotify)",
@@ -877,9 +924,9 @@ export const content: ProblemContent = {
             Your interviewer will care most about playback startup latency and gapless streaming continuity. CDN placement for audio chunks follows directly from serving a global user base.
           </p>
           <ul>
-            <li><strong>Low latency startup</strong>: Achieve time-to-first-playable-audio under 200 ms on normal networks by decoding initial audio frames immediately, while concurrently buffering ahead using 5-second range requests to maintain a steady-state buffer.</li>
+            <li><strong>Low latency startup</strong>: Achieve time-to-first-playable-audio under 200 ms on normal networks with a warm connection by decoding initial audio frames immediately, while concurrently buffering ahead using 5-second range requests to maintain a steady-state buffer.</li>
             <li><strong>High availability</strong>: 99.99% uptime for core audio streaming and catalog discovery paths.</li>
-            <li><strong>Scalability</strong>: Scale to 500M registered users, 200M DAU, and 100M catalog tracks.</li>
+            <li><strong>Scalability</strong>: Scale to 500M registered users, 200M DAU, 100M catalog tracks, and a 50M concurrent listener peak.</li>
             <li><strong>Smooth playback</strong>: Eliminate buffering interruptions under standard network conditions through adaptive prefetching.</li>
             <li><strong>Content protection</strong>: Enforce digital rights management (DRM) to prevent unauthorized stream ripping and file extraction.</li>
             <li><strong>Global distribution</strong>: Deliver low-latency audio worldwide through geo-distributed CDN edge locations.</li>
@@ -895,7 +942,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Run this math before sizing the CDN infrastructure. Catalog size, concurrent listener volume, and target audio bitrates establish egress bandwidth and metadata storage requirements.
+            Run this math before sizing the CDN infrastructure. Catalog size, concurrent listener volume, and target audio bitrates establish egress bandwidth and metadata storage requirements. The 50M concurrent peak is about 13 times the average, so egress and the CDN are sized for the peak, and the Kafka pipeline is sized for the roughly 310K stream starts per second that peak produces, not for the 23K daily average.
           </p>
           <CapacityTable rows={capacityRows} />
         </>
@@ -952,8 +999,8 @@ export const content: ProblemContent = {
             <ul>
               <li>It maintains the authoritative master database for all songs, albums, artists, genres, and associated copyright metadata.</li>
               <li><strong>Ingestion pipelines</strong>: Record labels and digital distributors submit tracks and metadata through automated batch ingestion workflows with format validation.</li>
-              <li><strong>Relational hierarchies</strong>: Models structured relationships linking songs to albums and artists, mapping tracks to multiple genres, and connecting remix or featured artist references.</li>
-              <li><strong>Database topology</strong>: MySQL cluster horizontally sharded by <code>artist_id</code> or <code>song_id</code> with multi-AZ read replicas to service high read concurrency.</li>
+              <li><strong>Relational hierarchies</strong>: Models structured relationships linking songs to albums and artists, tagging tracks with genres, and connecting remix or featured artist references.</li>
+              <li><strong>Database topology</strong>: 100M tracks at about 1 KB each is only about 100 GB, so one MySQL primary per region with multi-AZ read replicas is enough, and writes are tiny (about 30K new tracks a day). Reads, which reach about 310K playback starts per second at peak, are absorbed by an in-process cache and Redis. Sharding would add cross-shard joins between tracks, albums and artists and is deferred until size or write volume demands it.</li>
             </ul>
           </section>
 
@@ -977,7 +1024,7 @@ export const content: ProblemContent = {
             </p>
             <ul>
               <li><strong>Personal playlists</strong>: Created and modified by individual users, stored partitioned by user and playlist identifiers in Cassandra.</li>
-              <li><strong>Collaborative playlists</strong>: Shared playlists where multiple authorized collaborators append, remove, and reorder songs using optimistic concurrency controls. Each playlist has an authoritative <code>version</code> field. Mutations route to the playlist&apos;s authoritative home write region: read version, submit mutation with <code>expectedVersion</code>, execute a conditional version update, apply positional track changes, and replicate asynchronously to follower read regions. When gaps in sparse position ordering (10, 20, 30) become exhausted, the service locally renumbers a bounded window of neighboring tracks.</li>
+              <li><strong>Collaborative playlists</strong>: Shared playlists where multiple authorized collaborators append, remove, and reorder songs using optimistic concurrency controls. Each playlist has an authoritative <code>version</code>, stored as a static column in the same Cassandra partition as its track rows. Mutations route to the playlist&apos;s authoritative home write region: read version, submit mutation with <code>expectedVersion</code>, run one conditional batch (a lightweight transaction) that checks the version and writes the track rows together, and replicate asynchronously to follower read regions. When gaps in sparse position ordering (10, 20, 30) become exhausted, the service locally renumbers a bounded window of neighboring tracks.</li>
               <li><strong>Algorithmic playlists</strong>: Dynamic collections generated by the recommendation engine, including Discover Weekly, Daily Mix, and Release Radar.</li>
             </ul>
           </section>
@@ -1033,11 +1080,11 @@ export const content: ProblemContent = {
               <li><strong>Redis session store</strong>:
                 <ul>
                   <li><code>session:{"{user_id}"}:active</code> stores the <code>device_id</code> of the hardware currently receiving and decoding audio bytes.</li>
-                  <li><code>session:{"{user_id}"}:devices</code> holds a Redis set containing JSON payloads for all discovered devices with their type, human-readable name, and last seen heartbeat timestamp.</li>
+                  <li><code>session:{"{user_id}"}:devices</code> is a Redis hash of device payloads (type and human-readable name), and <code>session:{"{user_id}"}:seen</code> is a sorted set scored by last heartbeat time.</li>
                 </ul>
               </li>
               <li>When playback transfers to a new device, the service updates the active key and dispatches an asynchronous notification to the destination hardware over MQTT or WebSocket.</li>
-              <li>If a device fails to transmit a heartbeat for 60 seconds, a background reaper removes it from the discovered devices set.</li>
+              <li>If a device fails to transmit a heartbeat for 60 seconds, a background reaper removes every entry in the sorted set scored older than 60 seconds and deletes the matching hash fields. A transfer is a compare-and-set on the active key with a generation number.</li>
               <li>The service strictly enforces single-stream playback policies for standard accounts by validating the active key before issuing CDN range tokens to a new device.</li>
             </ul>
           </section>
@@ -1055,14 +1102,14 @@ export const content: ProblemContent = {
               <li>The API Gateway validates tokens, acknowledges the upload with an HTTP 202 status indicating pending processing (<code>accepted: true, event_id: ..., processing_status: &apos;pending&apos;</code>), and produces the event to the Kafka topic <code>playback-events</code>, partitioned by <code>user_id</code> to maintain sequential FIFO ordering. The synchronous API intentionally does not declare royalty eligibility prior to asynchronous processing.</li>
               <li>An Apache Flink stateful streaming job processes incoming event streams:
                 <ul>
-                  <li><strong>Deduplication and idempotency</strong>: Downstream processing is idempotent. Flink enforces authoritative idempotency using the immutable <code>event_id</code> to deduplicate retried uploads, while a secondary 5-minute sliding window on <code>(user_id, track_id, session_id)</code> suppresses duplicate beacons.</li>
-                  <li><strong>Duration validation</strong>: Enforces the industry standard rule requiring at least 30 continuous seconds of playback before qualifying an event as a payable stream.</li>
-                  <li><strong>Fraud filtering</strong>: Identifies and filters bot behavior including inhuman listening velocities exceeding 500 tracks per hour, zero-skip loops, and rapid repeat plays from unverified accounts.</li>
+                  <li><strong>Deduplication and idempotency</strong>: Downstream processing is idempotent. Flink enforces authoritative idempotency using the immutable <code>event_id</code> to deduplicate retried uploads, while reports for one play share the key <code>(user_id, track_id, session_id, timestamp)</code>, and a session window that closes after 5 minutes without a report sums their durations, so a repeat of the song later in the session still counts as a new play.</li>
+                  <li><strong>Duration validation</strong>: Enforces the industry standard rule requiring at least 30 seconds of playback for a play, summed across the reports that share one play key, before qualifying it as a payable stream.</li>
+                  <li><strong>Fraud filtering</strong>: Identifies and filters bot behavior including inhuman velocities (a single device cannot produce more than 120 qualifying streams per hour), zero-skip loops, and rapid repeat plays from unverified accounts.</li>
                   <li><strong>Eligibility determination and enrichment</strong>: Once an event passes duration, deduplication, and fraud verification, Flink marks it as royalty-eligible, joins against catalog caches to append artist IDs and record label licensing terms, and emits to <code>royalty-events</code>.</li>
                 </ul>
               </li>
-              <li>Dedicated consumers of <code>royalty-events</code> distribute qualified records to PostgreSQL for daily track counts, ClickHouse for high-cardinality listening analytics, and the authoritative Royalty Ledger Database for financial auditing and payout settlement.</li>
-              <li>A monthly Apache Spark batch job executes pro-rata calculations across the platform revenue pool, distributing royalties to record labels, publishers, and performing artists according to contractual ownership splits.</li>
+              <li>Dedicated consumers of <code>royalty-events</code> distribute qualified records to PostgreSQL for hourly track counts, ClickHouse for the daily chart rankings and for high-cardinality listening analytics, and the authoritative Royalty Ledger Database for financial auditing and payout settlement.</li>
+              <li>A nightly Spark job writes daily per-territory counts to the ledger, and a monthly Apache Spark batch job executes pro-rata calculations across the platform revenue pool, distributing royalties to record labels, publishers, and performing artists according to contractual ownership splits.</li>
             </ol>
             <AsciiDiagram diagram={playbackRoyaltyAscii} />
           </section>
@@ -1207,7 +1254,7 @@ export const content: ProblemContent = {
               },
               {
                 concern: "Metadata database failure",
-                solution: "Fail over to MySQL read replicas while client applications serve cached catalog records locally",
+                solution: "Promote a read replica to primary while caches and client applications keep serving catalog records",
               },
               {
                 concern: "Recommendation service outage",
@@ -1263,7 +1310,7 @@ export const content: ProblemContent = {
               Royalty systems enforce strict financial auditing rules to convert raw stream events into legally compliant creator payouts.
             </p>
             <ul>
-              <li>Every validated listen lasting at least 30 continuous seconds qualifies for pro-rata royalty calculation.</li>
+              <li>Every validated play with at least 30 seconds of listening qualifies for pro-rata royalty calculation.</li>
               <li><strong>Pro-rata pool model</strong>: The platform pools subscription and advertising revenues within each regional territory, allocating funds based on an artist&apos;s exact proportion of total qualified platform streams.</li>
               <li><strong>Audited data pipeline</strong>: Client play events stream through Kafka into stateful Apache Flink jobs that validate listens and write immutable accounting rows to the authoritative Royalty Ledger Database.</li>
             </ul>
@@ -1276,7 +1323,7 @@ export const content: ProblemContent = {
             </p>
             <ul>
               <li><strong>Codec trade-offs</strong>: OGG Vorbis provides open royalty-free encoding for standard tiers, AAC ensures optimal hardware decoding across iOS devices, and FLAC provides lossless bit-for-bit fidelity.</li>
-              <li><strong>High-fidelity lossless streaming</strong>: Delivering CD-quality FLAC streams at 1,411 kbps increases egress bandwidth by over 4x compared to standard 320 kbps lossy streams.</li>
+              <li><strong>High-fidelity lossless streaming</strong>: Uncompressed CD audio is 1,411 kbps and FLAC typically shrinks that to roughly half, so a lossless stream still costs about 2x to 3x the egress of a 320 kbps lossy stream.</li>
               <li><strong>Dynamic loudness normalization</strong>: Ingestion workers calculate ReplayGain metadata, enabling client decoders to maintain uniform sound pressure across disparate musical eras and mastering styles.</li>
             </ul>
           </section>
@@ -1287,7 +1334,7 @@ export const content: ProblemContent = {
               Offline mode enables authenticated users to download full audio files to local storage while enforcing strict DRM expiration policies.
             </p>
             <ul>
-              <li>Downloaded tracks are retrieved via short-lived signed CDN download URLs backed by origin S3 and stored encrypted on the device filesystem using AES-128 or AES-256 encryption.</li>
+              <li>Downloaded tracks are retrieved via short-lived signed CDN download URLs backed by origin S3 and stored encrypted on the device filesystem using AES-128 or AES-256 encryption, with a per-device cap of 10 GB for standard users.</li>
               <li>Client applications acquire a device-bound DRM license token (renewed every 30 days via network check-in) governing local hardware decryption and active subscription entitlement verification.</li>
               <li>Native DRM integrations such as Google Widevine on Android and Apple FairPlay on iOS prevent extraction of raw audio streams from hardware decoders.</li>
               <li>The local storage manager monitors disk usage and automatically purges downloaded tracks that have not been played for over 30 days.</li>
@@ -1309,7 +1356,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Royalty Stream Aggregation Pipeline</h3>
             <p>
-              Client devices record listening metrics to a local durable buffer and flush reports to the ingestion API, which writes them directly to the <code>playback-events</code> Kafka topic. Apache Flink validates that listening time reached at least 30 continuous seconds, deduplicates retries via the immutable <code>event_id</code>, applies contractual record label splits, and publishes qualified streams to <code>royalty-events</code> before writing audit records to the authoritative Royalty Ledger Database for financial payouts. This workflow operates completely asynchronously so that live audio playback never waits on ledger writes. Authoritative event deduplication using the immutable <code>event_id</code> paired with a 5-minute sliding window over <code>(user_id, track_id, session_id)</code> prevents client retry inflation and duplicate beacons from skewing accounting totals.
+              Client devices record listening metrics to a local durable buffer and flush reports to the ingestion API, which writes them directly to the <code>playback-events</code> Kafka topic. Apache Flink validates that the summed listening time for a play reached at least 30 seconds, deduplicates retries via the immutable <code>event_id</code>, applies contractual record label splits, and publishes qualified streams to <code>royalty-events</code> before writing audit records to the authoritative Royalty Ledger Database for financial payouts. This workflow operates completely asynchronously so that live audio playback never waits on ledger writes. Authoritative event deduplication using the immutable <code>event_id</code>, paired with a 5-minute session window over the play key <code>(user_id, track_id, session_id, timestamp)</code>, prevents client retry inflation and duplicate beacons from skewing accounting totals.
             </p>
           </section>
 
@@ -1326,23 +1373,23 @@ export const content: ProblemContent = {
               <li>
                 <strong>25-Minute Interview Strategy</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">
-                  Prioritize CDN chunked delivery and catalog separation before exploring staff-level multi-region origin shields or ClickHouse listening analytics and immutable royalty ledgers.
+                  Prioritize CDN chunked delivery and catalog separation before exploring multi-region origin shields or ClickHouse listening analytics and immutable royalty ledgers.
                 </p>
                 <ul className="minute-cut-list">
                   <li>Functional and Non-Functional Requirements (3 min)</li>
                   <li>CDN Chunked Audio Delivery with Range Requests (7 min)</li>
                   <li>Catalog Metadata and Playlist Caching Architecture (6 min)</li>
                   <li>Asynchronous Royalty Stream Pipeline (5 min)</li>
-                  <li>Offline Recommendation Serving Strategy (4 min)</li>
+                  <li>Pre-Computed Recommendation Serving Strategy (4 min)</li>
                 </ul>
               </li>
               <li>Separate discovery and catalog browsing from audio playback delivery early in the discussion using <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>, emphasizing their fundamentally different latency and caching profiles.</li>
               <li>Detail chunked audio delivery through <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link> using HTTP range requests and adaptive bitrate stepping, explaining how 5-second chunk prefetching guarantees smooth playback under fluctuating mobile connectivity.</li>
               <li>Structure playlist and user library persistence across horizontally sharded Cassandra tables combined with Redis cache-aside layers referenced in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>.</li>
-              <li>Walk through royalty stream aggregation using <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link> and stateful Flink workers to enforce the 30-second listening threshold and deduplicate client retries asynchronously.</li>
+              <li>Walk through royalty stream aggregation using <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link> and stateful Flink workers to enforce the 30-second listening threshold and deduplicate client retries asynchronously, sized for about 310K plays per second at the peak.</li>
               <li>Explain that recommendations follow the candidate generation pattern explored in <Link prefetch={false} href="/system-design/problems/48-recommendation-system" className="content-internal-link">Recommendation System</Link>, using offline Spark batch matrix factorization and Redis caching so ML inference never blocks the synchronous audio playback path.</li>
               <li>Address the common architectural anti-pattern of routing audio bytes through backend application servers, demonstrating that origin storage belongs in object storage shielded by multi-region CDN edge PoPs.</li>
-              <li>Quantify aggregate network egress using <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>, calculating that 50M concurrent listeners streaming at 256 kbps generate 12.8 Tbps of peak edge throughput and roughly 10M chunk requests per second at 5-second intervals, with origin shields absorbing cache misses down to ~1M origin requests per second.</li>
+              <li>Quantify aggregate network egress using <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>, calculating that 50M concurrent listeners streaming at 256 kbps generate 12.8 Tbps of peak edge throughput and roughly 10M chunk requests per second at 5-second intervals, with a 95% hit ratio as the target and the shield tier sized for a 10% miss, which is ~1M requests per second.</li>
             </ul>
           </section>
         </div>

@@ -12,7 +12,7 @@ type Props = {
 };
 
 function renderCell(value: string | number | ReactNode | undefined) {
-  if (value === undefined) return "—";
+  if (value === undefined) return "n/a";
   if (typeof value === "string" || typeof value === "number") {
     return <RichText semicolonBullets>{String(value)}</RichText>;
   }
@@ -51,7 +51,7 @@ export function ContentTable({ headers, rows, caption }: Props) {
                   return <td key={h}>{renderCell(row[keys[colIdx]])}</td>;
                 }
 
-                return <td key={h}>—</td>;
+                return <td key={h}>n/a</td>;
               })}
             </tr>
           ))}

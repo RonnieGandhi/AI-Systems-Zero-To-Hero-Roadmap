@@ -31,7 +31,7 @@ const tableDataComparison = [
 const tableUsage = [
   {
     "system": "WhatsApp Messaging",
-    "architecture": "Client-Server (XMPP Protocol)",
+    "architecture": "Client-Server (custom XMPP-derived protocol)",
     "why": "Message ordering, offline queue, and delivery receipts require centralized relays."
   },
   {
@@ -45,14 +45,14 @@ const tableUsage = [
     "why": "Eliminates server egress costs by letting peer swarms distribute file chunks directly."
   },
   {
-    "system": "Steam Game Patches",
+    "system": "Windows Update Delivery Optimization",
     "architecture": "Hybrid (CDN + P2P delivery)",
-    "why": "A central manifest handles integrity checks while peers share chunks to cut origin egress on multi-GB updates."
+    "why": "A central service supplies the update manifest and content hashes while devices can share chunks with nearby peers to cut origin egress on large updates."
   },
   {
     "system": "Zoom Video Calls",
-    "architecture": "Client-Server (SFU-based)",
-    "why": "Central Selective Forwarding Units mix streams, whereas a P2P mesh falls apart beyond three participants."
+    "architecture": "Client-Server (SFU-style media routing)",
+    "why": "Central Selective Forwarding Units receive one upstream per participant and forward it to the others without decoding, whereas a full P2P mesh needs every client to upload a separate copy to every other client, which breaks down beyond a handful of participants."
   }
 ];
 
@@ -111,7 +111,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🌾 Decentralized Swarm Scale</p>
-              <p className="text-xs mt-1">P2P fits when egress cost dominates and peers can contribute upload bandwidth (game patches, large file swarms).</p>
+              <p className="text-xs mt-1">P2P fits when egress cost dominates and peers can contribute upload bandwidth (large software updates, file swarms).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⚖️ Hybrid Coordinator</p>
@@ -135,7 +135,7 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">Designing ultra-high egress networks (e.g. game patch downloads or video chunking) or masterless cluster states.</p>
+              <p className="text-xs mt-1">Designing ultra-high egress networks (e.g. large software update downloads or video chunking) or masterless cluster states.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
@@ -200,7 +200,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🧱 NAT Traversal (STUN/TURN)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Home routers and symmetric NATs block inbound connections, so two peers often cannot open a direct socket.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Use STUN to discover public endpoints, and fall back to TURN relay servers when direct paths fail, which happens on roughly 10% of connections.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use STUN to discover public endpoints, and fall back to TURN relay servers when direct paths fail. The share of connections that need a relay varies by network mix, but it is large enough that you must budget for TURN bandwidth.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -273,7 +273,7 @@ export const content: ConceptContent = {
             <li>Both peers and file hashes are mapped to a shared 160-bit integer key space.</li>
             <li>Distance between keys is calculated using the XOR metric: d(x,y) = x ⊕ y.</li>
             <li>Peers store routing tables containing contacts to neighbors at varying XOR distances.</li>
-            <li>To find a file chunk, peers query neighbors closer and closer to the file's hash in $O(\log N)$ hops.</li>
+            <li>To find a file chunk, peers query neighbors closer and closer to the file's hash in O(log N) hops.</li>
           </ol>
           <p className="text-sm">This enables file lookup without a central registry, at the cost of more complex routing and weaker governance than client-server.</p>
         </div>

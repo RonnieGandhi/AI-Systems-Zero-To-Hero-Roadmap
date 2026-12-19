@@ -900,6 +900,45 @@ export const content: ProblemContent = {
       "Spectators: `Game` publishes each `MoveResult` to registered observers after the lock is released, so a slow listener cannot block moves.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two clients submit a move for the same player in the same instant. What stops that player from getting two discs?",
+        answer: "Game.makeMove() holds one ReentrantLock across the turn check, Board.drop(), the win check and the turn advance. The first caller drops the disc and moves turn forward. The second caller then fails the players.get(turn) check and gets WRONG_TURN, with no disc placed. Without the lock both could pass the turn check before either advanced it. The demo's raceTwoSubmissions() runs this 1000 times and expects one PLACED and one WRONG_TURN.",
+        level: "senior",
+      },
+      {
+        question: "Add an undo feature. What state must you restore and where does it live?",
+        answer: "Keep a stack of row and column pairs inside Game. Undo pops one pair and a new Board method clears grid[row][col], decrements heights[col] and discCount. Game then restores turn to the previous player and sets status back to IN_PROGRESS with winner null if the last move ended the game. All of it runs under the same lock. The risk is missing one field, so a test should compare the render() output before the move and after the undo.",
+        level: "senior",
+      },
+      {
+        question: "How do you prove LineWinRule has no off by one bug in its run() counting?",
+        answer: "Use differential testing. FullScanWinRule rescans every cell and ignores the last move, so it shares no logic with LineWinRule. The demo's differential() plays seeded random games with a Park-Miller generator on both and asserts every MoveResult matches, on 6x7 with connect 4 and on 5x5 with connect 3. Because the seed is fixed, any disagreement replays exactly, which makes the failing sequence easy to debug.",
+        level: "senior",
+      },
+      {
+        question: "Where would you add a spectator feed that streams every move, and how do you keep a slow spectator from hurting players?",
+        answer: "Add an observer list to Game and collect the MoveResult plus the row and column inside makeMove(). Notify after lock.unlock(), not inside the try block, so a slow listener cannot hold the lock. The cost is that events can reach spectators slightly out of order across games, so include a move number from discCount. For network clients push into a bounded queue per spectator and drop the slowest.",
+        level: "staff",
+      },
+      {
+        question: "The game moves to a server with many processes and a game can be played from any of them. What breaks?",
+        answer: "The per game ReentrantLock only protects one JVM, so two servers could both accept a move for the same turn. Route every move for a game id to one owner node, or store Board, turn and status in a database row with a version column and make makeMove() a compare and set on that version. The loser retries and sees WRONG_TURN. Sticky routing is simpler, but a failover needs the state rebuilt from the move log.",
+        level: "staff",
+      },
+      {
+        question: "Why is win detection a WinRule strategy and not a method on Board?",
+        answer: "Board only knows gravity, drop() and bounds. Rules vary, such as connect length, and the baseline rule is useful as a test oracle. Keeping WinRule separate lets Game take LineWinRule(4) or FullScanWinRule(4) with no change. The tradeoff is an extra interface and the rule reading the board through discAt(). Putting it in Board would hide the oracle and make a variant like Connect Five require editing a stable class.",
+        level: "senior",
+      },
+      {
+        question: "Support three or four players on the same board. Which classes change and which stay?",
+        answer: "Game already takes a List of Player, checks at least two and distinct discs, and advances turn with modulo players.size(), so turn order already works. Board and both WinRule classes compare discs by value and need no change. What does change is setup and rendering, since symbols must be unique and the driver must pass more players. The draw logic in isFull() is unchanged. The surprise is balance, because first mover advantage gets worse, not a code problem.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Connect Four",
   order: 107,
   sections: [

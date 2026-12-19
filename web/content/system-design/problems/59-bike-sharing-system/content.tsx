@@ -124,7 +124,7 @@ Consumer groups:
   3. analytics: trip duration, route, and fare metrics
 
 Sync path: dock return → MQTT → Trip Service → UPDATE trips → publish trip-completed → fare shown < 2s
-Async path: billing charge may take 5s; idempotent on duplicate sensor events`;
+Async path: billing charge may take 5s. Idempotent on duplicate sensor events`;
 export const content: ProblemContent = {
   slug: "59-bike-sharing-system",
   quickCard: {
@@ -171,7 +171,7 @@ export const content: ProblemContent = {
       "clarifyingQuestions": [
         {
           "question": "Docked bikes only, or also dockless?",
-          "why": "Docked systems have station inventory and MQTT dock controllers; dockless shifts to GPS on the bike."
+          "why": "Docked systems have station inventory and MQTT dock controllers. Dockless shifts to GPS on the bike."
         },
         {
           "question": "What is the peak checkout rate?",
@@ -208,7 +208,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How do you prevent two users from unlocking the same bike?",
-        "answer": "Redis SET bike_lock:{bike_id} {user_id} NX EX 30 ensures only one NX succeeds. The losing request receives a bike unavailable response. The winning request sends an MQTT unlock command to the dock and waits for an acknowledgment within 10 seconds. If the acknowledgment fails, the service deletes the lock and releases the bike. On success, it inserts a trip record with active status. The 30-second TTL auto-releases if the client app crashes mid-checkout. At 50 trips per second peak this is trivial QPS; correctness matters far more than raw throughput.",
+        "answer": "Redis SET bike_lock:{bike_id} {user_id} NX EX 30 ensures only one NX succeeds. The losing request receives a bike unavailable response. The winning request sends an MQTT unlock command to the dock and waits for an acknowledgment within 10 seconds. If the acknowledgment fails, the service deletes the lock and releases the bike. On success, it inserts a trip record with active status. The 30-second TTL auto-releases if the client app crashes mid-checkout. At 50 trips per second peak this is trivial QPS. Correctness matters far more than raw throughput.",
         "level": "senior"
       },
       {
@@ -246,7 +246,7 @@ export const content: ProblemContent = {
           "PostgreSQL bikes and trips",
           "Basic station geo queries"
         ],
-        "trigger": "Lock contention at popular stations; unlock latency exceeding 5 seconds over HTTP to docks"
+        "trigger": "Lock contention at popular stations. Unlock latency exceeding 5 seconds over HTTP to docks"
       },
       {
         "phase": "Phase 2: Redis Locks and MQTT Docks",
@@ -276,7 +276,7 @@ export const content: ProblemContent = {
         {
           "metric": "Bike unlock p99 latency",
           "target": "< 3 s",
-          "rationale": "User standing at dock; includes MQTT round-trip to hardware"
+          "rationale": "User standing at dock. Includes MQTT round-trip to hardware"
         },
         {
           "metric": "Station availability freshness",
@@ -297,18 +297,18 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "Rush-hour station runs out of bikes despite showing availability",
-          "detection": "Redis counter drift vs dock sensor; user complaints spike at station_id",
-          "mitigation": "Force resync counters from PostgreSQL; mark station unavailable until reconciled"
+          "detection": "Redis counter drift vs dock sensor. User complaints spike at station_id",
+          "mitigation": "Force resync counters from PostgreSQL. Mark station unavailable until reconciled"
         },
         {
           "scenario": "MQTT broker outage blocks all unlocks",
-          "detection": "Unlock success rate drops to 0%; broker health check fails",
-          "mitigation": "Failover to backup broker cluster; manual unlock mode for critical stations"
+          "detection": "Unlock success rate drops to 0%. Broker health check fails",
+          "mitigation": "Failover to backup broker cluster. Manual unlock mode for critical stations"
         },
         {
           "scenario": "Duplicate trip-completed charges user twice",
-          "detection": "Billing support tickets; duplicate Kafka consumer offset",
-          "mitigation": "Idempotent billing on trip_id; replay DLQ with dedup key"
+          "detection": "Billing support tickets. Duplicate Kafka consumer offset",
+          "mitigation": "Idempotent billing on trip_id. Replay DLQ with dedup key"
         }
       ],
       "costDrivers": [
@@ -336,7 +336,7 @@ export const content: ProblemContent = {
           <ul>
             <li><strong>Station map</strong>: Show nearby docking stations with availability</li>
             <li><strong>Rent a bike</strong>: Unlock a bike from a station</li>
-            <li><strong>Return a bike</strong>: Dock at any station; end the trip</li>
+            <li><strong>Return a bike</strong>: Dock at any station. End the trip</li>
             <li><strong>Pricing</strong>: Time-based pricing with free minutes for members</li>
             <li><strong>Membership</strong>: Annual/monthly and single-ride passes</li>
             <li><strong>Trip history</strong>: View past rides</li>
@@ -511,11 +511,11 @@ stations:geo → Sorted Set (GEOADD for nearby queries)`} />
           headers={["Concern", "Solution"]}
           rows={[
             { concern: "Race condition on checkout", solution: "Redis SET NX (atomic lock)" },
-            { concern: "Dock controller offline", solution: "Queue command; retry when online; manual override at kiosk" },
-            { concern: "Redis failure", solution: "Fallback to PostgreSQL; Redis Cluster for HA" },
-            { concern: "Payment failure", solution: "Start ride anyway (pre-authorized); charge async post-ride" },
-            { concern: "Trip not ended (abandoned)", solution: "Auto-end after 24h; charge max fare; flag for ops" },
-            { concern: "Network outage at station", solution: "Local unlock capability (cached member list); sync when online" },
+            { concern: "Dock controller offline", solution: "Queue command. Retry when online. Manual override at kiosk" },
+            { concern: "Redis failure", solution: "Fallback to PostgreSQL, and use Redis Cluster for HA" },
+            { concern: "Payment failure", solution: "Start ride anyway (pre-authorized). Charge async post-ride" },
+            { concern: "Trip not ended (abandoned)", solution: "Auto-end after 24h. Charge max fare. Flag for ops" },
+            { concern: "Network outage at station", solution: "Local unlock capability (cached member list). Sync when online" },
           ]}
         />
       ),

@@ -15,8 +15,8 @@ const tableNodes = [
   },
   {
     "node": "Worker / DataNode",
-    "mechanic": "Stores raw 64 MB / 128 MB data block segments on local Linux file disks.",
-    "role": "Data Store (streams block bytes directly to clients and executes 3x replication loops)."
+    "mechanic": "Stores raw data blocks (64 MB chunks in GFS, 128 MB blocks by default in current HDFS) as files on local Linux disks.",
+    "role": "Data Store (streams block bytes directly to clients and forwards bytes along the replication pipeline, with 3x replication by default)."
   }
 ];
 
@@ -41,7 +41,7 @@ const tableUsage = [
 const tableTradeoffs = [
   {
     "benefit": "**Sequential Throughput Economy** (streaming massive 128 MB blocks directly from DataNodes achieves bare-metal disk throughput speeds)",
-    "cost": "**No Random Modifies** (files are strictly append-only, so editing bytes inside the middle of a file is completely unsupported)"
+    "cost": "**No Random Modifies** (HDFS files are write-once with append only, and GFS is optimized for appends, so editing bytes in the middle of a file is not supported in HDFS and is discouraged in GFS)"
   },
   {
     "benefit": "**Commodity Fleet Durability** (built-in 3x replication across distinct hardware server racks shields against routine host failures)",
@@ -65,7 +65,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">Master-worker distributed filesystems (GFS, HDFS) designed to store and stream massive, Multi-Terabyte files across clusters of commodity hardware servers.</p>
+              <p className="text-sm mt-1">Master-worker distributed filesystems (GFS, HDFS) designed to store and stream massive, multi-terabyte files across clusters of commodity hardware servers.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
@@ -73,7 +73,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">Analytical data lakes, MapReduce/Spark data sources, and LSM-tree database storage backings (HBase, Cassandra SSTables).</p>
+              <p className="text-sm mt-1">Analytical data lakes, MapReduce/Spark data sources, and LSM-tree database storage backings (HBase on HDFS, Bigtable on GFS).</p>
             </div>
           </div>
         </div>
@@ -89,11 +89,11 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">👑 Decoupled Master Control</p>
-              <p className="text-xs mt-1">The NameNode manages directory mappings *only*. Clients query the Master for block addresses, then read data bytes directly from DataNodes.</p>
+              <p className="text-xs mt-1">The NameNode manages directory and block mappings only. Clients query the Master for block addresses, then read data bytes directly from DataNodes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🧱 Massive Block Segmentation</p>
-              <p className="text-xs mt-1">Files are cut into massive 64 MB or 128 MB blocks (rather than standard 4 KB OS filesystem sectors) to minimize NameNode metadata RAM footprints.</p>
+              <p className="text-xs mt-1">Files are cut into massive blocks (64 MB in GFS, 128 MB by default in HDFS 2 and later, rather than standard 4 KB OS filesystem sectors) to minimize NameNode metadata RAM footprints.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🧱 Pipeline replication</p>
@@ -117,7 +117,7 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">Designing massive big-data batch analytics platforms, or configuring file-level storage systems for Exabyte-scale log pipelines.</p>
+              <p className="text-xs mt-1">Designing massive big-data batch analytics platforms, or configuring file-level storage systems for petabyte-scale log pipelines.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
@@ -142,7 +142,7 @@ export const content: ConceptContent = {
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Note the single master metadata bottleneck, since interviewers often ask how you'd scale metadata (sharded namespace, ZFS-style, or object store migration).</p>
+            <p className="text-sm mt-1">Note the single master metadata bottleneck, since interviewers often ask how you'd scale metadata (HDFS Federation with several independent namespaces, a sharded metadata service, or migration to an object store).</p>
           </div>
         </div>
       )
@@ -178,14 +178,14 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">The master SPOF, small-file overhead, and hotspot chunks are the usual pitfalls, so we volunteer mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">Small-file NameNode pressure</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Millions of small files (10 KB each) each consume block metadata in NameNode RAM (~150 bytes per block). The master runs out of memory and the cluster stalls.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Millions of small files (10 KB each) each consume block metadata in NameNode RAM (a common rule of thumb is roughly 150 bytes per file, directory, or block object). The master runs out of memory and the cluster stalls.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Pack small records into larger archive files (SequenceFile, HAR) so one logical file maps to fewer blocks.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 NameNode Single Point of Failure (SPOF)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> If the single active Master NameNode crashes, metadata mappings are inaccessible, completely freezing all cluster write/read operations.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Run a standby NameNode with ZooKeeper-managed failover so a passive node can take over when the active master fails.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Run HDFS High Availability: a standby NameNode shares the edit log with the active one (for example through JournalNodes), and ZooKeeper-based failover controllers promote it when the active fails.</p>
           </div>
         </div>
       )
@@ -235,12 +235,12 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
-          <h3>Rack-Aware HDFS Replication Policy (Data Safety Economy)</h3>
-          <p className="text-sm">To shield data against physical switch failures and electrical outages, GFS/HDFS implements a highly specific **Rack-Aware Placement Policy** during write pipelines:</p>
+          <h3>Rack-Aware HDFS Replication Policy</h3>
+          <p className="text-sm">To shield data against physical switch failures and electrical outages, HDFS uses a default <strong>rack-aware placement policy</strong> during write pipelines (GFS similarly spreads replicas across racks):</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li><strong>Replica 1</strong>: Placed on a local DataNode node in the same rack as the client (minimizes initial network latency).</li>
-            <li><strong>Replica 2</strong>: Placed on a DataNode located in a *different* remote physical server rack (shields against complete local rack power outages).</li>
-            <li><strong>Replica 3</strong>: Placed on a secondary DataNode located in the *same* remote physical server rack as Replica 2 (avoids paying high inter-rack network routing overheads for the third copy).</li>
+            <li><strong>Replica 1</strong>: Placed on the writer&apos;s own node when the client runs on a DataNode, otherwise on a random node in the writer&apos;s rack (minimizes initial network cost).</li>
+            <li><strong>Replica 2</strong>: Placed on a DataNode located in a <em>different</em> remote physical server rack (shields against complete local rack power outages).</li>
+            <li><strong>Replica 3</strong>: Placed on a secondary DataNode located in the <em>same</em> remote physical server rack as Replica 2 (a different node in that rack, which avoids a second inter-rack transfer for the third copy).</li>
           </ol>
           <p className="text-sm">This optimizes the write pipeline path, balancing local rack writing speed with complete rack-failure survivability.</p>
         </div>

@@ -290,6 +290,7 @@ export const content: ProblemContent = {
     "17-message-queues-fundamentals",
     "37-backpressure-and-load-shedding",
     "39-real-time-delivery-websocket-sse-and-polling",
+    "02-client-server-vs-peer-to-peer",
   ],
   seniorDepth: {
     slug: "07-real-time-chat",
@@ -338,7 +339,7 @@ export const content: ProblemContent = {
       assumptions: [
         "50 million daily active users generating 500 million messages daily",
         "10 million peak concurrent WebSocket connections across the gateway tier",
-        "Private small groups bounded up to 256 members; large public channels with 1,000+ members handled via read fan-out",
+        "Private small groups bounded up to 256 members, and large public channels with 1,000+ members handled via read fan-out",
         "Sub-100 ms delivery latency between online users and 99.9% delivery within 5 seconds",
       ],
     },
@@ -1080,7 +1081,7 @@ Type:   String "1710320001200"`} />
                 {
                   factor: "Large Channels (1,000+ members)",
                   lsm: "Fan-out on read (pull model)",
-                  btree: "Messages are stored once in the channel timeline; clients fetch new entries on demand or subscribe to channel rooms, avoiding massive write amplification.",
+                  btree: "Messages are stored once in the channel timeline, so clients fetch new entries on demand or subscribe to channel rooms, avoiding massive write amplification.",
                 },
               ]}
             />

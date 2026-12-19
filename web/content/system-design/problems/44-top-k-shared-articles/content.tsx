@@ -6,18 +6,23 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Share events / day", calculation: "Given", value: "1B" },
-  { metric: "Share events / sec", calculation: "1B ÷ 86400", value: "~12K (peak 100K)" },
-  { metric: "Unique articles shared / day", calculation: "Given", value: "10M" },
+  { metric: "Share events / day", calculation: "Given (assumption)", value: "1B" },
+  { metric: "Share events / sec", calculation: "1B ÷ 86,400 = 11.6K average, then an assumed peak of about 8.6x", value: "~12K (peak 100K)" },
+  { metric: "Unique articles shared / day", calculation: "Given (assumption)", value: "10M" },
   { metric: "Top-K returned", calculation: "K", value: "100 typically" },
   { metric: "Share event size", calculation: "Given logical wire-event planning assumption", value: "100 bytes" },
+  { metric: "Kafka retention (7 days, RF=3)", calculation: "1B x 100 B = 100 GB per day, x 7 days x 3 replicas", value: "2.1 TB" },
   { metric: "Peak events per Kafka partition", calculation: "100K ÷ 64", value: "≈ 1,563 events/sec/partition" },
-  { metric: "Time windows", calculation: "Given (assumption documented in value)", value: "1h, 24h, 7d, 30d" },
+  { metric: "Time windows", calculation: "Given (assumption)", value: "1h, 24h, 7d, 30d" },
+  { metric: "5 minute panes for 24h", calculation: "24 x 12", value: "288 panes" },
   { metric: "5 minute panes for 7d", calculation: "7 x 24 x 12", value: "2,016 panes" },
   { metric: "5 minute panes for 30d", calculation: "30 x 24 x 12", value: "8,640 panes" },
-  { metric: "7d pane memory example", calculation: "100K active article keys x 2,016 panes x 4 bytes", value: "≈ 806 MB before framework overhead" },
-  { metric: "30d pane memory example", calculation: "100K active article keys x 8,640 panes x 4 bytes", value: "≈ 3.46 GB before framework overhead" },
-  { metric: "Leaderboard contexts", calculation: "windows x active regions x active categories", value: "Workload dependent" },
+  { metric: "7d pane memory (5 minute panes)", calculation: "100K active article keys x 2,016 panes x 4 bytes", value: "≈ 806 MB before framework overhead" },
+  { metric: "30d pane memory (5 minute panes)", calculation: "100K active article keys x 8,640 panes x 4 bytes", value: "≈ 3.46 GB before framework overhead" },
+  { metric: "30d pane memory with hourly compaction", calculation: "100K active article keys x 720 hourly panes x 4 bytes (7d needs 168 panes and 67 MB)", value: "≈ 288 MB" },
+  { metric: "Live 24h of 5 minute panes kept next to the hourly panes", calculation: "100K active article keys x 288 panes x 4 bytes (replaces the newest 24 hourly panes, so the 30d total is about 394 MB)", value: "≈ 115 MB" },
+  { metric: "Leaderboard contexts", calculation: "4 windows x 21 regions (20 plus global) x 51 categories (50 plus all)", value: "4,284 boards" },
+  { metric: "Redis leaderboard memory", calculation: "4,284 boards x 100 entries x about 100 B per ZSET entry", value: "≈ 43 MB" },
 ];
 
 const apiSignatures = `// Core domain contracts for article sharing and top-K leaderboard queries
@@ -196,7 +201,7 @@ consumer_groups:
     responsibility: "Uses durable idempotency state keyed by event_id, retries safely, and executes micro-batch INSERT every 10 seconds into ClickHouse for exact historical reconciliation and auditing"
 
 operational_paths:
-  read_path: "GET /api/v1/top-articles -> Queries Redis ZREVRANGE topk:24h:US:tech 0 99 WITHSCORES"
+  read_path: "GET /api/v1/top-articles reads Redis with ZREVRANGE topk:24h:US:tech 0 99 WITHSCORES"
   dead_letter_queue:
     topic: "share-events-dlq"
     reasons: "Poison events after bounded retries, schema failures, or unrecoverable processing errors"
@@ -209,13 +214,18 @@ const paneCountingCode = `pane_based_counting:
   window_aggregations:
     one_hour: "Sum of the most recent 12 panes"
     twenty_four_hours: "Sum of the most recent 288 panes"
-    seven_days: "Sum of the most recent 2,016 panes"
-    thirty_days: "Sum of the most recent 8,640 panes"
+    seven_days: "Sum of the most recent 2,016 panes, or 168 hourly panes after compaction"
+    thirty_days: "Sum of the most recent 8,640 panes, or 720 hourly panes after compaction"
+  hourly_compaction:
+    rule: "When a 5 minute pane is older than 24 hours, add its 12 panes into one hourly pane and drop them"
+    effect: "The 7d and 30d boards move on hourly boundaries, which is fine because they change slowly"
+    memory: "100K active article keys * 720 panes * 4 bytes = 288 MB for 30d, and 67 MB for 7d. The newest 24 hours stay as 288 five minute panes (115 MB) for the 1h and 24h boards, so the 30d total is about 394 MB"
   memory_optimization:
-    threshold_filter: "Heuristic: only articles with more than 10 shares in any pane enter candidate state. Validate this threshold against the 5% accuracy SLA because it can exclude low-velocity articles whose shares accumulate across panes"
+    threshold_filter: "Heuristic: only articles with at least 10 shares in a pane enter candidate state. An article just under the threshold contributes at most 9 shares per pane, or 77,760 over 8,640 panes, so it cannot reach a top-100 boundary that sits in the hundreds of thousands. Lower the threshold for sparse region and category contexts"
     memory_calculation: "100K active article keys * 2,016 panes * 4 bytes ≈ 806 MB before framework overhead"
     thirty_day_memory_calculation: "100K active article keys * 8,640 panes * 4 bytes ≈ 3.46 GB before framework overhead"
-    counter_width_note: "The 4 byte calculation is an illustrative lower-bound estimate, so use a wider counter type when counts can exceed 2^32"`;
+    counter_width_note: "The 4 byte calculation is an illustrative lower-bound estimate, so use a wider counter type when counts can exceed 2^32"
+    working_set_note: "100K active keys is an assumption to measure. If all 1,071 region and category contexts filled their 1,000 candidates, the working set would be 1.07M keys and the uncompacted 30d figure would be 37 GB"`;
 
 const spaceSavingCode = `// Illustrative fixed-capacity Space-Saving tracker for one leaderboard context.
 // Production Flink state should store the sketch in managed state so checkpoints can recover it.
@@ -256,23 +266,27 @@ class SpaceSavingTopK {
 }`;
 
 const hotKeyMitigationCode = `hotspot_scenario:
-  trigger: "Breaking news event generates 1M shares in 10 minutes"
-  failure_mode: "All write increments hit a single Flink keyed task and Redis counter shard, causing worker backpressure"
+  trigger: "Breaking news event generates 1M shares in 10 minutes, about 1.7K shares per second for one article"
+  failure_mode: "All increments for the article land on one Flink keyed task and on its live share counter key in Redis. One task absorbs a few thousand updates per second, so the real risk is a rate near 20K per second (a fifth of the 100K peak), which would saturate it and cause backpressure"
+
+live_counter:
+  key: "article_shares:{article_id}"
+  purpose: "The live share count shown on the article card, separate from the leaderboard ZSETs that Flink publishes every 60 seconds"
 
 remediation_strategies:
   gateway_microbatch:
-    description: "API servers coalesce serving-counter updates in local memory for 1 second"
+    description: "API servers coalesce live-counter updates in local memory for 1 second"
     batch_flush:
       article_id: "art-123"
       count: 342
     durability_note: "Raw share events continue to Kafka, ensuring gateway memory batching is never the only durable copy"
-    result: "Reduces Redis counter update QPS for bursty hot articles"
+    result: "Collapses about 1.7K updates per second for one article into one INCRBY per gateway per second"
 
   sub_key_sharding:
-    description: "Partition counter updates using hash(event_id) % 8 across 8 deterministic sub-keys"
+    description: "Triggered when one article exceeds 5K events per second for 30 seconds. Partition updates using hash(event_id) % 8 across 8 deterministic sub-keys"
     stage_two_merge: "Downstream Flink aggregation sums partial counts across all 8 sub-keys"
     ordering_note: "Global per-article order is relaxed in sharded mode because share counting is commutative, while identical event retries stay on the same shard"
-    result: "Distributes a single viral article's counter load across multiple cluster nodes"`;
+    result: "Spreads one viral article across 8 tasks, so a 20K per second article becomes about 2.5K per second per task"`;
 
 const redisDataModel = `# Active Leaderboard Sorted Set
 leaderboard_sorted_set:
@@ -296,7 +310,13 @@ metadata_hash:
     image_url: "https://cdn.example.com/images/thumb-123.jpg"
     publisher: "Tech Wire"
     category: "tech"
-  ttl: "7 days sliding expiration, refreshed explicitly on successful read or write"`;
+  ttl: "7 days sliding expiration, refreshed explicitly on successful read or write"
+
+# Live share counter shown on the article card (not used for ranking)
+live_counter:
+  key_pattern: "article_shares:{article_id}"
+  data_type: "String counter"
+  update: "INCRBY from gateway micro-batches"`;
 
 const urlDeduplicationDesign = `canonical_url_normalization_pipeline:
   step_1_deterministic_normalization: "Normalize scheme and host casing, strip default ports, normalize safe path encoding, and remove only configured tracking parameters such as utm_* and fbclid. Do not assume http and https are equivalent without policy, and do not strip arbitrary query parameters because they may be part of content identity"
@@ -359,14 +379,14 @@ const tumblingVsDecay = `fixed_tumbling_window:
   complexity: "Low computational overhead"
 
 exponential_decay:
-  formula: "score = shares * exp(-lambda * age)"
-  behavior: "Smooth ranking decay over time without abrupt cliff boundaries"
+  formula: "score = shares * exp(-lambda * age), with lambda = ln(2) / half_life"
+  behavior: "Smooth ranking decay over time without abrupt cliff boundaries. A 6 hour half-life means lambda = 0.1155 per hour"
   complexity: "Requires periodic floating-point score recomputations"
 
 recommended_hybrid:
-  ingest_tier: "Redis INCR tracks share volume across 1-minute discrete buckets over the last 24 hours"
-  scoring_worker: "Flink or scheduled background jobs recompute decay-weighted scores every 5 minutes"
-  serving_tier: "Redis sorted sets serve precomputed rankings via ZREVRANGE for sub-50ms reads"`;
+  counting_tier: "Reuse the same 5 minute panes, so there is no second counter and no Redis INCR bucket stream"
+  scoring_worker: "Flink recomputes decay-weighted scores for the pane candidates every 60 seconds as the sum over the last 288 panes of pane_count * exp(-lambda * pane_age)"
+  serving_tier: "A separate trending ZSET per context is served via ZREVRANGE for sub-50ms reads"`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -390,7 +410,7 @@ export const content: ProblemContent = {
       { label: "published count error target", value: "within 5%" },
     ],
     failures: [
-      { what: "A viral article hammers one Redis key and one Flink task", fix: "Coalesce updates in a 1 second gateway buffer, then shard the counter across 8 sub-keys and sum them downstream." },
+      { what: "A viral article hammers one Redis key and one Flink task", fix: "Coalesce updates for 1 second, then shard the counter across 8 sub-keys above 5K events per second." },
       { what: "Flink lag leaves the leaderboard stale", fix: "Scale the Flink task workers and serve the cached ranking with an `X-Stale-Ranking` header until lag clears." },
       { what: "A canonicalization bug splits one article across IDs", fix: "Patch the normalizer, merge duplicate counts through a ClickHouse batch job, and redeploy the canonicalization service." },
     ],
@@ -413,79 +433,106 @@ export const content: ProblemContent = {
   seniorDepth: {
     slug: "44-top-k-shared-articles",
     targetLevel: "senior",
+    sheetGuidance: {
+      arch25: "Ingest shares through an idempotent API into Kafka, normalize the URL before counting, and count in 5 minute panes that Flink sums into the 1h and 24h boards. Publish a precomputed Redis sorted set per context.",
+      arch50: "Add the Space-Saving candidate summaries (1,000 per pane and context), the pane memory math (288, 2,016 and 8,640 panes), hourly compaction for 7d and 30d, and ClickHouse reconciliation.",
+      arch75: "Staff: hot article handling above 5K events per second, the candidate threshold failure mode, late events and corrective refreshes, spam heuristics that keep raw events, and what breaks at 10x."
+    },
     preamble: {
       prompt:
-        "Design a system that tracks article shares and returns the top-K most shared articles per time window (1h, 24h, 7d, 30d), category, and region. Handle 1B share events/day with rankings updating within 1 to 5 minutes.",
+        "Design a system that tracks article shares and returns the top-K most shared articles per time window (1h, 24h, 7d, 30d), category, and region. Handle 1B share events per day, with rankings updating within 1 to 5 minutes.",
       clarifyingQuestions: [
         {
-          question: "Is an exact share count required, or is a share-count estimate within 5% acceptable?",
-          why: "Enables Space-Saving and Lossy Counting algorithms instead of maintaining discrete counters for every article across billions of share events.",
+          question: "Is an exact share count required, or is an estimate within 5% acceptable?",
+          why: "A 5% target allows bounded Space-Saving summaries instead of an exact counter for each of 10M daily articles in every region and category. Exact counts are still kept in ClickHouse for audit and corrective refreshes.",
         },
         {
-          question: "How do we canonicalize URLs, including protocol differences and tracking query parameters, to ensure accurate counts?",
-          why: "Without normalization, shares for a single viral article split across multiple independent counter keys.",
+          question: "How do we decide that two URLs are the same article?",
+          why: "Without normalization, shares of one viral article split across utm_* variants, shorteners and host aliases, and the true leader never reaches the top. The rules decide how many article_id values one story gets and how counts are merged later.",
         },
         {
-          question: "Do we need trending velocity detection or just cumulative share volume?",
-          why: "Velocity requires sliding windows and z-score calculations, whereas raw count metrics favor older evergreen articles.",
+          question: "Do we rank by cumulative shares or by velocity, and what is the longest window?",
+          why: "Cumulative counts favor old evergreen stories and need pane sums, velocity needs sliding windows and decay. A 30 day window needs 8,640 five minute panes, which is 3.46 GB at 100K active keys, so the longest window drives state size.",
         },
         {
-          question: "What is the anticipated read QPS on top-K endpoints relative to the share write rate?",
-          why: "An ingest volume of 1B shares per day (~100K peak/sec) represents a write heavy profile, which requires precomputed top-K views rather than on demand sorting.",
+          question: "What is the read rate on the top-K endpoint compared with the 100K per second peak of shares?",
+          why: "Shares are the write-heavy side at 1B per day. Reads hit 4,284 precomputed boards of about 43 MB in total, so reads are cheap and the design effort goes into the write path.",
         },
       ],
       inScope: [
-        "Lossy Counting",
-        "Time-window leaderboards",
-        "MapReduce aggregation",
-        "Approximation algorithms",
-        "Capacity estimation with shown math",
+        "Pane based windows for 1h, 24h, 7d and 30d with hourly compaction of old panes",
+        "Space-Saving candidate summaries and the threshold heuristic",
+        "URL canonicalization and asynchronous shortener resolution",
+        "Hot article handling with gateway coalescing and 8 sub-keys",
+        "ClickHouse reconciliation and corrective Redis refreshes",
+        "Spam heuristics that keep raw events",
       ],
       outOfScope: [
-        "Detailed frontend/UI pixel implementation",
-        "Org structure, staffing, and hiring plan",
+        "Personalized feeds and recommendation ranking",
+        "Fetching and rendering article content",
+        "Detailed frontend implementation",
+        "Social graph and share targeting",
       ],
       assumptions: [
-        "1B share events/day (~12K avg, 100K peak), 10M unique articles shared daily",
-        "Return top-100 articles per window, category, and region, where published share-count estimates should remain within a 5% error target and boundary ranking may still transpose.",
-        "Rankings update within 1 to 5 minutes of new shares",
+        "1B share events per day (about 12K average and 100K peak, roughly 8.6x), 10M unique articles shared per day, 100 bytes per event",
+        "Top 100 per window, region and category with published counts within 5% and boundary ranks that may still swap",
+        "21 regions (20 plus global) and 51 categories (50 plus all) give 4,284 boards over 4 windows",
+        "Rankings update within 1 to 5 minutes, top-K reads stay under 50 ms at p99 and Redis lookups under 5 ms",
       ],
     },
     probes: [
       {
-        question: "Why track only top-K candidates with Space-Saving instead of counting every URL?",
+        question: "Why count in 5 minute panes instead of keeping one counter per window?",
         answer:
-          "The Space-Saving algorithm tracks top candidate articles in bounded memory for each leaderboard context. When a share event occurs, the worker checks whether the article exists in the tracked set and increments its count if present. If the candidate set has available capacity, the worker adds the article with an initial count of one. If the set is already full, it identifies the entry with the minimum count, replaces that entry with the new article, and increments the stored count by one. The frequency estimate has a bounded overestimation error, while articles near the top-K boundary can still transpose. The reference implementation shown here scans 1,000 candidates and is O(K) per update, whereas a production min-heap implementation can reduce the update work to O(log K). At 10M unique articles per day, tracking 10K candidates requires approximately 1 MB of candidate memory per active leaderboard context when using an illustrative 100 byte per-entry budget rather than millions of discrete Redis keys. The streaming approximation is paired with periodic ClickHouse reconciliation to verify exact counts for the published top-100 leaderboard. The normal serving path remains approximate. Reconciliation can trigger a corrective refresh when measured error exceeds the target.",
+          "One pane count serves every window, so an event is counted once instead of four times. The 1h board sums 12 panes, 24h sums 288, 7d sums 2,016 and 30d sums 8,640. A window that slides one pane at a time also removes the cliff of a tumbling window, where an article vanishes at the boundary. The cost is memory: 100K active keys at 4 bytes per counter is about 806 MB for 7d and 3.46 GB for 30d. After 24 hours, 12 panes are added into one hourly pane, which leaves 168 and 720 hourly panes and cuts 30d to 288 MB, or about 394 MB once the newest 24 hours stay as 5 minute panes. The trade-off is that the 7d and 30d boards then move on hourly boundaries, which is fine because they change slowly.",
         level: "senior",
       },
       {
-        question: "How do you maintain separate leaderboards for 1h, 24h, 7d, and 30d windows?",
+        question: "How does Space-Saving pick candidates, and how wrong can it be?",
         answer:
-          "The system isolates pane state by keying counts with article, region, category, and pane start time. The 1h, 24h, 7d, and 30d windows are derived by summing the relevant recent panes rather than maintaining separate raw counters for every window. A bounded candidate summary is retained for each pane, and the window aggregator merges candidate IDs from the relevant panes before recomputing approximate top-K scores. Because a low-velocity article can rank below the candidate cutoff in every individual pane and still accumulate into a high rolling total, the cutoff is heuristic and exact ClickHouse reconciliation remains the source of truth for audit. Flink updates dedicated Redis sorted sets partitioned by region, category, and window every 60 seconds using ZADD or an atomic publish pattern. For tie-breaking, the system keeps a fractional score component below 1 so it cannot change the ordering between different integer share counts. Redis sorted-set members are explicitly rebuilt or trimmed as windows advance because a key TTL does not expire individual ZSET members. The Redis lookup target is under 5 milliseconds, while the end-to-end Top-K API target is under 50 milliseconds at p99.",
+          "Each pane and context keeps 1,000 counters. A tracked article is incremented, a new article takes a free slot, and when the set is full the smallest entry is evicted and the newcomer inherits its count plus one. An estimate can only be too high, by at most the pane's event count divided by the capacity. For the global context an average pane holds 3.5M events, so the bound is about 3.5K, and a 100K per second peak pane holds 30M events for a bound of 30K. The reference code scans 1,000 entries per eviction, which is O(K), and a heap makes it O(log K). Summaries only nominate candidates. Their scores are recomputed from the pane counters, so the summary error does not leak into the published count. At 100 bytes per entry one summary is 100 KB.",
         level: "senior",
       },
       {
-        question: "How does Flink process and aggregate share events at 100K/sec peak?",
+        question: "How do you make sure shares of one article are not split across keys?",
         answer:
-          "Kafka partitioning by article_id preserves per-article order in the baseline path, but Flink keyBy still performs its own keyed repartitioning before stateful aggregation. The first stage aggregates 5 minute panes by article, region, and category. A downstream stage derives top-K candidates for each leaderboard context and merges partial candidates every 60 seconds. ClickHouse materialized views provide exact hourly totals for background reconciliation. At 100K shares per second peak ingest, 64 Kafka partitions is an illustrative starting point that must be validated against measured per-partition throughput, consumer parallelism, and hotspot risk.",
+          "Normalize before counting. Lowercase scheme and host, strip default ports, normalize path encoding and remove only configured tracking parameters such as utm_* and fbclid. Do not drop arbitrary query parameters, because some sites identify the article there, and do not treat www and non-www as equal without a publisher rule. The article_id is SHA256 of the normalized URL, or the publisher's stable ID when one exists. Shorteners resolve asynchronously in an isolated fetcher with timeouts, hop limits and SSRF protection, so the share is counted under a provisional ID and an alias table plus a ClickHouse job merge the counts later. The failure mode is a split, which shows up as the same canonical URL under two IDs in the top 100.",
         level: "senior",
       },
       {
-        question: "When is Count-Min Sketch + heap refinement better than Space-Saving alone?",
+        question: "A client retries a share request after a timeout. How do you avoid double counting?",
         answer:
-          "Combining a Count-Min Sketch for frequency estimation with a bounded min-heap for top candidates can improve update cost under high cardinality. The Count-Min Sketch provides an O(1) upper-bound frequency estimate, while the min-heap tracks the highest-scoring candidate IDs. By filtering out articles that have fewer than 10 shares in any given 5 minute pane, the system reduces candidate state for the long tail. This threshold is a heuristic, so the pipeline must validate it against the 5% share-count accuracy target. Boundary items such as ranks 99 and 100 may transpose, and hourly ClickHouse reconciliation can detect and correct persistent ranking drift. Count-Min Sketch estimates remain approximate unless the final candidate set is refined against exact counts. The 5% target must be validated empirically for the chosen sketch width, depth, candidate capacity, and workload.",
+          "The API derives one event_id from the authenticated user and the Idempotency-Key, and keeps the key record for at least the longest client retry window, so a retry returns the same event_id. Kafka idempotence only prevents duplicates from producer retries and cannot see a client retry, so the ClickHouse ingest worker also deduplicates on event_id in durable state before each 10 second micro-batch. Flink pane counts are protected by checkpointed state, and a replay after a restart reuses the same event_ids. The residual risk is a retry that arrives after the dedupe record expired, which is why the retention is sized to the client retry policy.",
+        level: "senior",
+      },
+      {
+        question: "One article gets 1M shares in 10 minutes. What do you do about the hot key?",
+        answer:
+          "That is about 1.7K shares per second, which one Flink keyed task and one Redis key can absorb, so the first fix is cheap. Gateways coalesce live-counter updates for 1 second, which turns 1.7K updates per second into one INCRBY per gateway per second, and raw events still go to Kafka so the buffer is never the only copy. Sharding is for the real danger, a single article above 5K events per second for 30 seconds, headed toward 20K per second. It splits into 8 sub-keys by hash(event_id) modulo 8 and a second stage sums them. Counting is commutative, so losing per-article order is harmless, and a retried event stays on the same shard because the hash uses event_id.",
+        level: "senior",
+      },
+      {
+        question: "The 10 shares per pane threshold keeps memory small. When does it hide a real top-100 article?",
+        answer:
+          "An article just under the threshold adds at most 9 shares per pane, so over 8,640 panes it totals at most 77,760 shares. A global top-100 boundary is in the hundreds of thousands, so a global board is safe. A sparse context such as one region and one niche category can have a boundary of only a few hundred shares, and there a slow steady article can sit below 10 in every pane and still rank. The fix is to scale the threshold to the context's volume, and to let hourly ClickHouse totals nominate candidates the panes missed, because exact reconciliation is the source of truth. The 5% target must be measured per context, not assumed.",
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10x?",
+        question: "Events arrive late or out of order. How do you keep the leaderboards right?",
         answer:
-          "A viral article can become the first hotspot when 1M shares arrive within 10 minutes and concentrate counter updates on one Redis key and one Flink keyed task. The gateway can coalesce serving-counter updates for 1 second while the raw share events remain durable in Kafka. Sustained hotspots can instead shard the counter across 8 deterministic sub-keys using hash(event_id) modulo 8, then sum the partial counts in a second aggregation stage. Monitoring tracks per-key QPS and can trigger sharding when an article exceeds an operational threshold such as 10K operations per minute. The threshold is a tuning heuristic rather than a universal limit.",
-        level: "senior",
+          "Flink uses event-time watermarks with a 5 minute out-of-orderness bound, so a pane waits for stragglers before it closes. Events after the watermark go to a side output instead of being dropped, and they are written to ClickHouse like every other share. The hourly ClickHouse comparison finds the difference between exact and published counts and triggers a corrective refresh of the affected Redis boards when the error exceeds the 5% target. A late share therefore changes the board at the next refresh and never silently. The cost is that boards can lag by up to the watermark delay plus the 60 second publishing interval, which fits the 1 to 5 minute freshness target.",
+        level: "staff",
       },
       {
-        question: "How do you roll out a schema or API change without downtime?",
+        question: "How do you publish a board so readers never see a half-built one, and recover when Redis is lost?",
         answer:
-          "The architecture applies the expand and contract pattern across four continuous phases. It expands schemas, supports dual writing and dual reading, backfills historical data, and then contracts deprecated attributes. Share event schemas in Kafka are versioned with optional regional attributes, allowing consumers to parse both legacy and enriched event envelopes. In ClickHouse, workers issue ADD COLUMN statements with nullable types and backfill historical rows from durable event logs. Versioned API endpoints run concurrently behind feature flags, allowing rapid rollback within a 5 minute operational target if anomalies appear.",
+          "Every 60 seconds Flink builds each context's top 100 under a temporary key and swaps it in with RENAME, so a reader sees either the old list or the new one and members that fell out of the window disappear with the swap. A key TTL of 2 times the window is only cleanup, because a TTL expires whole keys and not individual members. If Redis is lost, Flink restores its checkpointed pane state, which is saved every 60 seconds, and republishes all 4,284 boards, which is about 430K members and takes seconds to write. The 60 second rebuild is a target that excludes checkpoint restore time. In the meantime the API serves a stale response marked with an X-Stale-Ranking header.",
+        level: "staff",
+      },
+      {
+        question: "How do you keep a bot ring from pushing an article into the top 100?",
+        answer:
+          "Treat the checks as ranking heuristics, not proof, and never edit the raw log. Suppress an article when more than 80% of its shares come from fewer than 50 accounts, apply a 0.1x multiplier to known low-reputation domains, quarantine a jump from 0 to 100K shares in minutes until an async check clears it, and down-rank articles where over half the sharers registered in the last 7 days. A per-user cap of 100 shares per hour limits any single account. Because raw events stay in Kafka and ClickHouse, a wrong rule can be fixed and the boards recomputed. The trade-off is false positives on organic spikes, which is why quarantine is reviewed rather than permanent.",
         level: "staff",
       },
     ],
@@ -493,18 +540,18 @@ export const content: ProblemContent = {
       {
         phase: "Phase 1: MVP with Redis Counters and Scheduled Cron",
         description:
-          "The Share API issues Redis INCR commands per article while a scheduled cron job sorts the top-100 entries every 5 minutes, functioning reliably until a viral story causes key contention.",
+          "The Share API issues Redis INCR commands per article while a scheduled cron job sorts the top 100 entries every 5 minutes, which works while each context has few articles.",
         components: [
           "Share API",
           "Redis per-article counters",
           "Cron top-K sort job",
         ],
-        trigger: "Viral article hits 1M shares in 10 minutes, saturating a single Redis key",
+        trigger: "Sorting counters for 10M articles across 1,071 region and category contexts and 4 windows cannot finish inside the 5 minute interval, and counters cannot drop old shares from a 1h or 24h window",
       },
       {
         phase: "Phase 2: Stream Pipeline with Kafka and Flink",
         description:
-          "The platform introduces asynchronous share ingestion through Kafka, 5 minute pane aggregation in Flink with bounded candidate sketches, Redis sorted sets updated every 60 seconds, and ClickHouse for historical audit.",
+          "The platform introduces asynchronous share ingestion through Kafka, 5 minute pane aggregation in Flink with bounded candidate summaries, Redis sorted sets published every 60 seconds, and ClickHouse for historical audit.",
         components: [
           "Kafka (share-events)",
           "Flink (windowed aggregation)",
@@ -516,14 +563,14 @@ export const content: ProblemContent = {
       {
         phase: "Phase 3: Global Scale at 100K Shares per Second",
         description:
-          "The system adds hot key sharding for viral articles, Count-Min Sketch frequency estimation with heap refinement, real-time velocity detection, and regional read replicas for global leaderboard queries.",
+          "The system adds hourly compaction of old panes, hot key sharding for viral articles, Count-Min Sketch estimation with heap refinement for very high cardinality contexts, real-time velocity detection, and regional read replicas for global leaderboard queries.",
         components: [
-          "Sharded Redis counters",
+          "Hourly pane compaction",
+          "Sharded hot-article counters",
           "Count-Min Sketch + heap",
-          "Velocity-based trending",
           "Regional leaderboard replicas",
         ],
-        trigger: "Breaking news event exceeds 100K shares per second while an approximate leaderboard satisfies UI requirements",
+        trigger: "Pane state for 7d and 30d windows grows toward gigabytes, or a single article exceeds 5K shares per second while the approximate leaderboard still satisfies the product",
       },
     ],
     operational: {
@@ -536,7 +583,7 @@ export const content: ProblemContent = {
         {
           metric: "Top-K query p99 latency",
           target: "< 50ms",
-          rationale: "Serves responses directly from precomputed Redis ZREVRANGE sorted sets to meet latency budgets",
+          rationale: "Serves responses directly from precomputed Redis ZREVRANGE sorted sets, which return in under 5 ms",
         },
         {
           metric: "Ranking freshness",
@@ -546,13 +593,18 @@ export const content: ProblemContent = {
         {
           metric: "Share ingest throughput",
           target: "100K events/sec peak",
-          rationale: "Engineered for 1B shares per day with an 8x peak traffic factor. Kafka partition count is treated as a capacity assumption and must be validated against partition throughput and hotspot distribution.",
+          rationale: "Engineered for 1B shares per day with a peak of about 8.6x the 11.6K average. Kafka partition count is treated as a capacity assumption and must be validated against partition throughput and hotspot distribution.",
+        },
+        {
+          metric: "Published count error",
+          target: "within 5% on the top 100",
+          rationale: "Measured hourly against exact ClickHouse totals, and a breach triggers a corrective refresh of the affected boards",
         },
       ],
       incidents: [
         {
-          scenario: "Viral article hot key on Redis counter",
-          detection: "Per-key INCR QPS exceeds 5K on a single article_id, causing a Redis node CPU spike",
+          scenario: "Viral article hot key on the live counter or a Flink task",
+          detection: "Per-article update rate exceeds 5K per second for 30 seconds, or a Redis node shows a CPU spike",
           mitigation: "Activate in-process 1-second batch buffering and shard the counter across 8 sub-keys",
         },
         {
@@ -565,12 +617,17 @@ export const content: ProblemContent = {
           detection: "The same canonical URL or publisher article identifier appears under multiple article_id values in the top-100 leaderboard",
           mitigation: "Patch URL normalizer rules, merge duplicate counts through a ClickHouse batch job, and redeploy the canonicalization service",
         },
+        {
+          scenario: "Redis leaderboard loss",
+          detection: "Redis health checks fail or top-K reads return empty sorted sets",
+          mitigation: "Restore Flink pane state from the latest checkpoint, republish all 4,284 boards, and serve stale cached responses meanwhile",
+        },
       ],
       costDrivers: [
-        "Kafka storage for 1B events per day at 100 bytes per event, totaling 100 GB logical event data daily before Kafka replication and storage overhead with a 7 day retention window",
+        "Kafka storage for 1B events per day at 100 bytes per event, which is 100 GB logical per day and 2.1 TB for a 7 day window with 3 replicas",
         "ClickHouse columnar storage for exact share event history and SummingMergeTree materialized views",
-        "Flink streaming cluster compute sized to process 100K peak events per second",
-        "Redis memory footprint depends on the number of active window, region, and category contexts plus published candidate counts. Exact sizing must include ZSET member and key overhead.",
+        "Flink pane state, about 3.46 GB for 30d at 5 minute granularity or about 394 MB after hourly compaction (288 MB hourly plus the live 24 hours), plus checkpoints",
+        "Redis memory of about 43 MB for 4,284 boards, so the leaderboard tier is cheap and the write path is the cost",
       ],
       multiRegion:
         "Ingest share events in regional Kafka clusters and merge the global leaderboard in the primary region every 60 seconds. Serve regional top-K queries from local Redis leaderboard copies. The regional views can be slightly fresher than the merged global view, which intentionally uses eventual consistency across regions.",
@@ -598,7 +655,7 @@ export const content: ProblemContent = {
               <Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">
                 Top K Rankings System
               </Link>{" "}
-              problem because both architectures rely on the min-heap streaming pattern while handling different payload types.
+              problem because both fold an event stream through Kafka and Flink into precomputed Redis sorted sets. This one counts in fixed panes and nominates candidates with Space-Saving, where the base problem uses a Count-Min Sketch with a min-heap.
             </p>
           </div>
           <ul>
@@ -638,7 +695,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Share events per day and the volume of independent leaderboard views drive Flink partitioning and Redis memory sizing. At billions of shares, exact counters for every active article create large O(N) state, which makes it essential to justify bounded approximation algorithms like Space-Saving or Count-Min Sketch early in the conversation.
+            Share events per day and the volume of independent leaderboard views drive Flink partitioning and Redis memory sizing. At billions of shares, exact counters for every active article create large O(N) state, which makes it essential to justify bounded approximation algorithms like Space-Saving or Count-Min Sketch early in the conversation. The table sizes pane state first and then shows hourly compaction, which turns the 3.46 GB for 30 days into 288 MB of hourly panes, or about 394 MB with the newest 24 hours kept as 5 minute panes.
           </p>
           <CapacityTable rows={capacityRows} />
         </>
@@ -674,28 +731,28 @@ export const content: ProblemContent = {
               Pane based counting turns the high volume share stream into fixed 5 minute summaries that can be reused across the 1 hour, 24 hour, 7 day, and 30 day leaderboard windows. Because 100K share events per second cannot trigger global sorts on demand, the platform maintains pane state and derives bounded candidate sets before publishing rankings to Redis.
             </p>
             <p>
-              Fixed tumbling windows suffer from artificial cliff effects at window boundaries. In contrast, pane based counting divides time into discrete 5 minute buckets, enabling 1 hour, 24 hour, 7 day, and 30 day leaderboards to be computed as running sums of recent panes. To conserve memory, only articles that register meaningful velocity enter the active candidate set. This threshold is a heuristic and must be validated against the 5% accuracy target because it can exclude low velocity articles whose shares accumulate across panes.
+              Fixed tumbling windows suffer from artificial cliff effects at window boundaries. In contrast, pane based counting divides time into discrete 5 minute buckets, enabling 1 hour, 24 hour, 7 day, and 30 day leaderboards to be computed as running sums of recent panes. To conserve memory, only articles that register meaningful velocity enter the active candidate set. The threshold is a heuristic. An article just under it adds at most 9 shares per pane, which stays far below a global top 100 boundary, but a sparse region and category context needs a lower threshold. Validate it against the 5% accuracy target. After 24 hours, panes are also added into hourly panes, so the 7d and 30d boards use 168 and 720 panes and move on hourly boundaries.
             </p>
             <CodeBlock language="yaml" code={paneCountingCode} />
           </section>
           <section>
             <h3>Approximate Top-K: Space-Saving Algorithm</h3>
             <p>
-              Tracking exact per-article counters across 10M unique URLs per day creates O(N) state, and the memory multiplies across regions, categories, windows, and retention horizons. The Space-Saving algorithm addresses this by maintaining a fixed candidate set of 1,000 entries for each active 5 minute pane and leaderboard context while bounding frequency overestimation. The reference implementation scans 1,000 entries and therefore runs in O(K) per update. A production min-heap implementation can reduce update work to O(log K). When a pane closes, its bounded candidate summary feeds the window aggregator, which merges candidates from the recent panes for the 1h, 24h, 7d, and 30d views. We combine this approximation with hourly ClickHouse reconciliation for the published top-100 leaderboard. The 1,000 candidate capacity is an illustrative starting point. The 5% accuracy target is a product and measurement SLA, not a universal Space-Saving guarantee, so the pipeline must validate observed error against the target and increase candidate capacity or refine candidates when needed.
+              Tracking exact per-article counters across 10M unique URLs per day creates O(N) state, and the memory multiplies across regions, categories, windows, and retention horizons. The Space-Saving algorithm addresses this by maintaining a fixed candidate set of 1,000 entries for each active 5 minute pane and leaderboard context while bounding frequency overestimation. The reference implementation scans 1,000 entries and therefore runs in O(K) per update. A production min-heap implementation can reduce update work to O(log K). When a pane closes, its bounded candidate summary feeds the window aggregator, which merges candidates from the recent panes for the 1h, 24h, 7d, and 30d views. We combine this approximation with hourly ClickHouse reconciliation for the published top-100 leaderboard. One summary of 1,000 entries at 100 bytes is 100 KB, and its overestimation is bounded by the pane's event count divided by 1,000, about 3.5K for an average global pane. The summary only nominates candidates, and their published scores are recomputed from exact pane counters. The 1,000 candidate capacity is an illustrative starting point. The 5% accuracy target is a product and measurement SLA, not a universal Space-Saving guarantee, so the pipeline must validate observed error against the target and increase candidate capacity or refine candidates when needed.
             </p>
             <CodeBlock language="typescript" code={spaceSavingCode} />
           </section>
           <section>
             <h3>Viral Article: Single Key Hot Spot</h3>
             <p>
-              A viral article can become an early hotspot when 1M shares arrive within 10 minutes and concentrate counter updates on one Redis key and one Flink keyed task. The scenario averages about 1.7K shares per second for that article, so the operational threshold is a tuning trigger for burstiness rather than a claim that the average rate itself exceeds the threshold. The gateway can coalesce serving-counter updates for 1 second while raw share events remain durable in Kafka. Sustained hotspots can instead shard the counter across 8 deterministic sub-keys using hash(event_id) modulo 8, then sum the partial counts in a second aggregation stage. Monitoring tracks per-key QPS and can trigger sharding when an article exceeds an operational threshold such as 10K operations per minute. The threshold is a tuning heuristic rather than a universal limit.
+              A viral article can become an early hotspot when 1M shares arrive within 10 minutes and concentrate counter updates on one Redis key and one Flink keyed task. That averages about 1.7K shares per second for one article, which a single Flink task and a single Redis key can absorb. The first fix is therefore cheap: gateways coalesce the live share counter updates for 1 second, which collapses them into one INCRBY per gateway per second, while raw share events remain durable in Kafka. The dangerous case is an article near 20K shares per second, a fifth of the 100K peak. Monitoring triggers sharding when one article stays above 5K events per second for 30 seconds. It then splits the counter across 8 deterministic sub-keys using hash(event_id) modulo 8 and sums the partial counts in a second aggregation stage. The 5K trigger is a tuning heuristic rather than a universal limit.
             </p>
             <CodeBlock language="yaml" code={hotKeyMitigationCode} />
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>
-              The Kafka event bus decouples asynchronous ingestion from downstream processing consumers, including window counters, top-K sketch aggregators, and persistent ClickHouse writers. Partitioning topics by article_id preserves in-order delivery for each article in the baseline unsalted path, while checkpointed Flink state preserves the required recovery point across worker restarts. Hot-key sharding intentionally relaxes global per-article ordering because counting is commutative.
+              The Kafka event bus decouples asynchronous ingestion from downstream processing consumers, including window counters, top-K sketch aggregators, and persistent ClickHouse writers. At 100 GB per day the 7 day log is 700 GB, or 2.1 TB with 3 replicas. Partitioning topics by article_id preserves in-order delivery for each article in the baseline unsalted path, while checkpointed Flink state preserves the required recovery point across worker restarts. Hot-key sharding intentionally relaxes global per-article ordering because counting is commutative.
             </p>
             <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
@@ -819,13 +876,13 @@ export const content: ProblemContent = {
                 <Link prefetch={false} href="/system-design/problems/43-trending-topics" className="content-internal-link">
                   Trending Topics
                 </Link>
-                : Optimizes for share velocity and sudden bursts using z-score computations on hashtags, whereas this design computes cumulative share volumes across tumbling and sliding windows.
+                : Optimizes for share velocity and sudden bursts using z-score computations on hashtags, whereas this design computes cumulative share volumes over rolling windows built from 5 minute panes.
               </li>
               <li>
                 <Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">
                   Top K Rankings System
                 </Link>
-                : Explores global e-commerce and app store bestseller rankings using parallelized min-heap merge operators.
+                : The base problem this one varies. It ranks app store and e-commerce bestsellers with a Count-Min Sketch and one min-heap per board, where this design uses Space-Saving summaries over fixed panes.
               </li>
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">
@@ -860,17 +917,17 @@ export const content: ProblemContent = {
                 </p>
                 <ul className="minute-cut-list">
                   <li>Normalize URLs before counting by removing known tracking parameters and handling short link resolution safely (5 min).</li>
-                  <li>Establish sliding time windows over the last 24 hours with decay to prioritize active engagement (6 min).</li>
+                  <li>Count in 5 minute panes and sum them into the 1h, 24h, 7d and 30d windows (6 min).</li>
                   <li>Implement the Space-Saving sketch or Count-Min Sketch for bounded approximate streaming counts (5 min).</li>
                   <li>Deploy spam detection heuristics on share velocity anomalies to filter out coordinated bots (5 min).</li>
                   <li>Penalize and quarantine articles where more than 80% of shares originate from low-diversity accounts (4 min).</li>
                 </ul>
               </li>
               <li>Normalize URLs before counting by stripping tracking parameters, expanding short links, and converting hostnames to lowercase because otherwise shares for the same article split across multiple identifiers.</li>
-              <li>Use pane based windows for 24 hour and longer rankings, and apply time decay only where the product requirement calls for recency weighting rather than lifetime totals.</li>
+              <li>Use pane based windows for every ranking window, compact panes older than 24 hours into hourly panes to cap memory, and apply time decay on the same panes only where the product wants recency weighting.</li>
               <li>Apply Space-Saving or Count-Min Sketch for approximate per-article counts. The reference Space-Saving implementation is O(K) per event because it scans the candidate set, while a heap-backed implementation can approach O(log K). This avoids an O(N log N) global sort on every share event.</li>
               <li>Run spam detection on share velocity anomalies because organic growth builds gradually, whereas malicious bot campaigns jump abruptly from 0 to 100K shares within minutes.</li>
-              <li>Penalize articles when more than 80% of shares originate from fewer than 50 unique accounts or from accounts that were created less than 7 days ago.</li>
+              <li>Penalize articles when more than 80% of shares originate from fewer than 50 unique accounts or when more than half of the sharers registered within the past 7 days.</li>
               <li>Publish virality stage transitions through Kafka events to trigger automated CDN edge cache prewarming and editorial newsroom alerts.</li>
               <li>Quantify ingest scale: 100K shares/sec multiplied by 100 bytes per event yields approximately 10 MB/s of logical event payload throughput, before Kafka protocol overhead, replication, and storage overhead. With 64 partitions, that is approximately 1,563 events/sec per partition on average, but partition sizing must still account for uneven article popularity and hot keys.</li>
               <li>Highlight the common architectural pitfall of executing an exact global sort on every share event, which causes memory and CPU consumption to explode once the catalog exceeds 10M entries.</li>

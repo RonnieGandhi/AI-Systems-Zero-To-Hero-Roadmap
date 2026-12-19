@@ -4,7 +4,7 @@ export const architectureAscii = `
 │                                                                                       │
 │  ┌───────────────────────┐                  ┌──────────────────────────────────────┐  │
 │  │ Search Nearby         │                  │ Nearby Friends                       │  │
-│  │ Businesses (REST)     │                  │ (WebSocket, real time)               │  │
+│  │ Businesses (REST)     │                  │ (WebSocket, ping every 4 s)          │  │
 │  └───────────┬───────────┘                  └──────────────────┬───────────────────┘  │
 └──────────────┼─────────────────────────────────────────────────┼──────────────────────┘
                │                                                 │
@@ -14,71 +14,62 @@ export const architectureAscii = `
 └──────────────┬─────────────────────────────────────────────────┬──────────────────────┘
                │                                                 │
       ┌────────▼──────────────────┐                    ┌─────────▼────────────────────┐
-      │ Proximity Search Service  │                    │ Nearby Friends Service       │
-      │                           │                    │                              │
-      │ 1. Parse lat/lng/radius   │                    │ • Persistent WebSocket       │
-      │ 2. Compute GeoHash        │                    │ • Receive location every 4s  │
-      │ 3. Find covering cells    │                    │ • Write regional Redis GEO   │
-      │ 4. Query GeoHash index    │                    │   by city + GeoHash prefix   │
-      │ 5. Category + text filter │                    │ • Query nearby candidates    │
-      │ 6. Haversine exact filter │                    │ • Intersect friend set       │
-      │ 7. Rank results           │                    │ • Push nearby results        │
-      │ 8. Redis → MySQL hydrate  │                    │ • 15s expiry + disconnect    │
-      │    on cache miss          │                    │   cleanup                    │
+      │ Proximity Search Service  │                    │ Nearby Friends Gateway       │
+      │ (16 servers, ~1 ms CPU    │                    │ (stateful, 4 s refresh)      │
+      │  per query)               │                    │                              │
+      │ 1. Parse lat/lng/radius   │                    │ • Keeps last prefix and the  │
+      │ 2. Pick GeoHash length    │                    │   friend set per session     │
+      │    from the radius        │                    │ • Ping: one Lua call, add    │
+      │ 3. Home cell + 8 neighbors│                    │   to new prefix, then        │
+      │    or the covering set    │                    │   remove from the old one    │
+      │ 4. Category + text filter │                    │ • Query prefix keys, no      │
+      │ 5. Haversine exact filter │                    │   COUNT cut, then friend     │
+      │ 6. Score, sort, page of 20│                    │   set intersection           │
+      │ 7. Hydrate: local cache,  │                    │ • Push nearby friends        │
+      │    Redis, then MySQL      │                    │ • Distance rounded to 100 m  │
       └───────────┬───────────────┘                    └─────────────┬────────────────┘
                   │                                                  │
-                  │                                                  │
       ┌───────────▼──────────────────────┐               ┌───────────▼─────────────────┐
-      │ Production GeoHash Index         │               │ Regional Redis GEO          │
-      │ (dedicated search servers)       │               │                             │
-      │                                  │               │ city + GeoHash prefix       │
-      │ • Compact business_id +          │               │ spatial shards              │
-      │   coordinates + searchable data  │               │                             │
-      │ • Radius dependent covering      │               │ GEOADD / GEOSEARCH          │
-      │   cells: 9 if radius <= the      │               │ 15s expiry index            │
-      │   shorter cell edge, else more   │               │ stale member cleanup        │
-      │ • 5 km at length 5: up to a 5x5  │               │                             │
-      │   block or the covering set      │               │ Candidate locations are     │
-      │ • Exact Haversine second pass    │               │ intersected with the user's │
-      │ • ~6.4 GB compact entries/full   │               │ friend set                  │
-      │   replica for 200M businesses    │               └──────────────┬──────────────┘
-      │                                  │                              │
-      │ Alternative: in memory QuadTree  │                              │
-      │ for highly uneven density        │                              │
-      └──────────────┬───────────────────┘                              │
-                     │                                                  │
-                     │ business metadata                                │ friend membership
-                     │ hydration                                        │
-                     ▼                                                  ▼
-      ┌──────────────────────────────┐                    ┌──────────────────────────────┐
-      │ Redis Business Cache         │                    │ Friend Set / Membership      │
-      │                              │                    │                              │
-      │ biz:{business_id}            │                    │ Used to filter spatial       │
-      │ Hash: name, category, lat,   │                    │ candidates to actual friends │
-      │ lng, avg_rating, review_count│                    │                              │
-      │ TTL: 3600s                   │                    └──────────────────────────────┘
+      │ In-memory GeoHash index          │               │ Redis GEO, ~50 primaries    │
+      │ (full regional copy per server)  │               │ + 2 read replicas each      │
+      │                                  │               │                             │
+      │ • Sorted 32 B entries by         │               │ geo:{9q8y} (length 4 prefix)│
+      │   category + 8 char geohash      │               │ geo_expiry:{9q8y}           │
+      │ • 6.4 GB for all 200M businesses │               │                             │
+      │ • 9 cells if radius <= shorter   │               │ 50K pings/s per primary     │
+      │   cell edge, else covering set   │               │ 15 s expiry, 1 s sweeper    │
+      │ • 5 km at length 5: up to 16     │               │ Hot key splits into its 32  │
+      │   cells, ~2,300 fetched, ~590    │               │ length 5 children           │
+      │   inside the circle              │               │                             │
+      │ Alternative: in-memory QuadTree  │               └─────────────────────────────┘
+      └──────────────┬───────────────────┘
+                     │ profile hydration (20 per query)
+                     ▼
+      ┌──────────────────────────────┐
+      │ Redis Business Cache         │
+      │                              │
+      │ biz:{business_id}            │
+      │ Hash: name, category, lat,   │
+      │ lng, avg_rating, review_count│
+      │ TTL: 3600s, ~8 nodes         │
       └──────────────┬───────────────┘
                      │ cache miss
                      ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │                              MYSQL SOURCE OF TRUTH                                     │
 │                                                                                        │
-│ • Businesses + metadata + GeoHash                                                      │
+│ • Businesses + metadata + 8 char geohash (200M rows, 200 GB)                           │
 │ • Reviews + rating_sum + review_count + avg_rating                                     │
 │ • Business lifecycle / is_active                                                       │
-│ • Durable business records                                                             │
-│ • Reviews co-located with business_id shard                                            │
+│ • Primary plus multi-AZ read replicas                                                  │
 └──────────────────────────────────────┬─────────────────────────────────────────────────┘
                                        │
-                                       │ Debezium CDC
+                                       │ Debezium CDC (~12 events/s)
                                        ▼
                               ┌──────────────────────┐
                               │       Kafka          │
                               │   business-changes   │
-                              │                      │
-                              │ • INSERT             │
-                              │ • UPDATE             │
-                              │ • DELETE             │
+                              │   16 partitions      │
                               │                      │
                               │ RF = 3               │
                               │ min ISR = 2          │
@@ -88,23 +79,22 @@ export const architectureAscii = `
                            │                           │
                            ▼                           ▼
                 ┌──────────────────────┐    ┌────────────────────────┐
-                │ GeoHash Index        │    │ Redis Business Cache   │
-                │ Updater              │    │ Invalidation           │
-                │                      │    │                        │
-                │ • INSERT → add cell  │    │  Invalidate biz:{id}   │
-                │ • UPDATE → move      │    │  on relevant changes   │
-                │   old cell → new     │    │                        │
-                │ • metadata refresh   │    └────────────────────────┘
-                │ • DELETE → remove    │
-                │   from cell          │
+                │ Index updater on     │    │ Redis cache            │
+                │ every search server  │    │ invalidation           │
+                │ (own consumer group) │    │                        │
+                │ • INSERT: add entry  │    │  Invalidate biz:{id}   │
+                │ • MOVE: old cell to  │    │  on relevant changes   │
+                │   new cell           │    └────────────────────────┘
+                │ • UPDATE: refresh    │
+                │ • DELETE: remove     │
                 └──────────────────────┘
 
 Business search:
-GeoHash Index → candidate filtering → Haversine → ranking → Redis/MySQL hydration
+GeoHash cells -> category/text filter -> Haversine -> score -> hydrate (cache, Redis, MySQL)
 
 Nearby Friends:
-WebSocket → regional Redis GEO → spatial candidates → friend-set intersection → results
+WebSocket ping -> Redis GEO prefix key -> candidates -> friend-set intersection -> rounded distances
 
-Production GeoHash rebuild:
-MySQL consistent snapshot + CDC position → build replacement index → replay CDC → cut over
+Index rebuild (nightly, ~5 min):
+MySQL snapshot + CDC position -> build replacement index -> replay CDC -> swap
 `;

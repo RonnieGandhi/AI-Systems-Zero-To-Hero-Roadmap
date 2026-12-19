@@ -34,13 +34,13 @@ const tableDataDelivery = [
   {
     "guarantee": "Exactly-Once",
     "mechanic": "Combines idempotent producers, transactional commits, and deduplication tables.",
-    "overhead": "Extremely high performance penalty, and requires strict distributed coordinator blocks."
+    "overhead": "Real performance cost from coordination, and the guarantee holds only inside a system that supports it (for example Kafka transactions between Kafka topics). Across external systems it is usually at-least-once plus idempotent consumers."
   }
 ];
 
 const tableUsage = [
   {
-    "system": "Amazon Order Processing",
+    "system": "E-commerce Order Processing",
     "queue": "RabbitMQ / SQS (Message Queue)",
     "rationale": "Checkout triggers background invoicing, email alerts, and packing tasks asynchronously, keeping checkout latencies low."
   },
@@ -106,7 +106,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⏱️ Visibility Timeout</p>
-              <p className="text-xs mt-1">When a consumer pulls a message, the broker hides it from other consumers for a set period. If no ACK is received before timeout, the broker restores visibility.</p>
+              <p className="text-xs mt-1">In SQS, when a consumer pulls a message the broker hides it from other consumers for a set period, and if no delete or ACK arrives before the timeout the message becomes visible again. RabbitMQ gets a similar effect by requeuing unacknowledged messages when the consumer's channel closes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">💀 Dead-Letter Queue (DLQ)</p>
@@ -199,8 +199,8 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Poison messages, queue backlog, and duplicate delivery are queue interview staples, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">☠️ The Poison Pill Blockade</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A corrupted message payload (e.g. invalid JSON) triggers parser exceptions inside consumer workers. The worker crashes without sending an ACK. The broker redelivers the message to worker B, which also crashes. The queue blocks indefinitely.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Enforce strict **Dead-Letter Queue (DLQ)** retry counts (e.g., max 3 delivery attempts). On fourth fail, move the payload to a DLQ for offline analysis.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A corrupted message payload (e.g. invalid JSON) triggers parser exceptions inside consumer workers. The worker crashes without sending an ACK. The broker redelivers the message to worker B, which also crashes. In a strictly ordered queue, or while the message keeps being redelivered, it stalls the consumers working on it and wastes retries.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Enforce strict **Dead-Letter Queue (DLQ)** retry counts (e.g., a maximum of 3 delivery attempts). After the third failed attempt, move the payload to a DLQ for offline analysis.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -228,11 +228,11 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Use a queue when work exceeds ~200 ms or producers must not block on slow consumers:</p>
+          <p className="text-sm mb-2">Use a queue when work is too slow for the request path (roughly 200 ms or more) or producers must not block on slow consumers:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Message Queues When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>You need to offload processing tasks that take longer than 50 milliseconds from the synchronous API request path.</li>
+              <li>You need to offload processing tasks that take roughly 200 milliseconds or more from the synchronous API request path.</li>
               <li>You must shield downstream transactional databases from high-concurrency peak traffic spikes.</li>
               <li>You want to decouple microservice boundaries, enabling services to emit events without waiting for downstreams.</li>
             </ul>
@@ -260,10 +260,10 @@ export const content: ConceptContent = {
           <p className="text-sm">Enforcing strict First-In-First-Out (FIFO) message ordering across distributed queue fleets (like AWS SQS FIFO) introduces significant scaling constraints:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li>To guarantee ordering, the queue cannot distribute tasks randomly across workers.</li>
-            <li>Messages are grouped into **Message Groups** via a hashing key (e.g. `user_id`).</li>
-            <li>The broker routes all messages inside a specific group to a *single* worker thread sequentially, blocking subsequent tasks until the active message is ACKed.</li>
+            <li>Producers tag each message with a <strong>Message Group ID</strong> (e.g. a <code>user_id</code>), and ordering is guaranteed only within a group.</li>
+            <li>While a message from a group is in flight, SQS does not hand out later messages from the same group, so each group is processed in order. Different groups can be processed in parallel.</li>
           </ol>
-          <p className="text-sm"><strong>Design warning:</strong> SQS FIFO caps throughput per message group to roughly one consumer thread (~300 QPS without batching). Use strict ordering only when out-of-order processing is unacceptable.</p>
+          <p className="text-sm"><strong>Design warning:</strong> Ordered processing serializes work inside each group, so parallelism comes from having many groups. Standard SQS FIFO queues are limited to 300 API calls per second per action (up to 3,000 messages per second with batching of 10), and a high-throughput FIFO mode raises that, so check current AWS quotas. Use strict ordering only when out-of-order processing is unacceptable.</p>
 
           <h3>Task Queue vs Event Log</h3>
           <p className="text-sm">Message queues like RabbitMQ and SQS are optimized for task distribution, where a message is usually consumed once and deleted. Event logs like Kafka retain messages for replay and multiple consumer groups, which is better when several services need the same stream or you need an audit trail. For interview checkout flows and background jobs, a task queue is the default, and you should mention Kafka when you need durable ordered streams at high volume (see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>).</p>

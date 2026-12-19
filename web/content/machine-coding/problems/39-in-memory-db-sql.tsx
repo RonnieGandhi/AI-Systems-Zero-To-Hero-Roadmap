@@ -322,6 +322,14 @@ public class Main {
         }
 
         System.out.println("Count after rollback: " + users.getRawRows().size());
+
+        // 5. DELETE with a predicate, then prove the primary key index was cleaned
+        users.delete(row -> (Integer) row.get("age") < 25);
+        System.out.println("Count after delete (age < 25): " + users.getRawRows().size());
+        Map<String, Object> r3Again = new HashMap<>();
+        r3Again.put("id", 3); r3Again.put("name", "Charlie"); r3Again.put("age", 22);
+        users.insert(r3Again);
+        System.out.println("Count after re-inserting id 3: " + users.getRawRows().size());
     }
 }
 `;
@@ -430,6 +438,23 @@ export class Table {
     });
   }
 
+  public delete(predicate: (row: Record<string, any>) => boolean): void {
+    for (let i = this.rows.length - 1; i >= 0; i--) {
+      const row = this.rows[i];
+      if (!predicate(row)) continue;
+      this.rows.splice(i, 1);
+      this.indexes.forEach((idxMap, colName) => {
+        const val = row[colName];
+        if (val === undefined || val === null) return;
+        const indexedRows = idxMap.get(val);
+        if (!indexedRows) return;
+        const pos = indexedRows.indexOf(row);
+        if (pos >= 0) indexedRows.splice(pos, 1);
+        if (indexedRows.length === 0) idxMap.delete(val);
+      });
+    }
+  }
+
   public getRawRows(): Record<string, any>[] {
     return this.rows.map(r => ({ ...r }));
   }
@@ -531,6 +556,11 @@ export function runDriver(): void {
   }
 
   console.log("Count after rollback: " + users.getRawRows().length);
+
+  users.delete((row) => (row.age ?? 0) < 25);
+  console.log("Count after delete (age < 25): " + users.getRawRows().length);
+  users.insert({ id: 3, name: "Charlie", age: 22 });
+  console.log("Count after re-inserting id 3: " + users.getRawRows().length);
 }
 
 runDriver();
@@ -619,6 +649,25 @@ class Table:
                     raise TypeError(f"Invalid type for {col_name}. Expected integer.")
                 if col.type == ColumnType.STRING and not isinstance(val, str):
                     raise TypeError(f"Invalid type for {col_name}. Expected string.")
+
+    def delete(self, predicate: Callable[[Dict[str, Any]], bool]):
+        with self._lock:
+            survivors = []
+            for row in self.rows:
+                if not predicate(row):
+                    survivors.append(row)
+                    continue
+                for col_name, idx_map in self.indexes.items():
+                    val = row.get(col_name)
+                    if val is None:
+                        continue
+                    indexed_rows = idx_map.get(val)
+                    if indexed_rows is None:
+                        continue
+                    indexed_rows[:] = [r for r in indexed_rows if r is not row]
+                    if not indexed_rows:
+                        del idx_map[val]
+            self.rows[:] = survivors
 
     def get_raw_rows(self) -> List[Dict[str, Any]]:
         with self._lock:
@@ -729,6 +778,11 @@ if __name__ == "__main__":
         tx.rollback()
 
     print(f"Count after rollback: {len(users.get_raw_rows())}")
+
+    users.delete(lambda row: row.get("age", 0) < 25)
+    print(f"Count after delete (age < 25): {len(users.get_raw_rows())}")
+    users.insert({"id": 3, "name": "Charlie", "age": 22})
+    print(f"Count after re-inserting id 3: {len(users.get_raw_rows())}")
 `;
 
 export const content: ProblemContent = {
@@ -752,6 +806,45 @@ export const content: ProblemContent = {
       "Secondary hash indexes on chosen columns so equality WHERE clauses skip the full scan.",
       "Swap a hash index for a sorted tree map to serve range predicates and ORDER BY.",
       "Snapshot only the tables a transaction touches to cut rollback memory on large databases.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "You add a secondary index on age. What changes in Table and what does it buy?",
+        answer: "addColumn only creates an index for the primary key today. Add a method such as createIndex(column) that builds a map from value to row list under the write lock, and insert and delete already loop over every key in the indexes map, so they keep it current. The real gain needs select to accept an equality condition and read the index instead of scanning rows. The cost is memory and slower writes.",
+        level: "senior",
+      },
+      {
+        question: "Does the primary key index make select fast today?",
+        answer: "No. Table.select always walks the whole rows list and applies the Predicate, because a predicate is an opaque lambda that the table cannot inspect. The indexes map only serves the duplicate key check in insert. To use it, select needs a structured condition such as column equals value, so it can look up the list in indexes and skip the scan. Lambdas stay for the other filters.",
+        level: "senior",
+      },
+      {
+        question: "Rollback calls restoreRows. What can go wrong if the restore fails halfway?",
+        answer: "restoreRows clears rows and every index, then calls insert for each backup row. If one insert throws, for example a type check, the table stays half filled and the remaining rows are lost, because the old state is already cleared. Build new rows and index maps in local variables first, then swap them in under the write lock. The cost is double memory during the swap.",
+        level: "senior",
+      },
+      {
+        question: "Two threads each run a Transaction on the same Database. What happens?",
+        answer: "Each Transaction.begin copies all table rows through getRawRows and writes go straight to the live tables. If thread A rolls back, restoreRows replaces the rows with A's snapshot and wipes thread B's inserts made since. Also B can read A's uncommitted rows. The blueprint gives rollback, not isolation. A fix is one database level transaction lock, or versioned rows, where each row has a created and deleted version number.",
+        level: "staff",
+      },
+      {
+        question: "Snapshots copy every table at begin. What breaks at a hundred million rows and what do you change?",
+        answer: "begin copies all rows of all tables, so memory and pause time grow with database size, even if a transaction touches one row. Replace snapshots with an undo log in Transaction, where each insert and delete records its inverse and rollback replays them in reverse. That is the same shape as the Command pattern. The cost is that writes must go through the transaction object, not directly to Table.",
+        level: "staff",
+      },
+      {
+        question: "How would you test the duplicate primary key race and the rollback deterministically?",
+        answer: "For the race, start many threads with a CountDownLatch gate that each insert id 1 into Users, and assert exactly one succeeds and getRawRows has one row. For rollback, begin a Transaction, insert id 4, call rollback, and assert the count is back to 3 and that id 4 can be inserted again, which proves the index was cleared too. A failing restore test can use a snapshot with a wrong typed value.",
+        level: "senior",
+      },
+      {
+        question: "Why a read write lock on Table rather than one synchronized block?",
+        answer: "select and getRawRows only read, so many queries can run together under the read lock, while insert, delete and restoreRows take the exclusive write lock. A single synchronized block would serialize all readers. The cost is write starvation risk and more code. The lock also being reentrant is essential, since restoreRows calls insert while it already holds the write lock.",
+        level: "senior",
+      },
     ],
   },
   title: "In-Memory SQL Database",
@@ -860,7 +953,7 @@ In-Memory SQL Database  ·  UML Class Diagram
               <code>Transaction.begin()</code> asks every table for a copy of its rows through <code>getRawRows()</code>, and <code>rollback()</code> hands each copy back to <code>restoreRows()</code>, which also rebuilds the indexes. There are no command objects and no undo log, so commit simply discards the copies.
             </li>
             <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/iterator" className="content-internal-link">Iterator Pattern</Link> (Row Deletion)</strong>:
-              In the Java blueprint, <code>Table.delete</code> walks the row list with an explicit <code>Iterator</code> and calls <code>iterator.remove()</code> on each row that matches the predicate, then drops that row from every index. Removing through the iterator keeps the traversal safe while the list shrinks. The TypeScript and Python blueprints do not include <code>delete</code>.
+              In the Java blueprint, <code>Table.delete</code> walks the row list with an explicit <code>Iterator</code> and calls <code>iterator.remove()</code> on each row that matches the predicate, then drops that row from every index. Removing through the iterator keeps the traversal safe while the list shrinks. The TypeScript and Python blueprints implement the same <code>delete</code> by scanning the rows (backwards in TypeScript, with a survivors list in Python), so the removal is equally safe while the list shrinks.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
               <code>Table</code> manages row storage; <code>Transaction</code> tracks catalog states; <code>Database</code> manages table registers.
@@ -928,7 +1021,7 @@ In-Memory SQL Database  ·  UML Class Diagram
             When multiple threads insert, select, and delete rows in parallel:
           </p>
           <ul>
-            <li><strong>Read-Write Locking</strong>: The Java <code>Table</code> guards its rows, schema and indexes with a <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link>. <code>select</code> and <code>getRawRows</code> take the read lock so queries run in parallel, while <code>addColumn</code>, <code>insert</code>, <code>delete</code> and <code>restoreRows</code> take the write lock. <code>restoreRows</code> calls <code>insert</code> while it holds the write lock, which works because the lock is reentrant. The Python <code>Table</code> uses one reentrant mutex for reads and writes, and the TypeScript blueprint has no lock because it runs on a single thread.</li>
+            <li><strong>Read-Write Locking</strong>: The Java <code>Table</code> guards its rows, schema and indexes with a <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link>. <code>select</code> and <code>getRawRows</code> take the read lock so queries run in parallel, while <code>addColumn</code>, <code>insert</code>, <code>delete</code> and <code>restoreRows</code> take the write lock, so a delete never interleaves with an insert or a select. <code>restoreRows</code> calls <code>insert</code> while it holds the write lock, which works because the lock is reentrant. The Python <code>Table</code> uses one reentrant mutex for reads, inserts and deletes, and the TypeScript blueprint has no lock because it runs on a single thread.</li>
             <li><strong>Snapshots Are For Rollback, Not Isolation</strong>: A transaction writes straight to the live tables and keeps its snapshot only to undo those writes. Another thread can therefore read uncommitted rows, and a rollback also overwrites whatever other threads changed after <code>begin</code>. Real isolation would need versioned rows or a lock held for the whole transaction.</li>
           </ul>
         </div>

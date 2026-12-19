@@ -22,13 +22,13 @@ const ftRows = [
   { concern: "Trie build failure", solution: "Serving instances continue serving the active trie snapshot while alerting on-call engineers, falling back to the last known healthy trie artifact." },
   { concern: "Stale suggestions", solution: "Acceptable during transient delays because users continue receiving relevant suggestions from the hourly core trie snapshot while recent spikes are covered by the 5-minute trending overlay." },
   { concern: "S3 unavailable", solution: "The trie snapshot is cached locally in memory and on local disk across all serving instances, allowing lookups to survive S3 outages." },
-  { concern: "Data pipeline lag", solution: "Consumer lag exceeding 30 minutes triggers an early operational warning alert, while lag exceeding 2 hours triggers severe incident escalation; during pipeline delays, the system safely falls back to suggestions from the active core trie snapshot." },
+  { concern: "Data pipeline lag", solution: "Consumer lag exceeding 30 minutes triggers an early operational warning alert, while lag exceeding 2 hours triggers severe incident escalation, and during pipeline delays, the system safely falls back to suggestions from the active core trie snapshot." },
 ];
 
 const kafkaEventDesign = `topic: search-events
 partitions: 64
 partition_key: normalized_query # preserves per-query ordering for frequency aggregation
-retention: 7 days # streaming replay and recovery; long-term data archived to object storage
+retention: 7 days # streaming replay and recovery, with long-term data archived to object storage
 replication_factor: 3
 min_insync_replicas: 2
 
@@ -62,7 +62,7 @@ serving_path:
 dead_letter_queue:
   topic: search-events-dlq
   max_retries: 3
-  alert_condition: Flink consumer lag exceeds 30 minutes (warning alert; lag >2 hours triggers severe incident escalation)`;
+  alert_condition: Flink consumer lag exceeds 30 minutes (warning alert, while lag >2 hours triggers severe incident escalation)`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -150,7 +150,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "Trie with top-10 per node: how does it work and what is stored?",
-        "answer": "Each trie node represents a character prefix. At each node, store the top 10 (term, frequency) pairs representing the highest-frequency completions from that prefix downward (the general algorithm supports top-K; top-10 is the canonical production setting). Looking up 'appl' traverses nodes a, p, p, and l to return the node's cached top-10 list in O(prefix_length) = O(4) time without requiring a depth-first search traversal at query time. The unpruned logical storage requirement reaches approximately 100M terms x average depth 10 x 10 entries x 30 bytes ≈ 300 GB. Pruning nodes with fewer than 100 descendant terms and partitioning across 6 shard tiers of ~50 GB each keeps each tier well within single-machine RAM limits. During offline index construction, frequency scores are propagated upward and the top-10 lists are computed for each node. The resulting trie is published to S3 as an immutable snapshot. Serving nodes load this immutable snapshot with zero in-place mutation locks, while hourly offline batch jobs publish refreshed versions.",
+        "answer": "Each trie node represents a character prefix. At each node, store the top 10 (term, frequency) pairs representing the highest-frequency completions from that prefix downward (the general algorithm supports top-K, and top-10 is the canonical production setting). Looking up 'appl' traverses nodes a, p, p, and l to return the node's cached top-10 list in O(prefix_length) = O(4) time without requiring a depth-first search traversal at query time. The unpruned logical storage requirement reaches approximately 100M terms x average depth 10 x 10 entries x 30 bytes ≈ 300 GB. Pruning nodes with fewer than 100 descendant terms and partitioning across 6 shard tiers of ~50 GB each keeps each tier well within single-machine RAM limits. During offline index construction, frequency scores are propagated upward and the top-10 lists are computed for each node. The resulting trie is published to S3 as an immutable snapshot. Serving nodes load this immutable snapshot with zero in-place mutation locks, while hourly offline batch jobs publish refreshed versions.",
         "level": "senior"
       },
       {
@@ -254,7 +254,7 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "Trie shard fleet: Canonical baseline requires 6 shard tiers x ~50 GB each x 3 replicas ≈ ~900 GB aggregate serving RAM (before operational buffer); alternative scaled-out enterprise fleets with 4,096 fine-grained shards x 3 replicas x 8 GB RAM reach ~100 TB aggregate RAM for billion-term multi-tenant deployments",
+        "Trie shard fleet: Canonical baseline requires 6 shard tiers x ~50 GB each x 3 replicas ≈ ~900 GB aggregate serving RAM (before operational buffer), while alternative scaled-out enterprise fleets with 4,096 fine-grained shards x 3 replicas x 8 GB RAM reach ~100 TB aggregate RAM for billion-term multi-tenant deployments",
         "Kafka query log ingestion: 350K QPS x 50 bytes = 17.5 MB/sec, representing modest network bandwidth",
         "Batch rebuild compute: hourly and nightly batch jobs aggregating 100M terms",
         "Personalization Redis: 300M users x 20 recent searches x 30 bytes ≈ 180 GB"
@@ -317,7 +317,7 @@ export const content: ProblemContent = {
                 { stage: "API gateway + prefix router", budget: "5 ms", notes: "Authentication, rate limiting, and consistent-hash shard routing" },
                 { stage: "Trie lookup + top-K return", budget: "15 ms", notes: "O(prefix length) lookup querying main immutable trie and trending overlay, returning top-10" },
                 { stage: "Personalization overlay (optional)", budget: "10 ms", notes: "Redis recent-search boost, skipped upon reaching timeout threshold" },
-                { stage: "Network + serialization", budget: "10 ms", notes: "Same-region transport; cross-region network RTT can consume a significant portion of the latency budget, so requests should normally be routed to the nearest healthy region" },
+                { stage: "Network + serialization", budget: "10 ms", notes: "Same-region transport, but cross-region network RTT can consume a significant portion of the latency budget, so requests should normally be routed to the nearest healthy region" },
                 { stage: "Headroom", budget: "10 ms", notes: "Reserved for garbage collection pauses and hot-spot retry backoff" },
               ]}
             />
@@ -357,7 +357,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Trie Data Structure: The Core Algorithm</h3>
             <p>
-              A trie node stores a character, a count of how many times the full path forms a top query, and child pointers. For the prefix "sy", the path traverses root to s, then to y, exposing illustrative completions (truncated to 3 for illustration; concrete production configuration stores top-10):
+              A trie node stores a character, a count of how many times the full path forms a top query, and child pointers. For the prefix "sy", the path traverses root to s, then to y, exposing illustrative completions (truncated to 3 for illustration, while the concrete production configuration stores top-10):
             </p>
             <ul>
               <li>"system": count 50,000</li>
@@ -365,7 +365,7 @@ export const content: ProblemContent = {
               <li>"system architecture": count 5,000</li>
             </ul>
             <p>
-              Each node caches its precomputed top-10 completions (the general algorithm supports top-K; top-10 is the canonical production setting) so a prefix lookup runs in O(prefix length) time rather than executing a subtree traversal. During offline index construction, frequency scores are propagated upward and the top-10 lists are computed for each node. The resulting trie is published as an immutable snapshot, ensuring serving nodes query the trie with zero lock contention and no in-place mutation overhead.
+              Each node caches its precomputed top-10 completions (the general algorithm supports top-K, and top-10 is the canonical production setting) so a prefix lookup runs in O(prefix length) time rather than executing a subtree traversal. During offline index construction, frequency scores are propagated upward and the top-10 lists are computed for each node. The resulting trie is published as an immutable snapshot, ensuring serving nodes query the trie with zero lock contention and no in-place mutation overhead.
             </p>
             <CodeBlock
               language="text"
@@ -718,7 +718,7 @@ string_table:
             <ul>
               <li>When an exact-prefix lookup yields zero suggestions, the service invokes a synchronous but tightly bounded spell-correction fallback.</li>
               <li>The service queries a precomputed 1-edit-distance index (such as SymSpell with pre-indexed deletion neighborhoods) with a strict 5 to 10 ms internal timeout budget.</li>
-              <li>If correction completes within budget, matching suggestions for the corrected prefix are returned; otherwise, the request gracefully degrades and returns an empty list rather than violating the &lt;50ms p99 autocomplete latency SLO.</li>
+              <li>If correction completes within budget, matching suggestions for the corrected prefix are returned. Otherwise, the request gracefully degrades and returns an empty list rather than violating the &lt;50ms p99 autocomplete latency SLO.</li>
               <li>For example, an input of "systm desi" corrects to "system desi" within 8ms to surface suggestions for "system design".</li>
             </ul>
           </section>

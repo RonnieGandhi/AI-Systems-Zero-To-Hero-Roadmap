@@ -69,6 +69,32 @@ function ProblemContentInner({
     isSystemDesign: section === "system-design",
   });
 
+  if (content.lldDepth && section === "machine-coding") {
+    const probes = content.lldDepth.probes;
+    const depthSection: NormalizedSection = {
+      type: "additional-considerations",
+      title: "Interview Probes and Follow-ups",
+      icon: "🎯",
+      content: (
+        <div className="stack-md">
+          <p>Questions an interviewer asks once the basic design works, with the answer that points at this blueprint.</p>
+          {probes.map((p) => (
+            <div key={p.question}>
+              <h3>
+                {p.question} <span className="text-sm text-[var(--text-secondary)]">({p.level})</span>
+              </h3>
+              <p>{p.answer}</p>
+            </div>
+          ))}
+        </div>
+      ),
+      defaultOpen: false,
+      wrapperClass: "problem-section-default",
+    };
+    const at = sections.findIndex((s) => s.type === "code-blueprint");
+    sections = at === -1 ? [...sections, depthSection] : [...sections.slice(0, at), depthSection, ...sections.slice(at)];
+  }
+
   const relatedSlugs = allowRelatedConcepts ? (content.relatedConcepts || []) : [];
   if (relatedSlugs.length > 0) {
     const meta = HLD_SECTION_META["related-concepts"]!;

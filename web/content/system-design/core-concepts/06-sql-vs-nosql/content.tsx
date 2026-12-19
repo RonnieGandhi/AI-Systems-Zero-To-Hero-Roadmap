@@ -12,7 +12,7 @@ const tableDatabaseStyles = [
     "style": "Relational (SQL)",
     "schema": "Strictly typed tabular schemas",
     "tx": "Full ACID transaction support",
-    "scaling": "Vertical scaling (rely on read replicas for reads)"
+    "scaling": "Vertical scaling first, read replicas for reads, application-level or distributed-SQL sharding for writes"
   },
   {
     "style": "Key-Value NoSQL",
@@ -23,20 +23,20 @@ const tableDatabaseStyles = [
   {
     "style": "Wide-Column NoSQL",
     "schema": "Column family groupings",
-    "tx": "Row-level atomicity",
+    "tx": "Row and single-partition atomicity (lightweight transactions for conditional writes)",
     "scaling": "Horizontal masterless ring arrays"
   },
   {
     "style": "Document NoSQL",
     "schema": "Flexible JSON/BSON documents",
-    "tx": "Single-document atomicity",
+    "tx": "Single-document atomicity (MongoDB also offers multi-document transactions at extra cost)",
     "scaling": "Horizontal sharding by document key (MongoDB)"
   },
   {
     "style": "Graph NoSQL",
     "schema": "Nodes and edges with traversals",
     "tx": "Per-edge or per-subgraph updates",
-    "scaling": "Partition by graph neighborhood (Neo4j, Neptune)"
+    "scaling": "Mostly vertical plus read replicas (Neo4j, Neptune), because partitioning a connected graph is hard"
   }
 ];
 
@@ -44,17 +44,17 @@ const tableUsage = [
   {
     "system": "Banking Ledger",
     "db": "PostgreSQL (SQL)",
-    "rationale": "Financial updates demand strict ACID guarantees (Atomic money moves, Isolated records, and durable WAL locks)."
+    "rationale": "Financial updates demand strict ACID guarantees (atomic money moves, isolated concurrent transfers, and durable commits through the write-ahead log)."
   },
   {
     "system": "Uber Driver Tracker",
-    "db": "Cassandra / Redis (NoSQL)",
-    "rationale": "High-velocity coordinate telemetry updates require high-write scaling, eventually matching eventual consistency."
+    "db": "Cassandra / Redis (NoSQL), as an illustrative choice",
+    "rationale": "High-velocity coordinate telemetry needs high write throughput, and a slightly stale location is acceptable, so eventual consistency is fine."
   },
   {
     "system": "Amazon Shopping Cart",
-    "db": "DynamoDB (NoSQL)",
-    "rationale": "Predictable latency, decentralized write availability, and absolute resilience override transaction relationships."
+    "db": "Dynamo-style store such as DynamoDB (NoSQL)",
+    "rationale": "The original Dynamo paper was built for the cart: an always-writable store with predictable latency, where availability matters more than strict cross-item consistency."
   }
 ];
 
@@ -64,7 +64,7 @@ const tableTradeoffs = [
     "cost": "**Horizontal Scaling Walls** (splitting tables across multiple nodes requires distributed joins and 2PC coordination)"
   },
   {
-    "benefit": "**Scalable Write Concurrency** (wide-column systems bypass locking completely using append-only LSM-trees, scaling linearly)",
+    "benefit": "**Scalable Write Concurrency** (wide-column systems use append-only LSM-tree writes and partitioned data, so write throughput scales roughly with node count)",
     "cost": "**Limited Query Flexibility** (unable to join tables on-the-fly, so you must pre-denormalize data schemas per read pattern)"
   }
 ];
@@ -201,14 +201,14 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">These failure modes appear when we pick the wrong engine for the access pattern, so we name them early:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐌 The Relational Join Collapse</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Executing queries with multiple nested tables `JOIN` statements scales quadratically. As tables hit millions of rows, joins trigger disk table scans, locking the database engine.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Queries that chain many <code>JOIN</code> clauses get expensive as tables grow. Without good indexes the planner falls back to large scans and sorts, which burn I/O and CPU and can starve other queries.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Implement strict indexing, pre-denormalize hot read columns, or offload heavy join lookups to a caching layer.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🛑 NoSQL Eventual Consistency Drift</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Distributed NoSQL stores (like Cassandra) rely on asynchronous replication across nodes. Readers querying different nodes immediately after a write can read stale data.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Enforce QUORUM read/write consistency settings (W + R &gt; N) inside Cassandra when strong consistency is required.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Enforce QUORUM read/write consistency settings (W + R &gt; N) inside Cassandra when you need reads to see the latest acknowledged write. This is not full linearizability, which needs lightweight transactions.</p>
           </div>
         </div>
       )
@@ -235,7 +235,7 @@ export const content: ConceptContent = {
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Database Selection When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
               <li>You are designing payment ledgers, inventory trackers, or booking systems where transactions MUST be ACID compliant.</li>
-              <li>You must scale to handle write volumes exceeding 50,000 QPS (wide-column LSM append-only databases).</li>
+              <li>You must scale to handle write volumes beyond what one tuned primary sustains (often tens of thousands of writes per second depending on hardware and row size), where wide-column LSM databases or sharding become candidates.</li>
               <li>You need to store unstructured logs, chat histories, dynamic product properties, or document indexes.</li>
             </ul>
           </div>
@@ -259,7 +259,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>ACID vs BASE Paradigms</h3>
-          <p className="text-sm">Databases represent two opposing design philosophies on the CAP theorem spectrum:</p>
+          <p className="text-sm">Databases lean toward two design philosophies, which loosely line up with the consistency versus availability trade-off in the CAP theorem:</p>
           
           <h4>1. ACID (SQL Baseline)</h4>
           <ul className="list-disc pl-4 text-xs space-y-1">
@@ -278,7 +278,7 @@ export const content: ConceptContent = {
           <p className="text-sm">Select ACID when consistency is absolute, and choose BASE when write availability is the scaling priority.</p>
 
           <h3>Access-Pattern-First Data Modeling</h3>
-          <p className="text-sm">In SQL interviews, candidates often start with entity diagrams (User, Post, Comment) and hope JOINs will work at scale. In NoSQL and high-scale SQL designs, flip the process: **list every read and write query first**, then design tables around those access paths.</p>
+          <p className="text-sm">In SQL interviews, candidates often start with entity diagrams (User, Post, Comment) and hope JOINs will work at scale. In NoSQL and high-scale SQL designs, flip the process: <strong>list every read and write query first</strong>, then design tables around those access paths.</p>
 
           <h4>1. Start from Queries, Not Entities</h4>
           <p className="text-sm">Write down the hot paths before drawing schemas: &quot;fetch user timeline by user_id sorted by created_at DESC&quot;, &quot;lookup order by order_id&quot;, &quot;list products in category X under $50&quot;. Each distinct query pattern may need its own physical storage layout, because one normalized table cannot serve all of them efficiently at billion-row scale.</p>
@@ -287,7 +287,7 @@ export const content: ConceptContent = {
           <p className="text-sm">If a feed query joins Users, Posts, and LikeCounts on every page load, precompute and embed like_count and author_name directly into the Post row or a feed-specific table. You pay extra write amplification on each like, but you eliminate a three-table JOIN on every read, which is the classic read-heavy trade-off.</p>
 
           <h4>3. Composite Keys for Wide-Column Stores</h4>
-          <p className="text-sm">In Cassandra or DynamoDB, the partition key determines which node holds the data, and the sort key orders rows within that partition. Design the composite key to match your query: <strong>(user_id, created_at)</strong> for a per-user timeline, <strong>(category_id, price)</strong> for category-sorted product browse. A query that does not include the partition key triggers a full cluster scan, which is a design failure rather than a tuning problem.</p>
+          <p className="text-sm">In Cassandra or DynamoDB, the partition key determines which node holds the data, and the sort key orders rows within that partition. Design the composite key to match your query: <strong>(user_id, created_at)</strong> for a per-user timeline, <strong>(category_id, price)</strong> for category-sorted product browse. A query that does not include the partition key needs a full scan or a secondary index (DynamoDB Query requires the partition key, and Cassandra rejects such queries unless you add ALLOW FILTERING), which is a design failure rather than a tuning problem.</p>
           <CodeBlock language="sql" code={"-- Timeline table: one query, one table\nPRIMARY KEY ((user_id), created_at, post_id)\n-- resolves to:\nSELECT * FROM timeline WHERE user_id = ? ORDER BY created_at DESC LIMIT 20;\n\n-- Separate table for the inverse query (posts by hashtag)\nPRIMARY KEY ((hashtag), created_at, post_id)"} />
 
           <h4>4. When to Duplicate Data Across Tables</h4>

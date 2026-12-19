@@ -16,7 +16,7 @@ export const diagram1 = `
                      └─────────┬────────┘    └─────────┬────────┘
                                │ read                  │ read
                      ┌─────────┴───────────────────────┴─────────┐
-                     ▼ write (cache miss)                          ▼ read
+                     ▼ read (hit path)                            ▼ read (miss path)
           ┌─────────────────────┐                     ┌─────────────────────┐
           │ Cache (Redis Fleet) │                     │ Read Replicas (xN)  │
           └─────────────────────┘                     └──────────┬──────────┘
@@ -24,9 +24,9 @@ export const diagram1 = `
                      └────────────────────┬───────────────────────┘
                                           ▼
                                ┌─────────────────────┐
-                               │ Primary DB (Writes)   │
+                               │ Primary DB (Writes) │
                                └──────────┬──────────┘
-                                          │ WAL replication
+                                          │ async replication (e.g. WAL shipping)
                                           ▼
                                ┌─────────────────────┐
                                │  Secondary Replicas │

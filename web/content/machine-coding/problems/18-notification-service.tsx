@@ -8,7 +8,7 @@ export const title = "Notification Service";
 export const summary = "Design a multi-channel notification service supporting push, SMS, and email delivery with priority routing strategies, rate limiting, message decorators, and delivery tracking.";
 export const category = "Infrastructure";
 export const difficulty = 3;
-export const keyFocus = "Simple Factory, Strategy Pattern, Decorator Pattern, Rate Limiting";
+export const keyFocus = "Simple Factory, Adapter Pattern, Strategy Pattern, Decorator Pattern, Rate Limiting";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -143,33 +143,67 @@ interface NotificationChannel {
     boolean send(SendableNotification notification);
 }
 
-class SMSChannel implements NotificationChannel {
-    public boolean send(SendableNotification n) {
-        System.out.println("[SMS Gateway] Sending to " + n.getRecipient() + ": " + n.getContent());
-        return true;
+// ─── ADAPTER PATTERN: THREE VENDOR SDKS WITH INCOMPATIBLE SHAPES ──────────────
+class TwilioLikeClient {
+    private final AtomicInteger sequence = new AtomicInteger();
+    public String createMessage(String to, String body) {
+        System.out.println("[Twilio] createMessage to=" + to + " body=" + body);
+        return "SM-" + sequence.incrementAndGet();
     }
 }
 
-class EmailChannel implements NotificationChannel {
-    public boolean send(SendableNotification n) {
-        System.out.println("[Email Gateway] Sending to " + n.getRecipient() + ": " + n.getContent());
-        return true;
+class ApnsLikeClient {
+    public int push(String deviceToken, String payloadJson) {
+        System.out.println("[APNs] push token=" + deviceToken + " payload=" + payloadJson);
+        return 200;
     }
 }
 
-class PushChannel implements NotificationChannel {
+class SmtpLikeClient {
+    public int send(String from, String to, String subject, String html) {
+        System.out.println("[SMTP] from=" + from + " to=" + to + " subject=" + subject + " html=" + html);
+        return 250;
+    }
+}
+
+class TwilioSmsAdapter implements NotificationChannel {
+    private final TwilioLikeClient client;
+    public TwilioSmsAdapter(TwilioLikeClient client) { this.client = client; }
+    @Override
     public boolean send(SendableNotification n) {
-        System.out.println("[Push Gateway] Sending to " + n.getRecipient() + ": " + n.getContent());
-        return true;
+        String sid = client.createMessage(n.getRecipient(), n.getContent());
+        return sid != null && !sid.isEmpty();
+    }
+}
+
+class ApnsPushAdapter implements NotificationChannel {
+    private final ApnsLikeClient client;
+    public ApnsPushAdapter(ApnsLikeClient client) { this.client = client; }
+    @Override
+    public boolean send(SendableNotification n) {
+        String escaped = n.getContent().replace("\\\\", "\\\\\\\\").replace("\\"", "\\\\\\"");
+        String payload = "{\\"aps\\":{\\"alert\\":\\"" + escaped + "\\"}}";
+        return client.push(n.getRecipient(), payload) == 200;
+    }
+}
+
+class SmtpEmailAdapter implements NotificationChannel {
+    private final SmtpLikeClient client;
+    private final String fromAddress;
+    public SmtpEmailAdapter(SmtpLikeClient client, String fromAddress) {
+        this.client = client;
+        this.fromAddress = fromAddress;
+    }
+    @Override
+    public boolean send(SendableNotification n) {
+        return client.send(fromAddress, n.getRecipient(), "Notification", "<p>" + n.getContent() + "</p>") == 250;
     }
 }
 
 class ChannelFactory {
     private static final Map<ChannelType, NotificationChannel> channels = new ConcurrentHashMap<>();
-    static {
-        channels.put(ChannelType.SMS, new SMSChannel());
-        channels.put(ChannelType.EMAIL, new EmailChannel());
-        channels.put(ChannelType.PUSH, new PushChannel());
+    public static void register(ChannelType type, NotificationChannel channel) {
+        channels.put(type, channel);
     }
     public static NotificationChannel getChannel(ChannelType type) {
         return channels.get(type);
@@ -240,6 +274,10 @@ class NotificationService {
 public class Main {
     public static void main(String[] args) throws InterruptedException {
         System.out.println("=== Notification Service Concurrent Driver ===");
+        // Each adapter wraps one vendor SDK behind the common NotificationChannel interface.
+        ChannelFactory.register(ChannelType.SMS, new TwilioSmsAdapter(new TwilioLikeClient()));
+        ChannelFactory.register(ChannelType.PUSH, new ApnsPushAdapter(new ApnsLikeClient()));
+        ChannelFactory.register(ChannelType.EMAIL, new SmtpEmailAdapter(new SmtpLikeClient(), "noreply@example.com"));
         NotificationService service = new NotificationService(new CostEffectiveRouting());
 
         SendableNotification n1 = new SimpleNotification("MSG-001", "+15550199", "Your OTP is 4829", ChannelType.SMS, Priority.URGENT);
@@ -354,33 +392,58 @@ export interface NotificationChannel {
   send(notification: SendableNotification): boolean;
 }
 
-export class SMSChannel implements NotificationChannel {
-  public send(n: SendableNotification): boolean {
-    console.log(\`[SMS Gateway] Sending to \${n.recipient}: \${n.content}\`);
-    return true;
+// ─── ADAPTER PATTERN: THREE VENDOR SDKS WITH INCOMPATIBLE SHAPES ────────────
+export class TwilioLikeClient {
+  private sequence = 0;
+  public createMessage(to: string, body: string): string {
+    console.log(\`[Twilio] createMessage to=\${to} body=\${body}\`);
+    return \`SM-\${++this.sequence}\`;
   }
 }
 
-export class EmailChannel implements NotificationChannel {
-  public send(n: SendableNotification): boolean {
-    console.log(\`[Email Gateway] Sending to \${n.recipient}: \${n.content}\`);
-    return true;
+export class ApnsLikeClient {
+  public push(deviceToken: string, payloadJson: string): number {
+    console.log(\`[APNs] push token=\${deviceToken} payload=\${payloadJson}\`);
+    return 200;
   }
 }
 
-export class PushChannel implements NotificationChannel {
+export class SmtpLikeClient {
+  public send(from: string, to: string, subject: string, html: string): number {
+    console.log(\`[SMTP] from=\${from} to=\${to} subject=\${subject} html=\${html}\`);
+    return 250;
+  }
+}
+
+export class TwilioSmsAdapter implements NotificationChannel {
+  constructor(private readonly client: TwilioLikeClient) {}
   public send(n: SendableNotification): boolean {
-    console.log(\`[Push Gateway] Sending to \${n.recipient}: \${n.content}\`);
-    return true;
+    const sid = this.client.createMessage(n.recipient, n.content);
+    return sid.length > 0;
+  }
+}
+
+export class ApnsPushAdapter implements NotificationChannel {
+  constructor(private readonly client: ApnsLikeClient) {}
+  public send(n: SendableNotification): boolean {
+    const payload = JSON.stringify({ aps: { alert: n.content } });
+    return this.client.push(n.recipient, payload) === 200;
+  }
+}
+
+export class SmtpEmailAdapter implements NotificationChannel {
+  constructor(private readonly client: SmtpLikeClient, private readonly fromAddress: string) {}
+  public send(n: SendableNotification): boolean {
+    return this.client.send(this.fromAddress, n.recipient, "Notification", \`<p>\${n.content}</p>\`) === 250;
   }
 }
 
 export class ChannelFactory {
-  private static channels: Map<ChannelType, NotificationChannel> = new Map([
-    [ChannelType.SMS, new SMSChannel()],
-    [ChannelType.EMAIL, new EmailChannel()],
-    [ChannelType.PUSH, new PushChannel()]
-  ]);
+  private static channels: Map<ChannelType, NotificationChannel> = new Map();
+
+  public static register(type: ChannelType, channel: NotificationChannel): void {
+    this.channels.set(type, channel);
+  }
 
   public static getChannel(type: ChannelType): NotificationChannel {
     return this.channels.get(type)!;
@@ -440,6 +503,10 @@ export class NotificationService {
 
 export function runDriver(): void {
   console.log("=== Notification Service TS Simulation ===");
+  // Each adapter wraps one vendor SDK behind the common NotificationChannel interface.
+  ChannelFactory.register(ChannelType.SMS, new TwilioSmsAdapter(new TwilioLikeClient()));
+  ChannelFactory.register(ChannelType.PUSH, new ApnsPushAdapter(new ApnsLikeClient()));
+  ChannelFactory.register(ChannelType.EMAIL, new SmtpEmailAdapter(new SmtpLikeClient(), "noreply@example.com"));
   const service = new NotificationService(new CostEffectiveRouting());
 
   const n1 = new SimpleNotification("TS-MSG-001", "+18880199", "Authentication OTP is 9081", ChannelType.SMS, Priority.URGENT);
@@ -464,6 +531,7 @@ runDriver();
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
 import base64
+import json
 import time
 import threading
 from enum import IntEnum
@@ -560,27 +628,57 @@ class TokenBucketRateLimiter:
 class NotificationChannel:
     def send(self, n: SendableNotification) -> bool: pass
 
-class SMSChannel(NotificationChannel):
-    def send(self, n: SendableNotification) -> bool:
-        print(f"[SMS Gateway] Sending to {n.get_recipient()}: {n.get_content()}")
-        return True
+# ─── ADAPTER PATTERN: THREE VENDOR SDKS WITH INCOMPATIBLE SHAPES ─────────────
+class TwilioLikeClient:
+    def __init__(self):
+        self._sequence = 0
 
-class EmailChannel(NotificationChannel):
-    def send(self, n: SendableNotification) -> bool:
-        print(f"[Email Gateway] Sending to {n.get_recipient()}: {n.get_content()}")
-        return True
+    def create_message(self, to: str, body: str) -> str:
+        print(f"[Twilio] create_message to={to} body={body}")
+        self._sequence += 1
+        return f"SM-{self._sequence}"
 
-class PushChannel(NotificationChannel):
+class ApnsLikeClient:
+    def push(self, device_token: str, payload_json: str) -> int:
+        print(f"[APNs] push token={device_token} payload={payload_json}")
+        return 200
+
+class SmtpLikeClient:
+    def send(self, from_addr: str, to: str, subject: str, html: str) -> int:
+        print(f"[SMTP] from={from_addr} to={to} subject={subject} html={html}")
+        return 250
+
+class TwilioSmsAdapter(NotificationChannel):
+    def __init__(self, client: TwilioLikeClient):
+        self.client = client
+
     def send(self, n: SendableNotification) -> bool:
-        print(f"[Push Gateway] Sending to {n.get_recipient()}: {n.get_content()}")
-        return True
+        sid = self.client.create_message(n.get_recipient(), n.get_content())
+        return bool(sid)
+
+class ApnsPushAdapter(NotificationChannel):
+    def __init__(self, client: ApnsLikeClient):
+        self.client = client
+
+    def send(self, n: SendableNotification) -> bool:
+        payload = json.dumps({"aps": {"alert": n.get_content()}})
+        return self.client.push(n.get_recipient(), payload) == 200
+
+class SmtpEmailAdapter(NotificationChannel):
+    def __init__(self, client: SmtpLikeClient, from_address: str):
+        self.client = client
+        self.from_address = from_address
+
+    def send(self, n: SendableNotification) -> bool:
+        return self.client.send(self.from_address, n.get_recipient(), "Notification", f"<p>{n.get_content()}</p>") == 250
 
 class ChannelFactory:
-    _channels = {
-        ChannelType.SMS: SMSChannel(),
-        ChannelType.EMAIL: EmailChannel(),
-        ChannelType.PUSH: PushChannel()
-    }
+    _channels = {}
+
+    @classmethod
+    def register(cls, channel_type: ChannelType, channel: NotificationChannel) -> None:
+        cls._channels[channel_type] = channel
+
     @classmethod
     def get_channel(cls, channel_type: ChannelType) -> NotificationChannel:
         return cls._channels[channel_type]
@@ -630,6 +728,10 @@ class NotificationService:
         self.running = False
 
 if __name__ == "__main__":
+    # Each adapter wraps one vendor SDK behind the common NotificationChannel interface.
+    ChannelFactory.register(ChannelType.SMS, TwilioSmsAdapter(TwilioLikeClient()))
+    ChannelFactory.register(ChannelType.PUSH, ApnsPushAdapter(ApnsLikeClient()))
+    ChannelFactory.register(ChannelType.EMAIL, SmtpEmailAdapter(SmtpLikeClient(), "noreply@example.com"))
     service = NotificationService(CostEffectiveRouting())
     n1 = SimpleNotification("PY-MSG-001", "+14440199", "Live code check OTP: 1982", ChannelType.SMS, Priority.URGENT)
     n2 = SimpleNotification("PY-MSG-002", "charlie@example.com", "Server alarm alert", ChannelType.EMAIL, Priority.HIGH)
@@ -653,19 +755,60 @@ export const content: ProblemContent = {
       "RoutingStrategy",
       "ChannelFactory",
       "NotificationChannel",
+      "TwilioSmsAdapter",
       "TokenBucketRateLimiter",
     ],
     patterns: [
       { pattern: "Decorator", where: "`EncryptedNotificationDecorator` and `TrackingNotificationDecorator` wrap a `SendableNotification` and stack in any order." },
       { pattern: "Strategy", where: "`RoutingStrategy` picks the channel, for example `CostEffectiveRouting` or `PushPreferredRouting`." },
-      { pattern: "Factory", where: "`ChannelFactory` maps a `ChannelType` to `SMSChannel`, `EmailChannel` or `PushChannel`." },
+      { pattern: "Adapter", where: "`TwilioSmsAdapter`, `ApnsPushAdapter` and `SmtpEmailAdapter` wrap three differently shaped vendor clients behind `send(n)`." },
+      { pattern: "Factory", where: "`ChannelFactory` maps a `ChannelType` to the registered adapter for that channel." },
     ],
     keyIdea: "The token bucket refills lazily from the clock on each acquire, so there is no timer thread. An empty bucket re-queues the message instead of dropping it, which keeps dispatch rate-safe and lossless.",
     hazard: "Duplicate sends and over-spent tokens under concurrent workers. `idempotencyStore.add(id)` on a `ConcurrentHashMap.newKeySet()` rejects repeats, and `tryAcquire()` is `synchronized`, so refill and decrement are atomic.",
     extensions: [
       "Retry failed sends with backoff and a max attempt count before parking on the dead-letter queue.",
       "A per-channel `TokenBucketRateLimiter`, so SMS and Email gateways throttle independently.",
-      "Add a Slack or WhatsApp channel as one more `NotificationChannel` plus one `ChannelFactory` map entry.",
+      "Add a Slack or WhatsApp channel as one more adapter over its SDK plus one `ChannelFactory.register` call.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants a WhatsApp channel. What do you add and what stays untouched?",
+        answer: "Add WHATSAPP to ChannelType, write a WhatsAppAdapter that implements NotificationChannel and wraps the vendor client, and call ChannelFactory.register once at startup. NotificationService, TokenBucketRateLimiter and the decorators stay as they are, and a routing strategy only changes if it should pick the new channel. The failure mode is forgetting the register call, because ChannelFactory.getChannel then returns null and the worker hits a NullPointerException.",
+        level: "senior",
+      },
+      {
+        question: "What happens to a worker thread when a vendor client throws or a channel is missing?",
+        answer: "processQueue only catches InterruptedException. An unchecked exception from channel.send, or a null channel from ChannelFactory, escapes the loop and ends that worker, and the executor does not restart it. The notification in hand is lost, not sent to the dead letter queue. Wrap the send in a try catch that treats exceptions as failures and adds to deadLetterQueue, and check for a null channel explicitly.",
+        level: "senior",
+      },
+      {
+        question: "Why does the order of EncryptedNotificationDecorator and TrackingNotificationDecorator matter?",
+        answer: "Each decorator overrides getContent and wraps the one inside it. In the driver, Tracking wraps Encrypted, so the output is the encrypted text followed by the plain TrackingRef, which stays readable by the vendor. Reversing the order would encrypt the tracking reference too. Because all other getters delegate to the wrapped object, the id, recipient and priority never change, so idempotency and queue ordering are unaffected.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the rate limiter and the retry on an empty bucket deterministically?",
+        answer: "TokenBucketRateLimiter reads System.currentTimeMillis in its constructor and in refill, so inject a clock supplier and advance it by hand. Assert that five tryAcquire calls pass, the sixth fails, and one more passes after 500 ms. For the service, register a fake NotificationChannel in ChannelFactory that counts calls and records order. Note that ChannelFactory is static, so each test must register again and clear state.",
+        level: "senior",
+      },
+      {
+        question: "A send fails and goes to the dead letter queue. Can the caller resubmit it?",
+        answer: "Not as written. submitNotification calls idempotencyStore.add on the id before delivery, and nothing ever removes the id, so a resubmit of the same id is rejected as a duplicate even though delivery never happened. Remove the id when the message lands on deadLetterQueue, or store a state per id such as QUEUED, SENT or FAILED and only reject QUEUED and SENT. The set also grows without bound, so it needs a TTL.",
+        level: "staff",
+      },
+      {
+        question: "Does the rate limiter treat priorities fairly when the bucket is empty?",
+        answer: "No. A worker that fails tryAcquire offers the notification back into the PriorityBlockingQueue, sleeps 100 ms and loops. The message keeps its priority, so an URGENT item is retried first, which is good. But the limiter is one global bucket, so a flood of NORMAL emails can use every token and delay an OTP SMS. Use a per channel bucket, or reserve tokens for URGENT, as the cost is more configuration.",
+        level: "staff",
+      },
+      {
+        question: "The service moves to many instances. Which in-memory pieces break?",
+        answer: "Three pieces are local. The idempotencyStore would let the same id through on each instance, so use a shared set with an atomic add, such as Redis SETNX with a TTL. The PriorityBlockingQueue loses messages on a crash, so use a durable broker. The TokenBucketRateLimiter would allow N times the vendor limit, so it needs a shared counter. All of this is behind existing seams, so the adapters stay the same.",
+        level: "staff",
+      },
     ],
   },
   title: "Notification Service",
@@ -690,7 +833,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Explicit Boundaries (Out-of-Scope)</h3>
             <ul>
-              <li><strong>No Real Network Mail Transport Socket</strong>: Bypasses raw SMTP, Twilio API integrations, or APNS configurations.</li>
+              <li><strong>No Real Network Mail Transport Socket</strong>: The vendor clients are small stand-ins that print instead of opening sockets, so real SMTP, Twilio API, or APNS configuration is out of scope.</li>
               <li><strong>No Dynamic Content Layout Templates</strong>: All template processing, localization, and rich formats reside out-of-scope.</li>
             </ul>
           </section>
@@ -703,7 +846,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service is the hub: it buffers notifications in a priority queue, throttles them through a token-bucket limiter, picks a channel through a routing strategy, and resolves the concrete sender through a factory. Message content is built up through a decorator chain, and every channel, strategy, and notification type sits behind an interface. Every field and method mirrors the code blueprint.</p>
+          <p>The service is the hub: it buffers notifications in a priority queue, throttles them through a token-bucket limiter, picks a channel through a routing strategy, and resolves the concrete sender through a factory. Each sender is an adapter that wraps one vendor SDK client. Message content is built up through a decorator chain, and every channel, strategy, and notification type sits behind an interface. Every field and method mirrors the code blueprint.</p>
           <AsciiDiagram diagram={`
 Notification Service  ·  UML Class Diagram
 ============================================================================================================
@@ -755,10 +898,20 @@ Notification Service  ·  UML Class Diagram
                                                                                                                       ┊
                                                                                                                       ┼───────────────────────┬────────────────┐
                                                                                                                       ┊                       ┊                ┊
-                                                                                                               ┌──────┴─────┐    ┌────────────┴─┐    ┌─────────┴───┐
-                                                                                                               │ SMSChannel │    │ EmailChannel │    │ PushChannel │
-                                                                                                               ├────────────┤    ├──────────────┤    ├─────────────┤
-                                                                                                               └────────────┘    └──────────────┘    └─────────────┘
+                                                                                                          ┌───────────┴──────────┐   ┌────────┴─────────┐   ┌──┴───────────────┐
+                                                                                                          │   TwilioSmsAdapter   │   │ SmtpEmailAdapter │   │ ApnsPushAdapter  │
+                                                                                                          ├──────────────────────┤   ├──────────────────┤   ├──────────────────┤
+                                                                                                          │ - client             │   │ - client         │   │ - client         │
+                                                                                                          │                      │   │ - fromAddress    │   │                  │
+                                                                                                          └───────────┬──────────┘   └────────┬─────────┘   └────────┬─────────┘
+                                                                                                                      │ adapts                │ adapts               │ adapts
+                                                                                                                      ▼                       ▼                      ▼
+                                                                                                          ┌──────────────────────┐   ┌──────────────────┐   ┌──────────────────┐
+                                                                                                          │   TwilioLikeClient   │   │  SmtpLikeClient  │   │  ApnsLikeClient  │
+                                                                                                          ├──────────────────────┤   ├──────────────────┤   ├──────────────────┤
+                                                                                                          │ + createMessage      │   │ + send(from, to, │   │ + push(token,    │
+                                                                                                          │   (to, body): String │   │   subject, html) │   │   payloadJson)   │
+                                                                                                          └──────────────────────┘   └──────────────────┘   └──────────────────┘
 
   ── SendableNotification hierarchy (Decorator) ────────────────────────────────────────────
 
@@ -800,7 +953,8 @@ Notification Service  ·  UML Class Diagram
 `} />
           <ul>
             <li><strong>Decorator enrichment</strong>: <code>NotificationDecorator</code> wraps any <code>SendableNotification</code>, so encryption and tracking stack in any order without new subclasses.</li>
-            <li><strong>Factory-resolved channels</strong>: <code>ChannelFactory</code> maps a <code>ChannelType</code> to a concrete sender, so a new channel is one map entry away.</li>
+            <li><strong>Adapter-wrapped vendor SDKs</strong>: <code>TwilioSmsAdapter</code>, <code>ApnsPushAdapter</code> and <code>SmtpEmailAdapter</code> implement <code>NotificationChannel</code> and hide the three differently shaped vendor clients behind one <code>send(n)</code>.</li>
+            <li><strong>Factory-resolved channels</strong>: <code>ChannelFactory</code> maps a <code>ChannelType</code> to a registered adapter, so a new channel is one <code>register</code> call away.</li>
             <li><strong>Pluggable routing and throttling</strong>: <code>RoutingStrategy</code> chooses the channel and <code>TokenBucketRateLimiter</code> enforces gateway limits, both independent of the service loop.</li>
           </ul>
         </div>
@@ -814,7 +968,10 @@ Notification Service  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Simple Factory (Channel Registry)</strong>:
-              <code>ChannelFactory.getChannel(type)</code> looks a channel up in a map keyed by <code>ChannelType</code>. It is a registry of shared instances and not the Factory Method pattern, because no creator subclass decides which class to build. The design follows the <Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle (OCP)</Link>, since adding a channel such as Slack or WhatsApp takes one new <code>NotificationChannel</code> class and one map entry while the sending loop stays unchanged.
+              <code>ChannelFactory.getChannel(type)</code> looks a channel up in a map keyed by <code>ChannelType</code>. It is a registry of shared instances and not the Factory Method pattern, because no creator subclass decides which class to build. The design follows the <Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle (OCP)</Link>, since adding a channel such as Slack or WhatsApp takes one new adapter class and one <code>register</code> call while the sending loop stays unchanged.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/adapter" className="content-internal-link">Adapter Pattern</Link> (Vendor SDKs)</strong>:
+              The three vendor clients have deliberately incompatible shapes, namely <code>TwilioLikeClient.createMessage(to, body)</code>, <code>ApnsLikeClient.push(deviceToken, payloadJson)</code> and <code>SmtpLikeClient.send(from, to, subject, html)</code>. <code>TwilioSmsAdapter</code>, <code>ApnsPushAdapter</code> and <code>SmtpEmailAdapter</code> each implement <code>NotificationChannel</code>, convert the notification into the arguments their vendor expects, and turn the vendor return value (a message id, HTTP status 200 or SMTP code 250) into the boolean the service understands. The service never sees a vendor type, and swapping a vendor means writing one new adapter.
             </li>
             <li><strong>Decorator Pattern (Message Enrichment)</strong>:
               Enables adding behaviors (like payload encryption or delivery tracking) to notifications dynamically at runtime without subclassing the concrete classes.
@@ -842,7 +999,7 @@ Notification Service  ·  UML Class Diagram
           <ol>
             <li>Submissions are deduplicated by id, then ordered in a priority queue so URGENT drains before NORMAL.</li>
             <li>A worker peeks the head and tries to acquire a token. If the bucket is empty it backs off briefly and retries, leaving the message queued.</li>
-            <li>On success it routes, resolves the channel, and sends. A failed send is parked on a dead-letter queue rather than lost.</li>
+            <li>On success it routes, resolves the channel adapter, and sends through it. A failed send is parked on a dead-letter queue rather than lost.</li>
           </ol>
           <p>Re-queueing on an empty bucket rather than dropping is the subtlety that keeps the system both rate-safe and lossless under load.</p>
         </div>
@@ -863,8 +1020,8 @@ Notification Service  ·  UML Class Diagram
               <ol type="a">
                 <li>Check gateway Rate Limiter. If exhausted, push notification back to queue with transient delay.</li>
                 <li>Evaluate <code>RoutingStrategy</code> to pick target channel.</li>
-                <li>Acquire channel driver using <code>ChannelFactory</code>.</li>
-                <li>Deliver the message. If failed, log and append to Dead Letter Queue (DLQ).</li>
+                <li>Acquire the registered channel adapter using <code>ChannelFactory</code>.</li>
+                <li>Deliver the message through the adapter, which calls its vendor client. If the adapter returns false, log and append to Dead Letter Queue (DLQ).</li>
               </ol>
             </li>
           </ol>
@@ -895,7 +1052,7 @@ Notification Service  ·  UML Class Diagram
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe priority messaging blueprints with decorators, routing, and rate limiting in Java, TypeScript, and Python.</p>
+          <p>Thread-safe priority messaging blueprints with vendor adapters, decorators, routing, and rate limiting in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
             typescript={typescriptCode}
@@ -919,7 +1076,8 @@ Notification Service  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> resolves a channel type to its concrete sender.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/adapter" className="content-internal-link">Adapter</Link> wraps each vendor SDK behind the common channel interface.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> resolves a channel type to its registered adapter.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/decorator" className="content-internal-link">Decorator</Link> enriches message content without subclassing.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes channel routing a swappable policy.</li>
           </ul>

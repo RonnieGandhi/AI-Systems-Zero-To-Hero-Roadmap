@@ -913,6 +913,50 @@ export const content: ProblemContent = {
       "Provably minimum transfers is NP-hard, so offer brute-force subset search only for tiny groups.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Add a shares based split such as 2 parts for Alice and 1 part for Bob. What do you touch?",
+        answer: "I add a SHARES value to SplitType, a ShareSplit subclass of Split holding the weight, and a ShareSplitStrategy that sums the weights and computes each amount like PercentSplitStrategy does, including the floor to cents and remainder to the first split. Then I register it in the static block of ExpenseSplitStrategyFactory. SplitwiseService.addExpense() does not change. The failure mode is forgetting the instanceof check, which PercentSplitStrategy has to reject a wrong Split subtype.",
+        level: "senior",
+      },
+      {
+        question: "Ten dollars split three ways. Walk me through where the missing cent goes.",
+        answer: "EqualSplitStrategy floors 10 divided by 3 to 3.33 for each split, so totalCalculated is 9.99. The difference of 0.01 passes the 0.001 check and is rounded, then added to splits.get(0). The first participant owes 3.34. It is deterministic but slightly unfair to whoever is listed first. A fairer rule would rotate the extra cent, and the sum would still equal the total, which is the real invariant.",
+        level: "senior",
+      },
+      {
+        question: "Two threads call addExpense() together. What exactly is protected and what is not?",
+        answer: "The ReentrantLock in SplitwiseService covers the expenses.add() call and both mirrored updateBalance() calls per split, so no reader of settleUp() sees half a transfer. The strategy call happens before the lock and mutates the Split objects the caller passed. Two threads sharing one split list would corrupt each other's amounts before either takes the lock. Callers must build a fresh list per call.",
+        level: "senior",
+      },
+      {
+        question: "How would you test settleUp() so the plan is deterministic?",
+        answer: "The output order depends on HashMap iteration over netBalances and on heap ties, so a test should not compare exact strings of transfers. I would assert invariants instead. Apply every returned transfer to a copy of the net balances and check each ends within 0.01 of zero, and check the count is at most N minus 1. For fixed examples I use two users or a chain with unique amounts so no tie exists.",
+        level: "senior",
+      },
+      {
+        question: "Why are balances held as double, and what would you change for real money?",
+        answer: "Amounts are double and the code protects itself with floor to cents plus epsilon checks of 0.001 and 0.01 in the strategies and settleUp(). That is a patch over binary rounding. For real money I would store long minor units, or BigDecimal, inside Split and balanceSheet. EqualSplitStrategy then becomes integer division with the remainder spread over the first few splits, and the epsilons disappear. The cost is touching every signature that takes a double.",
+        level: "staff",
+      },
+      {
+        question: "settleUp() holds the one service lock for the whole heap pass. What breaks at 10x group size and what do you do?",
+        answer: "addExpense() calls queue behind settleUp(), which walks all of balanceSheet and runs a heap loop. At large scale that is a latency spike on every write. I would copy the balanceSheet under the lock into a plain map, release it, and run the greedy match on the copy. The plan may be a few expenses stale, which is acceptable for a suggestion. Per group locks would help more than per user locks, which need ordered acquisition.",
+        level: "staff",
+      },
+      {
+        question: "A user pays a settlement transfer in cash. How does the model record it?",
+        answer: "It does not today. settleUp() only returns strings and never changes balanceSheet, so there is no settled state. I would add a recordPayment(from, to, amount) method that takes the same lock and calls updateBalance() in both directions with the opposite sign, and stores a Settlement entry beside the Expense list for audit. A stale plan then needs recomputing, so settleUp() stays a pure function of current balances.",
+        level: "staff",
+      },
+      {
+        question: "Why a Strategy plus Factory for split types and not one switch inside addExpense()?",
+        answer: "A switch would put validation for EXACT sums, PERCENT totals and EQUAL rounding into SplitwiseService, which already owns locking and balance updates. Each new split type would reopen it. With ExpenseSplitStrategy each rule is tested alone with just a split list and a total. The cost is that the Split subclasses and strategies must agree, since PercentSplitStrategy needs PercentSplit objects and throws otherwise.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Splitwise",
   order: 5,
   sections: [

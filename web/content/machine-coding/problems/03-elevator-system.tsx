@@ -473,6 +473,50 @@ export const content: ProblemContent = {
       "Priority or fire-mode requests as a new `Request` field that the cost function weighs.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two hall calls arrive at the same instant. Can both pick the same cabin and does that break anything?",
+        answer: "Yes they can. ElevatorController.requestElevator() calls strategy.selectElevator() and then selected.addRequest() as two separate steps, and the lock lives only inside each Elevator. Two threads can score the same idle cabin and both queue onto it while another cabin sits free. No state is corrupted because addRequest() is synchronized, so the cost is a worse choice, not a crash. To fix it I would hold a controller lock across select and add.",
+        level: "senior",
+      },
+      {
+        question: "Add an out-of-service cabin for maintenance. Which classes change?",
+        answer: "I would add a MAINTENANCE value to Direction or, better, a small status field on Elevator, and expose isAvailable(). Then OptimalDispatchStrategy.selectElevator() skips unavailable cabins before calling calculateCost(). ElevatorController stays untouched, which is the point of the strategy seam. The failure mode is the fallback best != null ? best : elevators.get(0), which could return a dead cabin if all are down, so it must throw instead.",
+        level: "senior",
+      },
+      {
+        question: "Why is the dispatch penalty a magic 100, and what breaks in a 150 floor building?",
+        answer: "The 100 in calculateCost() only works while real distance stays below 100. In a tall building a wrong-direction cabin at distance 5 scores 105 and a same-direction cabin 120 floors away scores 120, so the wrong-way cabin wins. The cost rule then lies. I would make the penalty a constructor value derived from the floor count, or return a two part key of (onTheWay, distance) compared in order.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the reversal path deterministically?",
+        answer: "The design has no clock, since the controller is driven by explicit step() calls. That already makes it deterministic. I would build ElevatorController with one cabin and a fake DispatchStrategy that always returns it, call requestElevator(5, UP) and requestElevator(2, DOWN), then step and assert currentFloor and getDirection() each tick. The key asserts are that the cabin finishes upRequests first and flips to DOWN only when that set empties.",
+        level: "senior",
+      },
+      {
+        question: "A cabin is moving UP and a passenger above it presses a DOWN hall call. What happens, and is it a problem?",
+        answer: "Elevator.addRequest() only receives a floor, not the hall call direction. So floor 8 goes into upRequests and the cabin stops there on the way up even though that passenger wants to go down. The cost function does see the direction and charges the penalty, so another cabin is preferred, but the stop is still served in the wrong sweep. I would pass the Request into the cabin and store hall direction per stop.",
+        level: "staff",
+      },
+      {
+        question: "Why not make Elevator a State Pattern with an IdleState, MovingUpState and DoorsOpenState?",
+        answer: "Right now Elevator.step() has three branches on one Direction enum and no door timing, so state classes would add files without removing logic. The enum is the cheaper fit. I would switch once real states arrive, such as doors open for N ticks, maintenance, or fire recall. Then step() would grow nested ifs on direction plus a door flag, and each state class could own its own transition. The cost is more indirection to read.",
+        level: "staff",
+      },
+      {
+        question: "The building grows to 40 cabins in banks, with hall calls arriving from a separate service. What breaks first?",
+        answer: "Scoring every cabin on each call is a linear scan and each calculateCost() takes two cabin locks through getCurrentFloor() and getDirection(), which can read a floor and a direction from different instants. I would score from a snapshot per cabin and split cabins into banks, with one ElevatorController per bank behind a router. If calls cross a process boundary, the select then add race grows, so the bank owner must serialize assignments.",
+        level: "staff",
+      },
+      {
+        question: "What happens to a request for the floor a cabin is already standing on?",
+        answer: "In Elevator.addRequest() the equal floor branch only prints Doors open and records nothing. If the cabin is IDLE that is fine. If it is moving, say currentFloor is 4 and direction is UP, a call for floor 4 is silently dropped and the passenger is never picked up on this sweep. I would either enqueue it for the return sweep or model door open as a state, so the stop is not lost.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Elevator System",
   order: 3,
   sections: [

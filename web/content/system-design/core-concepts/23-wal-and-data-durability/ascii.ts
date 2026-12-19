@@ -43,8 +43,8 @@ export const diagram2 = `
                 ▼                           ▼
      [ Committed tx in log ]      [ Uncommitted tx in log ]
                 │                           │
-                ▼ REDO                      ▼ UNDO
-     Apply changes to pages        Roll back partial writes
+                ▼ REDO (all logged)         ▼ UNDO (losers only)
+     Repeat history on pages       Roll back partial writes
                 │                           │
                 └─────────────┬─────────────┘
                               ▼

@@ -43,7 +43,7 @@ export const architectureAscii = `
 │  │ Service         │     │ ledger-events │     │ (analytics: daily  │  │
 │  │ (txn receipts,  │<────│ 128 partitions│────>│  volumes, account  │  │
 │  │  low balance    │     │ key=account_id│     │  trends, anomaly   │  │
-│  │  alerts)        │     │               │     │  detection)        │  │
+│  │  alerts)        │     │ retain 30 days│     │  detection)        │  │
 │  └─────────────────┘     └───────┬───────┘     └────────────────────┘  │
 │                                  │ reconciliation consumer group       │
 │  BATCH PROCESSING (nightly):     │                                     │

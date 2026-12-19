@@ -105,7 +105,7 @@ class ShardedLikeService {
 
         // 2. Sharded routing hash index calculation
         ShardedCounter counter = counters.computeIfAbsent(postId, k -> new ShardedCounter(defaultShardCount));
-        int shardIndex = Math.abs(userId.hashCode()) % defaultShardCount;
+        int shardIndex = Math.floorMod(userId.hashCode(), defaultShardCount);
         
         // 3. Increment shard atomically
         counter.increment(shardIndex);
@@ -114,15 +114,14 @@ class ShardedLikeService {
 
     public boolean unlikePost(String userId, String postId) {
         Set<String> likers = postLikesMap.get(postId);
-        if (likers == null || !likers.contains(userId)) {
+        // remove() is atomic, so two racing unlikes cannot both decrement
+        if (likers == null || !likers.remove(userId)) {
             return false; // Cannot unlike what isn't liked
         }
 
-        likers.remove(userId);
-
         ShardedCounter counter = counters.get(postId);
         if (counter != null) {
-            int shardIndex = Math.abs(userId.hashCode()) % defaultShardCount;
+            int shardIndex = Math.floorMod(userId.hashCode(), defaultShardCount);
             counter.decrement(shardIndex);
         }
         return true;
@@ -449,6 +448,45 @@ export const content: ProblemContent = {
       "Publish each `LikeEvent` to a queue so durable storage and notifications consume likes asynchronously.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "The same user double clicks and two request threads call likePost for the same post at once. How do you know the count stays right?",
+        answer: "Both threads get the same concurrent set from postLikesMap.computeIfAbsent. The add call on that set is atomic and returns true for exactly one of them. The loser returns false before it touches ShardedCounter, so only one increment ever happens. The counter is a pure tally and never checks membership. Unlike works the same way through remove. The cost is that correctness lives in the set, so the set is the memory and scaling problem, not the counters.",
+        level: "senior",
+      },
+      {
+        question: "Why not keep one AtomicLong per post, or use a LongAdder, instead of ShardedCounter?",
+        answer: "One AtomicLong makes every like on a celebrity post fight over a single cache line, which is the contention this design avoids. A LongAdder stripes its cells automatically and its sum also adds them up, so it could replace ShardedCounter and make the user hash unnecessary. I would still keep the explicit AtomicLong array in an interview because the shard count is visible and tunable per post. The cost is the manual routing code and an O(shards) sum.",
+        level: "senior",
+      },
+      {
+        question: "How do you test dedup and the rollup without waiting ten seconds for the scheduler?",
+        answer: "rollupAllCounts is public, so a test calls it directly. For dedup, release many threads with a CountDownLatch so they all call likePost with the same user, then assert exactly one returns true and getLikeCountExact is one. For the cache, call rollupAllCounts, add one more like, and assert getLikeCountFast stays old while getLikeCountExact moves. The weak spot is that the constructor builds its own ScheduledExecutorService, so I would inject it to stop the real job firing and printing during tests.",
+        level: "senior",
+      },
+      {
+        question: "One post takes most of the traffic and four shards still contend. How do you give it more shards?",
+        answer: "defaultShardCount is a service constant and both likePost and unlikePost route with it. I would build the hot post's ShardedCounter with a larger size and route by that counter's own shard count, which needs a getter, otherwise the index can run past the array. Growing an existing counter means creating a new one and carrying the old sum into one shard. The exact total survives because sum adds every shard. The cost is a slower exact read, and the swap can lose increments unless writers for that post are paused.",
+        level: "staff",
+      },
+      {
+        question: "Can getLikeCountExact ever return a number that was never true?",
+        answer: "Yes, by a small amount. ShardedCounter.sum loops over the AtomicLong shards one at a time with no lock, so a like on one shard and an unlike on another can be half seen. A like also adds to the set before it increments a shard, so a read in between lags by one. A shard can even go briefly negative when an unlike beats the matching increment. The total converges once the writes finish. A strict snapshot needs a per post read write lock, and every write pays for it.",
+        level: "staff",
+      },
+      {
+        question: "Celebrity posts reach tens of millions of likes and the service runs on many nodes. What breaks first?",
+        answer: "The postLikesMap set breaks first. It keeps every liker id in heap for every post, and each node has its own copy, so duplicates across nodes are not caught. I would move the liker set to a shared store with an atomic add, such as a Redis set or a bitmap keyed by post id, and keep shard counters as keyed values there. The rollup becomes one leader job. Java String hashCode is stable across nodes but Python hash is salted per process, so pick a fixed hash. The cost is a network hop per like.",
+        level: "staff",
+      },
+      {
+        question: "Product wants likes to survive a restart and feed notifications. Where does LikeEvent fit?",
+        answer: "LikeEvent and LikeAction exist in the blueprint but ShardedLikeService never uses them, so all state is in memory today. I would build a LikeEvent inside likePost and unlikePost only after the set update returns true, then publish it to a queue. One consumer writes durable storage and another sends notifications. Publishing after the counter update means a crash can drop the event, so use an outbox write or accept replay and make consumers idempotent by user and post. Startup rebuilds counters by replaying stored events.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Like Count System (Sharded)",
   order: 74,
   sections: [
@@ -556,7 +594,7 @@ Like Count System (Sharded)  ·  UML Class Diagram
           <h3>Deterministic Sharding By User</h3>
           <p>Unlike the random sharding used for pure tallies, a like must be reversible: an unlike has to undo the exact increment it made. The aha moment is to pick the shard deterministically from the user id, so both like and unlike route to the same shard. This spreads contention across shards while guaranteeing a decrement lands on the same counter the increment did, leaving the total exactly correct.</p>
           <h3>Dedup Before Counting</h3>
-          <p>A per-post set of liker ids is the source of truth for membership. Adding to a set returns whether the value was new, so a repeat like is detected in O(1) and never touches a counter. The counter is purely a fast tally; the set guards correctness.</p>
+          <p>A per-post set of liker ids is the source of truth for membership. Adding to a set returns whether the value was new, so a repeat like is detected in O(1) and never touches a counter. The counter is purely a fast tally and the set guards correctness.</p>
           <h3>Exact Versus Fast Reads</h3>
           <p>Summing shards gives an exact count but costs O(shards) per read, which is wasteful when a slightly stale number is fine. So a background rollup periodically sums the shards and caches the total. The fast read returns that cached value in O(1) and accepts eventual consistency, while the exact read still sums live shards when precision matters. Writers never block on either read.</p>
           <ol>
@@ -600,12 +638,14 @@ Like Count System (Sharded)  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            Securing large counter arrays under extreme traffic:
-          </p>
+          <p>The Java blueprint is built for many writer threads hitting one hot post, so every shared structure is either atomic or concurrent.</p>
           <ul>
-            <li><strong>Atomic Operations</strong>: Individual shards use atomic counters to prevent race conditions during high-volume updates.</li>
-            <li><strong>Decoupled Writes</strong>: Hashed sharding routes parallel writes to different variables, minimizing CPU cache-line bouncing and lock contention.</li>
+            <li><strong>Atomic Operations</strong>: Each shard is an <code>AtomicLong</code>, so concurrent increments and decrements never lose an update.</li>
+            <li><strong>Decoupled Writes</strong>: Hashed sharding routes parallel writes to different atomics, which reduces CPU cache-line bouncing and contention.</li>
+            <li><strong>Atomic Dedup</strong>: <code>add()</code> on the concurrent set decides the first like and <code>remove()</code> decides the first unlike, so a duplicate request can never reach a counter twice.</li>
+            <li><strong>Safe Publication</strong>: <code>PostStats</code> fields are <code>volatile</code>, so the single rollup thread publishes totals that readers see immediately. A reader may see a count that is up to one rollup interval stale, which is the accepted eventual consistency.</li>
+            <li><strong>Transient Skew</strong>: A like adds to the set before it increments the shard, so an exact read in between can lag by one. The total always converges once both steps finish.</li>
+            <li><strong>Blueprint Differences</strong>: The TypeScript version relies on the single-threaded event loop and has no scheduler, so you call <code>rollupAllCounts()</code> yourself. The Python version guards the maps with one lock and each shard with its own lock, and also has no scheduler.</li>
           </ul>
         </div>
       ),
@@ -641,7 +681,6 @@ Like Count System (Sharded)  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> splits write sharding, dedup, and rollup.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> frames the exact versus fast read trade-off.</li>
           </ul>
         </div>
       ),

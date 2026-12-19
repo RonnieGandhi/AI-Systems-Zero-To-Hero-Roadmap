@@ -7,14 +7,15 @@ import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "DAU", calculation: "Given", value: "500M" },
-  { metric: "Stories posted / day", calculation: "Given", value: "500M" },
+  { metric: "Stories posted / day", calculation: "Given. 500M ÷ 86,400 = ~5.8K stories/sec on average", value: "500M" },
   { metric: "Story views / day", calculation: "Given", value: "10B" },
   { metric: "Avg story media size", calculation: "Given", value: "2 MB" },
   { metric: "Upload storage / day", calculation: "500M x 2 MB", value: "1 PB logical media volume (24h window)" },
-  { metric: "Average view event rate", calculation: "10B ÷ 86400", value: "~115.7K events/sec" },
-  { metric: "Peak story view requests / sec", calculation: "Scenario peak", value: "200K" },
-  { metric: "Theoretical CDN transfer / day", calculation: "10B x 2 MB", value: "20 PB/day upper bound before cache savings" },
-  { metric: "Storage steady state", calculation: "Given", value: "~1 PB logical raw media (24h window, excluding variants and overhead)" },
+  { metric: "Average view event rate", calculation: "10B ÷ 86,400", value: "~115.7K events/sec" },
+  { metric: "Peak story view requests / sec", calculation: "Scenario peak, about 1.7x the average (200K ÷ 115.7K)", value: "200K" },
+  { metric: "Theoretical CDN transfer / day", calculation: "10B x 2 MB. Average = 20 PB ÷ 86,400 = ~231 GB/s (about 1.9 Tbps)", value: "20 PB/day upper bound before cache savings" },
+  { metric: "Storage steady state", calculation: "One 24h window of uploads. S3 lifecycle works in whole days, so physical storage can briefly reach about 2 PB before deletion catches up", value: "~1 PB logical raw media (24h window, excluding variants and overhead)" },
+  { metric: "Viewer rows / day", calculation: "At most 10B views, minus repeat views of the same story by the same viewer. About 50 bytes per row x 10B = ~500 GB/day, x 3 replicas = ~1.5 TB/day", value: "~500 GB/day logical" },
 ];
 
 const createStoryUploadExample = `POST /api/v1/story-uploads HTTP/1.1
@@ -174,6 +175,7 @@ const storiesSchema = `CREATE TABLE stories (
     processed_media_manifest TEXT,
     media_type  TEXT,
     audience    TEXT,
+    viewer_bucket_count SMALLINT, -- 1 for authors under the 10K follower cutoff, 256 above it
     status      TEXT,        -- processing, ready, failed
     is_deleted  BOOLEAN,
     posted_at   TIMESTAMP,
@@ -181,10 +183,12 @@ const storiesSchema = `CREATE TABLE stories (
     PRIMARY KEY (author_id, story_id)
 ) WITH CLUSTERING ORDER BY (story_id DESC)
   AND default_time_to_live = 86400;
--- Per-write updates preserve the remaining lifetime until expires_at.
+-- A write without USING TTL falls back to the 86400 default and would extend the story.
+-- So every INSERT or UPDATE passes USING TTL = seconds remaining until expires_at.
 
 -- Bucket viewers to avoid a hot Cassandra partition for viral stories.
--- viewer_bucket is derived from a stable hash of viewer_id using 256 buckets.
+-- viewer_bucket = hash(viewer_id) % viewer_bucket_count, where the count is fixed on the story row at creation.
+-- An ordinary story (20 views on average) uses 1 bucket. A story from an author above the cutoff uses 256.
 CREATE TABLE story_viewers (
     story_id      UUID,
     viewer_bucket SMALLINT,
@@ -196,7 +200,7 @@ CREATE TABLE story_viewers (
 
 CREATE TABLE story_reactions (
     story_id        UUID,
-    reaction_bucket SMALLINT,    -- hash(reactor_id) % 256
+    reaction_bucket SMALLINT,    -- hash(reactor_id) % viewer_bucket_count of the story
     reactor_id      UUID,
     reaction        TEXT,
     reacted_at      TIMESTAMP,
@@ -213,7 +217,8 @@ CREATE TABLE story_expiry_queue (
     author_id     UUID,
     PRIMARY KEY ((expiry_bucket, expiry_shard), expires_at, story_id)
 ) WITH default_time_to_live = 172800;
--- expiry_shard = hash(story_id) % 256, allowing the expiry worker to process due buckets incrementally.`;
+-- expiry_shard = hash(story_id) % 256. At 500M stories/day an hour holds ~20.8M stories, so each of the 256 shards
+-- gets ~81K rows per hour, and the expiry worker drains one (bucket, shard) partition at a time.`;
 
 const redisKeyDesign = `Key                                  Type      TTL      Description
 ────────────────────────────────────────────────────────────────────────────────────────────
@@ -353,7 +358,7 @@ export const content: ProblemContent = {
     archetype: "A 24-hour media feed with 10B views a day where `expires_at` is checked on every read and TTLs only reclaim space later.",
     decisions: [
       { choice: "Enforce `expires_at` on every serving path", why: "Cassandra TTL and S3 lifecycle rules delete late, so reads reject any story at or after expiry and stale caches cannot extend it." },
-      { choice: "Kafka by viewer ID into 256 bucketed viewer partitions", why: "`story_id` + `viewer_id` is the idempotency key, and buckets stop a viral story becoming one hot Cassandra partition." },
+      { choice: "Kafka keyed by viewer ID, viewer rows bucketed in Cassandra", why: "`story_id` + `viewer_id` is the idempotency key, and up to 256 buckets per story stop a viral story becoming one hot Cassandra partition." },
       { choice: "Hybrid tray fan-out around a 10,000 follower cutoff", why: "Normal authors push invalidations into follower trays, while celebrities are pulled at tray load to avoid write amplification." },
       { choice: "Publish `story-ready` only after processing and moderation", why: "CDN warm-up and tray fan-out start only for approved media, and Cassandra CDC emits events so there is no dual write." },
     ],
@@ -388,80 +393,112 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     preamble: {
       prompt:
-        "Design Instagram Stories with ephemeral photo and video posts that auto-delete after 24 hours. A daily active user base of 500M posts 500M stories per day, and users view a story tray of followed accounts with unviewed ring indicators.",
+        "Design Instagram Stories. 500M daily active users post 500M photo and video stories a day, each story disappears 24 hours after posting, and the 10B story views a day come from a tray of followed accounts with rings for unviewed stories. Authors see who viewed their story, and a story can be saved to a permanent Highlight.",
       clarifyingQuestions: [
         {
-          question: "Must the story become inaccessible at exactly 24 hours, or is a few minutes of physical cleanup lag acceptable?",
-          why: "Serving authorization can enforce expires_at precisely, while storage cleanup is asynchronous and may require a small operational grace window.",
+          question: "Must a story be unreachable at exactly 24 hours, or is a few minutes of lag acceptable?",
+          why: "Authorization can enforce expires_at exactly on every read, while physical deletion by Cassandra TTL and S3 lifecycle is late by design (S3 lifecycle works in whole days). That lets us promise logical expiry within about 5 minutes and treat physical cleanup as a cost concern.",
         },
         {
-          question: "Does the poster see who viewed their story?",
-          why: "The viewer list generates 10B writes per day, or roughly 115K writes per second, which requires a dedicated high volume asynchronous write path isolated from media serving.",
+          question: "Does the author get a full viewer list, and must it be real time?",
+          why: "A viewer list turns 10B views a day into about 115.7K durable writes per second on average and 200K at peak. That forces a Kafka buffered write path, a dedup key of story and viewer, and bucketed partitions, whereas an approximate counter would not.",
         },
         {
-          question: "How is the story tray ordered, such as pure recency or close friends first?",
-          why: "Combining close friends affinity, interaction score, and unviewed ring state requires a multi signal ranking function rather than a simple timestamp sort.",
+          question: "How is the tray ordered, and does it change per viewer?",
+          why: "Close friends, unviewed state and affinity make the order per-viewer, so the tray cannot be a single shared list per author. It must be assembled per user from a ranked candidate set and cached for a short time.",
         },
         {
-          question: "Do Highlights (pinned stories) opt out of deletion?",
-          why: "Highlights copy media to permanent storage before the 24h TTL fires on the original.",
+          question: "How large do audiences get, and are there accounts with tens of millions of followers?",
+          why: "At 5.8K stories per second on average, pushing to every follower of a celebrity would be a write storm. The follower distribution decides the cutoff (10K here) between push invalidation and pull on read, and the threshold (100K) for CDN pre-warming.",
+        },
+        {
+          question: "Do Highlights live forever, and what happens if the author saves one right before the story expires?",
+          why: "A Highlight is a copy in permanent storage, not a flag on the original. The copy must finish and be verified before the original is reclaimed, so a late save needs a clear failure answer.",
         },
       ],
       inScope: [
-        "24 hour TTL",
-        "Viewer list tracking",
-        "Story ring ordering",
-        "CDN pre warming",
-        "Soft delete",
-        "Capacity estimation with shown math",
+        "24 hour expiry enforced on every read, with TTL and lifecycle rules as physical cleanup",
+        "Upload through signed staging URLs, media processing and moderation gating before story-ready",
+        "Per-viewer ranked story tray with hybrid push and pull fan-out",
+        "Deduplicated view tracking, author-only viewer list and reactions",
+        "Close friends audience with fail-closed authorization and signed CDN URLs",
+        "Early delete and Highlights",
+        "CDN pre-warming and origin protection for large accounts",
       ],
       outOfScope: [
-        "Full ML ranking model training pipeline",
-        "Direct messaging and real time chat",
-        "Ad insertion and monetization",
+        "Training the ML ranking model (the tray uses a scenario scoring formula)",
+        "Direct messaging and real time chat (replies are handed to the messaging service)",
+        "Ads in the story tray",
+        "Story creation tools such as stickers and filters",
       ],
       assumptions: [
-        "500M stories/day, 10B views/day, ~1 PB steady-state storage (24h window)",
-        "Story tray loads in under 300ms, with logical story inaccessibility enforced within 24 hours plus or minus five minutes",
-        "200K peak story view requests/sec",
+        "500M DAU, 500M stories per day (about 5.8K per second) and 10B views per day (about 115.7K per second on average, 200K at peak)",
+        "About 2 MB per story, so 1 PB of raw media rotates through a 24 hour window, before processed variants",
+        "The average story has about 20 views (10B ÷ 500M), but a viral story can have tens of millions",
+        "Tray p99 under 300 ms, playback start under 1 second, and logical inaccessibility within 24 hours plus or minus 5 minutes",
+        "99.99% availability for tray and playback",
       ],
     },
     probes: [
       {
-        question: "How do you enforce 24 hour expiry without a nightly cron?",
+        question: "How do you make a story vanish at exactly 24 hours without a nightly cron?",
         answer:
-          "We enforce story visibility through an explicit expires_at timestamp and use coordinated expiry mechanisms across storage tiers for physical cleanup. The serving path rejects any story at or after expires_at, even if a Redis entry or object remains temporarily. At the database layer, Cassandra story records use a 86400-second default TTL as a guardrail, but each write uses a TTL based on the remaining lifetime until expires_at. Updates preserve that remaining TTL so a soft delete or status update does not accidentally extend retention. Time-Window Compaction Strategy (TWCS) helps reclaim expired TTL data efficiently when the configured time windows align with the write pattern. For media blobs, an S3 lifecycle rule makes /stories/ objects eligible for deletion after 24 hours, but physical object deletion is asynchronous. In memory, Redis metadata and tray keys use TTLs where appropriate, while scored active-story and viewed-state entries are pruned by expires_at. The expiry worker publishes story expired events to invalidate derived indexes and caches, while a sweeper remains only as an operational recovery path. If an author saves a story as a Highlight, the service copies the asset to permanent storage and verifies the copy before the original story expires. At steady state, 500M stories per day averaging 2 MB produce 1 PB of daily rotating logical media volume.",
+          "Visibility is a rule, not a deletion. Every serving path rejects a story when expires_at is at or before now, so a stale Redis entry or a leftover S3 object can never extend it, and signed CDN URLs expire no later than expires_at. Physical cleanup is layered underneath. Cassandra rows carry a TTL, and because a write without USING TTL falls back to the 86400 table default, every write passes the seconds remaining until expires_at so a status update cannot extend retention. TWCS groups data by write time so whole SSTables expire together. S3 lifecycle rules work in whole days, so media can stay for 1 to 2 days, which is why storage can briefly reach about 2 PB and why the rule is a cost control and not a privacy control. A durable expiry queue, bucketed by hour into 256 shards (about 81K stories per shard per hour), feeds a worker that publishes story-expired so derived Redis state is cleaned. A sweeper exists only to repair a missed event.",
         level: "senior",
       },
       {
-        question: "How do you track viewers without blocking the view path?",
+        question: "How do you record 10B views a day without slowing playback, and without double counting?",
         answer:
-          "Tracking 10B views per day requires handling an average of 115.7K events per second asynchronously. When an authorized client starts playback, the service issues a short lived view session and accepts a view beacon only when that session is valid for the viewer and story. The view service then publishes an event to Kafka partitioned by viewer_id to avoid blocking synchronous playback. Each event carries an event_id and view_session_id, and consumers use the story_id + viewer_id pair as the durable idempotency key. Cassandra stores viewers in 256 story-specific buckets, which prevents a viral story from creating one unbounded hot partition. Each viewer row write uses a TTL equal to the remaining lifetime until the parent story's expires_at rather than a fresh 24 hour TTL. Consumer workers batch-write these events and commit Kafka offsets only after the durable write succeeds. For ring state and rapid UI lookups, workers maintain a Redis sorted set keyed as story_viewed:{viewer}:{author}, with each story ID scored by its expires_at and the derived key expiring after 48 hours. Unique view counters use 32 sharded Redis keys per story with a 48 hour TTL so viral content does not create one hot key or unbounded derived-state retention. The counter state is periodically reconciled from Cassandra and Kafka replay can rebuild it after cache loss. When an author requests the viewer list, the service queries the 256 Cassandra buckets with bounded parallelism and merges bucket-local pages using the opaque cursor. The API does not promise a strict global viewed_at ordering, because viewer_id is the Cassandra clustering key used for durable deduplication.",
+          "Playback never waits on tracking. Authorizing a view issues a short-lived view_session_id, and the client beacon is published to Kafka keyed by viewer_id, so repeats from one viewer land on one partition. That is about 115.7K events per second on average and 200K at peak, roughly 3K per second per partition across 64 partitions. Consumers batch writes to Cassandra with story_id plus viewer_id as the primary key, so a replay overwrites the same row instead of adding one, and they commit offsets only after the durable write. Redis holds derived state only, the story_viewed ZSET for ring state and 32 sharded counters per story, which increment only when the viewer was newly added. The trade-off is that counts are eventually consistent and repeat views are not counted, and after a Redis loss the counters are rebuilt from Cassandra or Kafka replay (48 hour retention).",
         level: "senior",
       },
       {
-        question: "What signals order the story tray rings?",
+        question: "Why bucket the viewer table, and how does the author page through viewers?",
         answer:
-          "The ranking engine scores each followed author using the formula: Tray score = interaction_score x recency x unviewed_multiplier x close_friend_multiplier − fatigue. The exact weights are scenario assumptions rather than universal ranking constants. An offline Apache Spark pipeline calculates historical interaction affinity daily from direct messages, profile visits, and likes. Story tray results are cached in Redis under tray:{user_id} with a 5 minute TTL. Unviewed stories from an author receive the highest unviewed multiplier. Close friends receive an explicit 2x close_friend_multiplier based on the author's curated audience list, whose durable source of truth is MySQL with Redis as the low latency cache. A fatigue penalty diminishes the rank of authors whose stories the user skipped three or more times during the trailing week.",
+          "The average story has only about 20 views, but a celebrity story can collect tens of millions, which would turn one (story_id) partition into an unbounded hot partition. The bucket count is fixed on the story row when it is created, 1 for authors under the 10K follower cutoff and 256 above it, because changing the count later would break the dedup key. A 256-bucket story spreads 10M viewer rows at about 50 bytes (500 MB) into about 2 MB per partition. The viewer list queries the buckets with bounded parallelism and merges bucket-local pages behind an opaque cursor, so there is no strict global viewed_at order, because viewer_id is the clustering key that gives deduplication. We trade a global ordering the product does not need for even write spread.",
         level: "senior",
       },
       {
-        question: "How does CDN pre warming avoid origin meltdown on celebrity stories?",
+        question: "Fan-out for the tray: push to every follower, pull on load, or both?",
         answer:
-          "When a story becomes ready, an asynchronous worker enqueues the processed media manifest into a CDN pre warming pipeline. Background jobs pull the asset from the S3 origin and populate selected edge points of presence before the first viewer opens the tray. For celebrity accounts with more than 10M followers, the system can pre warm the top 20 global edge PoPs as an illustrative capacity strategy. Without pre warming, a celebrity upload could theoretically drive up to 200K story view starts per second toward the origin if every request missed the cache and each viewer downloaded the full 2 MB asset. Operational telemetry monitors edge cache miss ratio and origin bandwidth, with the 5% miss-rate threshold treated as a scenario-specific alert heuristic.",
+          "Hybrid, with a cutoff at 10K followers. At 5.8K stories per second and an assumed 300 followers on average, pushing a tray invalidation to every follower would be about 1.7M Redis operations per second if every follower had a cached tray. Only followers with a live tray:{user_id} key need touching, and the story-ready consumer invalidates those and lets the next load rebuild. Above 10K followers nothing is pushed, the author is added to active_stories:{shard} (256 sorted-set shards scored by expires_at), and the tray service resolves them at read time with a batched multi-shard lookup, about 5 ms for 1,000 authors as an illustrative figure. The trade-off is extra read work for users who follow many large accounts, which is why the pull set is bounded and the result is cached for 5 minutes.",
+        level: "senior",
+      },
+      {
+        question: "Why publish story-ready only after processing and moderation, and what if processing fails?",
+        answer:
+          "Creating a story writes a Cassandra row with status processing and Cassandra CDC emits story-uploaded, so there is no dual write between database and Kafka. A media worker transcodes variants and runs moderation, then sets status ready, and CDC emits story-ready only on that transition. Tray fan-out, expiry queue insertion and CDN pre-warming all wait on story-ready, so unapproved media is never distributed. A failure retries 3 times with backoff, then the event goes to story-uploaded-dlq and the row becomes failed. The cost is added latency before a story appears, so lag on the processor consumer group above 2 minutes alerts. The processor also checks that the story has not expired or been deleted before it marks it ready.",
+        level: "senior",
+      },
+      {
+        question: "A celebrity with 20M followers posts. How do you keep the origin alive?",
+        answer:
+          "A 2 MB video fetched by 10M followers is 20 TB, which would reach the origin in minutes if every edge missed. Accounts over 100K followers trigger pre-warming on story-ready, which pushes the processed variants to the top edge PoPs (for example the top 20) before the first tray opens. An origin shield collapses simultaneous misses into one fetch per object, and concurrent origin fetches are rate limited per media key. The alert is a cache miss ratio above 20% on stories under one hour old. The cost is extra egress and storage for pre-warmed copies that may never be played, accepted for the few accounts that cross the threshold. The 100K pre-warm threshold and the 10K fan-out cutoff are separate mechanisms.",
         level: "staff",
       },
       {
-        question: "How do close friends stories differ in privacy and distribution?",
+        question: "How do close friends stories stay private when media sits on a CDN?",
         answer:
-          "Close friends membership has a durable MySQL source of truth, with versioned Redis sets used as the fast authorization cache. When an author posts with visibility set to close_friends, the tray and playback services authorize the caller against the current membership version rather than trusting client side filtering. To prevent unauthorized media access, CDN media URLs use short lived signed tokens whose expiration is no later than the story's expires_at. Because an already-issued signed URL is not universally revocable, immediate removal requires very short token lifetimes or an additional CDN authorization and revocation layer. If an author deletes a story before the 24 hour mark, a soft delete sets is_deleted to true and emits an invalidation event through Kafka to purge follower tray caches immediately. The playback path checks status, is_deleted, expires_at, and audience before returning a signed URL. When an author pins a story as a Highlight, the service copies the asset into permanent object storage and verifies the copy before bypassing the original story's 24 hour lifecycle.",
+          "Membership lives in MySQL with a per-author membership_version, and Redis holds a versioned authorization cache. Every tray assembly and playback request authorizes against the current version, falls back to MySQL on a miss or mismatch, and fails closed if membership cannot be verified. Media URLs are short-lived signed tokens that never outlive expires_at. A signed URL already issued cannot be revoked, so removing a friend takes effect for new requests immediately but an in-flight URL stays valid until its short expiry, which is why token lifetimes are kept short. Hard revocation would need CDN authorization on every request, which adds latency and cost on a path serving 200K requests per second at peak.",
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10x?",
+        question: "An author deletes a story early, or saves it as a Highlight right before expiry. What happens?",
         answer:
-          "The initial point of failure is the CDN origin during a celebrity story upload. If 10M followers receive push notifications and open their trays simultaneously, cold edge caches could request the same 2 MB video from origin, creating a theoretical 20 TB transfer burst if every request misses and downloads the full asset. To mitigate this thundering herd, the platform automatically triggers CDN pre warming on publish for accounts with more than 100K followers, using 100K as an illustrative scenario threshold. It also deploys an origin shield layer to coalesce identical backend requests and rate-limits concurrent origin fetches per media key.",
+          "Delete sets is_deleted immediately, so every playback check rejects it, then publishes story-invalidated so follower trays and active_stories are corrected, removing the author from the index only if no other active story remains. Redis cleanup is eventually consistent, but playback is not, because it checks the Cassandra row. A Highlight is a separate asset copied from processed media to permanent storage and verified before it is linked, so deletion of the original never affects it. If the copy has not finished when expires_at arrives, the original is still reclaimed on schedule and the request is marked failed, so a Highlight save must start early enough to finish, which is why the API returns 202 with a copying status.",
         level: "senior",
+      },
+      {
+        question: "What breaks first at 10x, and what do you do?",
+        answer:
+          "The viewer write stream breaks first. At 10x the average is about 1.2M view events per second and 2M at peak, which is more durable Cassandra writes per second than a replica set sized for today sustains, and viewer rows grow to about 5 TB per day logical (15 TB with replication). The levers are coalescing events per client session before they reach Kafka, bigger consumer batches, and capping the stored viewer list for viral stories after a limit such as the first few million viewers while the counter stays exact. CDN egress at 10x is about 200 PB per day, a cost and capacity-planning problem rather than a design problem, because the origin is protected by shielding and pre-warming.",
+        level: "staff",
+      },
+      {
+        question: "How do you rank the tray, and how do you keep it fast?",
+        answer:
+          "Each followed author gets Score = interaction_score x recency x unviewed_multiplier x close_friend_multiplier minus fatigue. A daily Spark job computes interaction affinity from messages, profile visits and likes. Close friends get a 2x multiplier, unviewed stories the highest unviewed multiplier, and an author the viewer skipped 3 or more times in a week is penalized. The weights are scenario assumptions. The first 20 authors are returned and cached under tray:{user_id} for 5 minutes, and the cache is filtered against current status and expires_at before it is served, so a stale cache can hide a story but never show an expired one. The 300 ms p99 depends on that cache and on the bounded pull set for large accounts.",
+        level: "staff",
       },
     ],
     evolution: [
@@ -483,7 +520,7 @@ export const content: ProblemContent = {
           "Cassandra storage with native TTL set to 86400 seconds, Kafka buffered viewer writes, Redis tray caching with interaction scoring, versioned close friends authorization data, and automated S3 lifecycle rules for media blobs.",
         components: [
           "Cassandra (stories, viewers)",
-          "Kafka (view-events)",
+          "Kafka (story-viewed)",
           "Redis (tray cache, viewed SETs)",
           "S3 lifecycle policies",
         ],
@@ -547,8 +584,8 @@ export const content: ProblemContent = {
       costDrivers: [
         "CDN transfer upper bound: 10B views/day x 2 MB = 20 PB/day if every view downloads the full asset, while cache hits and partial playback reduce actual egress",
         "S3 storage: 1 PB steady-state logical story media rotating daily, plus processed variants and temporary staging overhead",
-        "Cassandra: viewer list writes at 115K/sec average",
-        "Kafka: view-event buffering before Cassandra batch write",
+        "Cassandra: viewer list writes at up to 115K/sec on average (repeat views by the same viewer overwrite the same row), about 500 GB of logical rows per day or about 1.5 TB with 3 replicas",
+        "Kafka: story-viewed carries up to 10B events a day. At an assumed 200 bytes each that is about 2 TB a day, so 48 hours of retention at replication factor 3 is about 12 TB",
       ],
       multiRegion:
         "The CDN layer operates globally with Anycast edge routing. Cassandra and S3 run in regional deployments where story uploads route to the user's home region. Redis tray caches and close friends membership caches are maintained locally in each region, while MySQL remains the durable source of truth for close friends authorization and cache versions are invalidated on membership changes. Story metadata and critical event streams use a tested regional replication path so a secondary region can rebuild derived state after failover. Regional failover requires replicated story metadata and media to a secondary region, or the availability SLO must explicitly exclude a complete regional outage.",
@@ -643,14 +680,14 @@ export const content: ProblemContent = {
           <section>
             <h3>24 Hour Auto-Deletion Architecture</h3>
             <p>
-              The lifecycle moves media from upload through processing, moderation, CDN distribution, tray assembly, and logical expiration. Cassandra story records use a native TTL of 86400 seconds, while Time-Window Compaction Strategy (TWCS) helps reclaim expired TTL data when its windows align with the workload. Amazon S3 lifecycle rules make raw and transcoded media under the <code>/stories/</code> prefix eligible for deletion after 24 hours, but physical deletion is asynchronous. Redis metadata and tray entries use explicit TTLs. The serving path always checks expires_at and is_deleted, so stale caches or objects cannot extend story visibility. A recovery sweeper can repair derived state if an expiry event is missed. For Highlights, the service copies the asset into permanent object storage and verifies the copy before the original story lifecycle ends. When an expired story record is updated, the remaining TTL is preserved so the update does not extend retention.
+              The lifecycle moves media from upload through processing, moderation, CDN distribution, tray assembly, and logical expiration. Cassandra story records have a table default TTL of 86400 seconds, and every write passes an explicit TTL equal to the seconds left until expires_at, because a write without one would restart the 86400 clock. Time-Window Compaction Strategy (TWCS) helps reclaim expired TTL data when its windows align with the workload. Amazon S3 lifecycle rules make raw and transcoded media under the <code>/stories/</code> prefix eligible for deletion after 1 day, because lifecycle rules count in whole days, and physical deletion is asynchronous, so objects can remain for up to about 2 days. Redis metadata and tray entries use explicit TTLs. The serving path always checks expires_at and is_deleted, so stale caches or objects cannot extend story visibility. A recovery sweeper can repair derived state if an expiry event is missed. For Highlights, the service copies the asset into permanent object storage and verifies the copy before the original story lifecycle ends. Because each update re-sends the remaining TTL, an update to an old story does not extend retention.
             </p>
           </section>
 
           <section>
             <h3>View Tracking and High Volume Writes</h3>
             <p>
-              Handling 10B story views per day translates to an average write rate of about 115.7K view events per second. To prevent database degradation on the critical playback path, client view beacons publish directly to a Kafka topic partitioned by viewer ID. Each event carries a stable event_id, and consumer workers batch idempotent writes into a Cassandra <code>story_viewers</code> table bucketed by <code>(story_id, viewer_bucket)</code> with 256 buckets and a 24 hour TTL. For rapid ring rendering in the user interface, workers update a Redis set to answer whether a user has viewed an author&apos;s story. Unique view counters are incremented from deduplicated state and periodically reconciled from Cassandra so at-least-once replays cannot permanently inflate counts. Consumer offsets are committed only after the durable batch write succeeds.
+              Handling 10B story views per day translates to an average write rate of about 115.7K view events per second. To prevent database degradation on the critical playback path, client view beacons publish directly to a Kafka topic partitioned by viewer ID. Each event carries a stable event_id, and consumer workers batch idempotent writes into a Cassandra <code>story_viewers</code> table bucketed by <code>(story_id, viewer_bucket)</code>. The bucket count is stored on the story row, 1 for ordinary authors and 256 above the 10,000 follower cutoff, and each row carries a TTL equal to the time left until the story expires. For rapid ring rendering in the user interface, workers update a Redis sorted set to answer whether a user has viewed an author&apos;s story. Unique view counters are sharded over 32 Redis keys per story and are incremented from deduplicated state and periodically reconciled from Cassandra so at-least-once replays cannot permanently inflate counts. Consumer offsets are committed only after the durable batch write succeeds.
             </p>
           </section>
 
@@ -720,7 +757,7 @@ export const content: ProblemContent = {
           <section>
             <h3>View Story</h3>
             <p>
-              Fetches media metadata and a short lived signed CDN playback URL for a specific story while asynchronously recording a view event. The returned view count is eventually consistent. The service rejects stories that are not ready, are deleted, are expired, or are outside the caller&apos;s audience.
+              Fetches media metadata and a short lived signed CDN playback URL for a specific story while asynchronously recording a view event. The view count is returned only when the caller is the author and is eventually consistent. The service rejects stories that are not ready, are deleted, are expired, or are outside the caller&apos;s audience.
             </p>
             <CodeBlock language="http" code={viewStoryExample} />
           </section>
@@ -728,7 +765,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Get Story Viewers</h3>
             <p>
-              Returns a paginated viewer list for the story author after an ownership check. The opaque cursor records progress across the 256 Cassandra viewer buckets. The API does not promise a strict global viewed_at ordering because the durable deduplication key uses viewer_id as the Cassandra clustering column.
+              Returns a paginated viewer list for the story author after an ownership check. The opaque cursor records progress across the story&apos;s Cassandra viewer buckets (1 for ordinary authors, up to 256). The API does not promise a strict global viewed_at ordering because the durable deduplication key uses viewer_id as the Cassandra clustering column.
             </p>
             <CodeBlock language="http" code={getStoryViewersExample} />
           </section>
@@ -853,7 +890,7 @@ CREATE TABLE close_friends (
           <section>
             <h3>Fan-Out for Story Tray</h3>
             <p>
-              To assemble the story tray efficiently without overwhelming storage, the system implements a hybrid fan out model. For regular users with fewer than 10,000 followers, using 10,000 as an illustrative scenario cutoff, publishing a story pushes an invalidation signal into each follower&apos;s cached tray. For high profile celebrity accounts with millions of followers, a pure push model would cause massive fan out write amplification. Instead, the system adopts a pull on read approach for celebrity accounts by querying active story state dynamically during tray assembly. Active author membership is sharded across Redis sets. A parallel multi-shard Redis batch can evaluate 1,000 author checks in approximately 5 milliseconds as an illustrative benchmark assumption.
+              To assemble the story tray efficiently without overwhelming storage, the system implements a hybrid fan out model. For regular users with fewer than 10,000 followers, using 10,000 as an illustrative scenario cutoff, publishing a story pushes an invalidation signal into each follower&apos;s cached tray. At about 5.8K stories per second and an assumed 300 followers on average, that is up to about 1.7M tray invalidations per second, and only followers who currently have a cached tray key need one. For high profile celebrity accounts with millions of followers, a pure push model would cause massive fan out write amplification. Instead, the system adopts a pull on read approach for celebrity accounts by querying active story state dynamically during tray assembly. Active authors are kept in 256 Redis sorted sets scored by expires_at. A parallel multi-shard Redis batch can evaluate 1,000 author checks in approximately 5 milliseconds as an illustrative benchmark assumption.
             </p>
           </section>
 

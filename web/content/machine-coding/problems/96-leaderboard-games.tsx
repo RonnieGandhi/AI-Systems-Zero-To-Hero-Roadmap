@@ -481,6 +481,50 @@ export const content: ProblemContent = {
       "Back the board with a Redis sorted set once one process cannot hold every player.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Some boards are lowest time wins. What do you touch?",
+        answer: "The ordering lives only in ScoreKey.compareTo, where the score comparison is written as other against this for descending order. For a time board I would pass a comparator into ConcurrentLeaderboard and give ScoreKey a comparator based constructor, or hold two key classes behind one interface. updateScore, getRank and getTopK stay unchanged because they only rely on the sorted set. The cost is that a board's comparator must never change after players exist, otherwise the stored keys no longer sit in the right order and remove calls silently miss.",
+        level: "senior",
+      },
+      {
+        question: "Why does updateScore remove the old key before it changes the PlayerScore?",
+        answer: "The old ScoreKey is rebuilt from existing.getScore and existing.getTimestamp, and the sorted set finds it through compareTo. If setScore ran first, the rebuilt key would hold the new values and remove would miss, leaving a ghost key that no map entry can ever delete. So the order is remove old key, setScore, add new key. The whole thing sits inside the synchronized method so no other writer can interleave between those steps.",
+        level: "senior",
+      },
+      {
+        question: "getTopK takes no lock. What can a caller see while updateScore runs?",
+        answer: "updateScore removes the old key and later adds the new one, and the skip list iterator is weakly consistent. A concurrent getTopK can briefly miss the player or catch the player at both positions. getWindow copies the set and then searches it, so it can return an empty list if the key vanished between steps. I would take the same lock for reads, or use a read write lock, or publish an immutable snapshot after each update. The cost of the snapshot is a copy per write, which is poor for a hot board.",
+        level: "staff",
+      },
+      {
+        question: "getRank is O(n). How would you make it O(log n) and what does it cost?",
+        answer: "getRank calls sortedScores.headSet(key).size(), which walks every higher key because ConcurrentSkipListSet stores no subtree sizes. I would replace the set with an order statistic structure, either a skip list with span counts per link or a balanced tree with size per node, keyed by ScoreKey. Then rank is a sum of sizes along the search path. The cost is a hand written structure, and the concurrent version is hard, so it would live behind the existing synchronized methods and give up lock free reads.",
+        level: "staff",
+      },
+      {
+        question: "A player posts the same score again. What happens to their rank?",
+        answer: "updateScore always reads a fresh System.currentTimeMillis and builds the new ScoreKey with it, even when the score has not changed. The player then loses the tie break against anyone who reached that score earlier than the new timestamp, which is surprising. The fix is an early return inside updateScore when existing.getScore equals the new score. Also, two updates in one millisecond tie on time and fall back to playerId, so a test needs an injected clock to make timestamps exact.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the tie break and the no ghost key rule?",
+        answer: "For the tie break, give ShadowSlayer and CyberPunk the same score with different timestamps from an injected clock, and assert getRank puts the earlier one first, then check the same pair with equal timestamps falls back to playerId. For the ghost key rule, run eight threads over ten player ids with many updates each, join, and assert getTopK returns exactly ten distinct ids. Removing synchronized from updateScore makes that assertion fail, so it exercises the real guard.",
+        level: "senior",
+      },
+      {
+        question: "Concurrent games add points to a total. What breaks in updateScore?",
+        answer: "updateScore stores whatever absolute score it is given, so a caller who reads the total and sends back total plus points can lose an update when two callers do it together. The lock protects the index pair, not the read modify write that happens outside it. I would add an addPoints method inside ConcurrentLeaderboard that reads existing.getScore and writes the sum under the same monitor. The cost is a second write path that must share all the key handling, so it should call a private method that updateScore also uses.",
+        level: "staff",
+      },
+      {
+        question: "The board must serve many game servers. Why not just keep this class and add more nodes?",
+        answer: "Each node would hold its own playerMap and sortedScores, so two servers disagree on rank, and the synchronized monitor protects only one JVM. The class does not shard, since rank needs a global order. I would move the data into a shared sorted store where adding a score and incrementing are atomic on the server, and keep ConcurrentLeaderboard as the in process model for tests and for a per region cache. The cost is a network round trip per update and rank that is eventually consistent for cached reads.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Game Leaderboard (Skip List)",
   order: 96,
   sections: [

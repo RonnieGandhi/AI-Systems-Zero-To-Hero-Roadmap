@@ -481,6 +481,45 @@ export const content: ProblemContent = {
       "Run `manageTiers()` on a scheduler with configurable age thresholds instead of only on rotation.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two ingest threads both see a log past the hot segment's end. What exactly stops a double rotation in Java?",
+        answer: "ingest, rotate and manageTiers are all synchronized on the LogSearchEngine, so the boundary check, the call to rotate and the index write happen as one step. The second thread waits, then sees the new currentHotSegment end time and does not rotate again. The nested calls work because intrinsic locks are reentrant. The cost is that every ingest, including tokenizing, queues on one lock, so write throughput is single threaded.",
+        level: "senior",
+      },
+      {
+        question: "Queries run without a lock. Why is that safe, and what is the price?",
+        answer: "query iterates segments, and the segments list, each logs list and every posting list are CopyOnWriteArrayList, so iteration uses an immutable snapshot and a rotation cannot throw ConcurrentModificationException. The inverted index is a ConcurrentHashMap, so computeIfAbsent creates each posting list once. The price lands on writes. Each add copies the whole array, so a posting list for a common token like error gets slower as it grows. It suits read heavy data, and logs are write heavy.",
+        level: "senior",
+      },
+      {
+        question: "query takes a time range, but does it really return only events inside that range?",
+        answer: "No. query checks the range only at segment level, using segment start and end, then returns every posting for the keyword in each overlapping segment. An event outside the range but in an overlapping segment is returned. To fix it, filter the results by LogEvent.getTimestamp inside query after segment.search. Better, keep postings sorted by timestamp so a binary search skips them. The filter costs a pass over each posting list.",
+        level: "staff",
+      },
+      {
+        question: "Segments are never removed. How do you make PURGED real, and what races appear?",
+        answer: "manageTiers only sets the tier to PURGED, and query skips it, but the segment and its memory stay in the segments list. I would remove purged segments from the CopyOnWriteArrayList inside manageTiers, which is already synchronized. A query holding an old snapshot may still read the segment, which is harmless as long as the segment is garbage collected only after it is released. If purge also deletes files, add a reference count so an in flight query finishes first.",
+        level: "staff",
+      },
+      {
+        question: "Add AND and OR for multiple keywords. Where does that go?",
+        answer: "IndexSegment.search takes one keyword and returns one posting list, so I add a query object with a list of terms and an operator, and a method on IndexSegment that combines posting lists. AND intersects lists, ideally starting from the shortest one, and OR merges them and removes duplicates by LogEvent id. LogSearchEngine.query keeps its time pruning and passes the query object down. The cost is that posting lists need a stable order, such as by timestamp, for cheap merging.",
+        level: "senior",
+      },
+      {
+        question: "How do you test rotation and tiering without Thread.sleep?",
+        answer: "The engine reads System.currentTimeMillis in rotate and manageTiers and the demo sleeps for real seconds, which is slow and flaky. I would inject a clock into LogSearchEngine and use a fake one that a test advances. Then ingest a log, advance past the end, ingest again and assert two segments exist. Advance further and call manageTiers to assert WARM, COLD and PURGED transitions. For the race, use a CountDownLatch with many threads ingesting past the boundary and assert only one new segment appears.",
+        level: "senior",
+      },
+      {
+        question: "Rotation is triggered by log timestamps but new segments use the wall clock. What problems does that cause?",
+        answer: "ingest compares log.getTimestamp with the current segment end, but rotate builds the next IndexSegment from System.currentTimeMillis. A late or backfilled log with an old timestamp goes into the current hot segment anyway, and a log far in the future rotates only one segment, leaving a gap. Segment ranges then do not match event times, which hurts query pruning. I would take segment bounds from the event timestamp, or route events to the segment that owns their time.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Log Search (ELK-style)",
   order: 101,
   sections: [

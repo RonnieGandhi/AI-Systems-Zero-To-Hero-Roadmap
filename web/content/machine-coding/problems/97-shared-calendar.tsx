@@ -99,6 +99,7 @@ class SharedCalendarService {
         public List<ZonedDateTime> expand(ZonedDateTime start, ZonedDateTime rangeStart, ZonedDateTime rangeEnd) {
             List<ZonedDateTime> occurrences = new ArrayList<>();
             ZonedDateTime current = start;
+            int monthStep = 0;
 
             while (current.isBefore(rangeEnd) && (until == null || !current.toLocalDate().isAfter(until))) {
                 LocalDate curDate = current.toLocalDate();
@@ -116,7 +117,8 @@ class SharedCalendarService {
                         current = current.plusWeeks(interval);
                         break;
                     case MONTHLY:
-                        current = current.plusMonths(interval);
+                        monthStep++;
+                        current = start.plusMonths((long) monthStep * interval);
                         break;
                 }
             }
@@ -251,10 +253,13 @@ export class RecurrenceRule {
 
   public expand(start: Date, rangeStart: Date, rangeEnd: Date): Date[] {
     const occurrences: Date[] = [];
-    const current = new Date(start.getTime());
+    const untilStr = this.until ? this.until.toISOString().split("T")[0] : null;
+    let current = new Date(start.getTime());
+    let monthStep = 0;
 
-    while (current < rangeEnd && (!this.until || current <= this.until)) {
+    while (current < rangeEnd) {
       const dateStr = current.toISOString().split("T")[0];
+      if (untilStr !== null && dateStr > untilStr) break;
       if (!this.exceptionDates.has(dateStr)) {
         if (current >= rangeStart) {
           occurrences.push(new Date(current.getTime()));
@@ -263,13 +268,18 @@ export class RecurrenceRule {
 
       switch (this.frequency) {
         case Frequency.DAILY:
-          current.setDate(current.getDate() + this.interval);
+          current.setUTCDate(current.getUTCDate() + this.interval);
           break;
         case Frequency.WEEKLY:
-          current.setDate(current.getDate() + this.interval * 7);
+          current.setUTCDate(current.getUTCDate() + this.interval * 7);
           break;
         case Frequency.MONTHLY:
-          current.setMonth(current.getMonth() + this.interval);
+          monthStep++;
+          current = new Date(start.getTime());
+          current.setUTCDate(1);
+          current.setUTCMonth(start.getUTCMonth() + monthStep * this.interval);
+          const lastDay = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + 1, 0)).getUTCDate();
+          current.setUTCDate(Math.min(start.getUTCDate(), lastDay));
           break;
       }
     }
@@ -396,6 +406,7 @@ runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import calendar
 import uuid
 from datetime import datetime, timedelta
 from enum import Enum
@@ -424,8 +435,9 @@ class RecurrenceRule:
     def expand(self, start: datetime, range_start: datetime, range_end: datetime) -> List[datetime]:
         occurrences = []
         current = start
+        month_step = 0
 
-        while current < range_end and (self.until is None or current <= self.until):
+        while current < range_end and (self.until is None or current.date() <= self.until.date()):
             date_str = current.strftime("%Y-%m-%d")
             if date_str not in self.exception_dates:
                 if current >= range_start:
@@ -436,12 +448,13 @@ class RecurrenceRule:
             elif self.frequency == Frequency.WEEKLY:
                 current += timedelta(weeks=self.interval)
             elif self.frequency == Frequency.MONTHLY:
-                # Add month calculation logic
-                month = current.month - 1 + self.interval
-                year = current.year + month // 12
-                month = month % 12 + 1
-                day = min(current.day, 28)  # simplified safety boundary
-                current = datetime(year, month, day, current.hour, current.minute, current.second)
+                # Always step from the original start so a 31st clamps to month end without drifting
+                month_step += 1
+                total = start.month - 1 + month_step * self.interval
+                year = start.year + total // 12
+                month = total % 12 + 1
+                day = min(start.day, calendar.monthrange(year, month)[1])
+                current = start.replace(year=year, month=month, day=day)
         return occurrences
 
 class CalendarEvent:
@@ -553,8 +566,8 @@ export const content: ProblemContent = {
       "ResponseStatus",
     ],
     patterns: [
-      { pattern: "Strategy", where: "DAILY and WEEKLY recurrences each get their own step logic behind one `RecurrenceRule.expand()` call." },
-      { pattern: "Flyweight", where: "Occurrences are built on demand as `EventOccurrence` objects, never stored as thousands of rows." },
+      { pattern: "Flyweight", where: "Each `EventOccurrence` holds only start and end and shares the one `CalendarEvent`, built on demand and never stored." },
+      { pattern: "Single Responsibility", where: "The service queries, `RecurrenceRule` expands dates, and `CalendarEvent` holds data, so each changes alone." },
     ],
     keyIdea: "Store one `CalendarEvent` plus a compact `RecurrenceRule`, and expand instances lazily inside the queried window only. Cancelling a single instance adds its date to the exception set, so the series is never split or rewritten.",
     hazard: "Daylight-saving shifts and mixed offsets put one meeting at different absolute times. Store and compare every instant in UTC and convert only for display. Overlap is the strict test `a.start < b.end` and `a.end > b.start`.",
@@ -562,6 +575,45 @@ export const content: ProblemContent = {
       "Weekly rules on chosen weekdays by extending `RecurrenceRule.expand()` toward full RRULE.",
       "Find a free slot for all attendees by merging their expanded schedules and scanning the gaps.",
       "Edit 'this and following' by capping the old rule with `until` and creating a new `CalendarEvent`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A recurring event started before the queried window but is still running when the window opens. Does getSchedule return it?",
+        answer: "Not from the recurring path. RecurrenceRule.expand only emits an occurrence when its start is not before rangeStart, so a long running instance that began earlier is dropped. hasConflict hides this by padding the window one day on each side, which fails for an event longer than a day. The fix is to start the filter at rangeStart minus the event duration, and that change lives in getSchedule. The cost is a few extra candidates that are then trimmed by the overlap test.",
+        level: "staff",
+      },
+      {
+        question: "Add edit this and following, for example move a weekly meeting to a new time from March onward.",
+        answer: "RecurrenceRule.until and the rule field on CalendarEvent are final, so you cannot edit in place. Build a copy of the old rule with until set to the day before the cutoff, then create a new CalendarEvent with the new time and a fresh rule. SharedCalendarService has no update or remove method, so you add one that swaps the old event for the copy. Copy the exception dates and invite responses across, otherwise earlier cancellations and declines are lost.",
+        level: "senior",
+      },
+      {
+        question: "Alice and Dave both check Bob for 10:30 and both book it. Why does hasConflict not stop that?",
+        answer: "hasConflict and createEvent are two separate calls, and nothing joins them. Both threads read Bob's schedule before either event is added, so both see no overlap. The collections are safe but the check then act sequence is not. Wrap the pair in a per attendee lock, and take the locks in sorted email order so two multi attendee bookings cannot deadlock. A database exclusion constraint will not help here because recurring occurrences are never stored as rows.",
+        level: "senior",
+      },
+      {
+        question: "Bob declines an invite at the same moment the organizer creates the event. What can go wrong?",
+        answer: "createEvent adds the event to the events list first and then calls inviteResponses.put with an empty map. If respondToInvite runs in between, computeIfAbsent creates a map and stores DECLINED, and then put replaces it with an empty map. The decline is lost and the event reappears in Bob's schedule. Calling putIfAbsent, or registering the map before the event is added, closes it. A retried createEvent has a related problem because it adds the event twice.",
+        level: "senior",
+      },
+      {
+        question: "Ten times more events and users. What is slow in getSchedule, and what do you change?",
+        answer: "getSchedule walks every event in the system and checks organizer and attendees for each one, so cost grows with total events, not with the user. Inside RecurrenceRule.expand the loop also steps from the original start, so a daily series from years ago walks every past day before it reaches the window. Index events by attendee email and jump the rule close to rangeStart using the interval. The catch is that CalendarEvent.addAttendee mutates a set directly, so the index must be updated through the service.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the daylight saving shift without touching any clock?",
+        answer: "There is no clock to fake, because expand takes start, rangeStart and rangeEnd as arguments. Build a CalendarEvent at 10:00 in America/New_York with a DAILY rule, query a range that crosses the March change, and assert the instants. ZonedDateTime.plusDays keeps local time, so the UTC instant moves from 15:00 to 14:00. A UTC start never moves. Also test a MONTHLY rule starting on the 31st, which lands on the last day of short months and returns to the 31st.",
+        level: "senior",
+      },
+      {
+        question: "Why store one rule instead of writing an occurrence row for every instance?",
+        answer: "A series with a null until has no end, so it cannot be written out. Cancelling one day would delete one row, but editing the series would rewrite every future row. With one CalendarEvent and a RecurrenceRule, a cancellation is one entry in exceptionDates and storage stays tiny. The cost is that every read pays for expansion and the database cannot answer overlap with an index, so the service must expand in memory. Heavy read paths can cache expanded windows and invalidate them when the rule changes.",
+        level: "staff",
+      },
     ],
   },
   title: "Shared Calendar",
@@ -577,7 +629,7 @@ export const content: ProblemContent = {
             <h3>Functional Specifications</h3>
             <ul>
               <li><strong>Dynamic Event Scheduler</strong>: Book events with subject titles, organizers, and active guest lists.</li>
-              <li><strong>Recurrence Rule Engine (RRULE)</strong>: Set recurring loops (daily or weekly occurrences) stored as compact rules rather than distinct static DB items.</li>
+              <li><strong>Recurrence Rule Engine (RRULE)</strong>: Set recurring loops (daily, weekly, or monthly occurrences) stored as compact rules rather than distinct static DB items.</li>
               <li><strong>Dynamic Calendar Conflict Check</strong>: Instantly parse schedules across all invited guests to detect overlapping slots before final registration.</li>
               <li><strong>Timezone Translation</strong>: Store timestamps as UTC values and dynamically translate times for local timezones (EST, IST, UTC, JST) on the client side.</li>
               <li><strong>Specific Date Occurrence Exclusions</strong>: Cancel single occurrences of a recurring event series without deleting the entire rule sequence.</li>
@@ -623,14 +675,14 @@ Shared Calendar  ·  UML Class Diagram
                                                            └────────────────────────────────────────────────────┘
 
   AHA: store ONE event + a rule, not hundreds of rows. expand() steps from start, emits only occurrences inside the window.
-  Cancel a single occurrence by adding its date to exceptionDates - no need to split or rewrite the series.
+  Cancel a single occurrence by adding its date to exceptionDates, so the series is never split or rewritten.
   Overlap iff a.start < b.end AND a.end > b.start (symmetric). All instants are UTC; convert to viewer's zone only at DISPLAY.
 
   Legend:   ──▶ association    RRULE = recurrence rule    exception = skipped date    UTC = canonical storage zone
 `} />
           <ul>
             <li><strong>SharedCalendarService</strong>: Owns events and invite responses, and serves schedule and conflict queries over a time range.</li>
-            <li><strong>CalendarEvent and RecurrenceRule</strong>: Store the event once with a compact rule; expand materializes concrete start times while honoring exception dates.</li>
+            <li><strong>CalendarEvent and RecurrenceRule</strong>: Store the event once with a compact rule. The <code>expand()</code> method materializes concrete start times while honoring exception dates.</li>
             <li><strong>EventOccurrence</strong>: A single concrete instance with absolute start and end used for conflict and display.</li>
           </ul>
         </div>
@@ -644,11 +696,11 @@ Shared Calendar  ·  UML Class Diagram
         <div className="stack-md">
           <p>A calendar looks simple until recurrence, exceptions, and timezones collide. The design keeps storage compact, generates instances only when needed, and reasons about time in a single canonical zone.</p>
           <h3>Lazy Recurrence Expansion</h3>
-          <p>A daily meeting over a year is not stored as hundreds of rows; it is one event plus a rule describing frequency, interval, and an end date. When a range is queried the rule is expanded by stepping from the start, emitting only the occurrences that fall inside the window and skipping any date in the exception set. The aha moment is that materializing occurrences on demand keeps storage tiny while still letting a query see every instance, and cancelling one occurrence is just adding a date to the exception set rather than splitting the series.</p>
+          <p>A daily meeting over a year is not stored as hundreds of rows. It is one event plus a rule describing frequency, interval, and an end date. When a range is queried the rule is expanded by stepping from the start, emitting only the occurrences that fall inside the window and skipping any date in the exception set. The aha moment is that materializing occurrences on demand keeps storage tiny while still letting a query see every instance, and cancelling one occurrence is just adding a date to the exception set rather than splitting the series. Monthly rules step from the original start date, so an event on the 31st lands on the last day of shorter months and returns to the 31st afterward.</p>
           <h3>Overlap Detection</h3>
           <p>Two intervals conflict exactly when each starts before the other ends. Conflict checking expands every relevant series for a participant across the window, then applies that single overlap predicate. Because the test is symmetric and cheap, it scales to many attendees by running per person over their expanded schedule.</p>
           <h3>UTC Normalization</h3>
-          <p>All instants are stored in UTC and converted to a viewer's timezone only at display time. This avoids the classic bugs where daylight-saving shifts or mixed offsets make the same meeting appear at different absolute times. Comparisons and expansion run in UTC, so correctness never depends on who is looking.</p>
+          <p>All instants are stored in UTC and converted to a viewer's timezone only at display time. This avoids the classic bugs where daylight-saving shifts or mixed offsets make the same meeting appear at different absolute times. Comparisons use absolute instants, and the TypeScript expansion uses UTC date methods so a server's local daylight-saving rules cannot shift a series. Correctness never depends on who is looking.</p>
           <ol>
             <li>Store each event once as a start plus a recurrence rule.</li>
             <li>On a range query, expand the rule and drop exception dates.</li>
@@ -665,8 +717,9 @@ Shared Calendar  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern (Recurrence Expansion)</strong>: Implements separate generation algorithms for DAILY and WEEKLY recurrences under a uniform execution interface.</li>
-            <li><strong>Flyweight Pattern (Occurrence Materialization)</strong>: Avoids storing thousands of individual items in database clusters; details are generated dynamically on flyby.</li>
+            <li><strong>Flyweight Pattern (Occurrence Materialization)</strong>: A series is stored once as a <code>CalendarEvent</code> plus a rule. Each <code>EventOccurrence</code> keeps only its own start and end and points at the shared event, and it is created on demand during a query.</li>
+            <li><strong>Single Responsibility Principle</strong>: <code>SharedCalendarService</code> answers queries, <code>RecurrenceRule</code> owns date stepping and exceptions, and <code>CalendarEvent</code> only holds data.</li>
+            <li><strong>Frequency Switch, Not Strategy</strong>: <code>expand()</code> picks the DAILY, WEEKLY, or MONTHLY step with a <code>switch</code> on the <code>Frequency</code> enum. A new frequency adds a case, and a true Strategy per frequency would be the next step if rules grew.</li>
           </ul>
         </div>
       ),
@@ -677,12 +730,12 @@ Shared Calendar  ·  UML Class Diagram
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <h3>Booking &amp; Conflict Checks</h3>
+          <h3>Booking and Conflict Checks</h3>
           <ol>
-            <li><strong>Input Verification</strong>: Validate starting datetimes, durations, and guest lists.</li>
-            <li><strong>Conflict Check</strong>: Expand all recurring calendars for invited participants in the specific event window.</li>
-            <li><strong>Overlap Analysis</strong>: Verify whether any segment overlaps with the new meeting's timeline.</li>
-            <li><strong>Commit &amp; Invitation Dispatch</strong>: Register the event once conflicts are cleared. Set default participant invitation statuses to <code>PENDING</code>.</li>
+            <li><strong>Build the Event</strong>: The caller creates a <code>CalendarEvent</code> with a start, a duration, an organizer, and attendees. The blueprint does no input validation.</li>
+            <li><strong>Conflict Check</strong>: In Java the caller runs <code>hasConflict()</code> for each participant, which expands their recurring events in a window around the new slot. TypeScript and Python expose only <code>getSchedule()</code>, so the caller applies the overlap test.</li>
+            <li><strong>Overlap Analysis</strong>: An occurrence conflicts when it starts before the new meeting ends and ends after the new meeting starts.</li>
+            <li><strong>Commit</strong>: <code>createEvent()</code> stores the event and an empty response map. A missing response means the attendee has not answered, and the blueprint has no <code>PENDING</code> status. Only <code>DECLINED</code> hides the event from a schedule.</li>
           </ol>
         </div>
       ),
@@ -761,9 +814,9 @@ Shared Calendar  ·  UML Class Diagram
             <li><Link prefetch={false} href="/machine-coding/problems/77-oncall-pager" className="content-internal-link">On-Call Pager</Link> shares recurring schedule and rotation expansion.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/98-backup-manager" className="content-internal-link">Backup Manager</Link> shares cron-like recurring job scheduling.</li>
           </ul>
-          <h3>Design Patterns &amp; Concepts</h3>
+          <h3>Design Patterns and Concepts</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> gives each recurrence frequency its own expansion rule.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> splits querying, date expansion, and event data.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/flyweight" className="content-internal-link">Flyweight</Link> materializes occurrences on the fly instead of storing them.</li>
           </ul>
         </div>
@@ -824,8 +877,8 @@ function Simulator() {
     }
   ]);
 
-  const [currentTimezone, setCurrentTimezone] = useState<string>("UTC");
-  const [selectedUser, setSelectedUser] = useState<string>("alice@company.com");
+  const [currentTimezone, setCurrentTimezone] = useState("UTC");
+  const [selectedUser, setSelectedUser] = useState("alice@company.com");
   const [logs, setLogs] = useState<SimLog[]>([
     { time: "13:50:00", message: "Timezone-aware Event Engine initialized.", type: "info" },
     { time: "13:50:02", message: "Loaded Alice & Bob's active shared calendar.", type: "info" }
@@ -835,9 +888,9 @@ function Simulator() {
   const [newEventTitle, setNewEventTitle] = useState("");
   const [startDateStr, setStartDateStr] = useState("2026-05-20");
   const [startTimeStr, setStartTimeStr] = useState("10:00");
-  const [duration, setDuration] = useState<number>(60);
+  const [duration, setDuration] = useState(60);
   const [recurrencePolicy, setRecurrencePolicy] = useState<"NONE" | "DAILY" | "WEEKLY">("NONE");
-  const [recurrenceInterval, setRecurrenceInterval] = useState<number>(1);
+  const [recurrenceInterval, setRecurrenceInterval] = useState(1);
   const [guestAlice, setGuestAlice] = useState(true);
   const [guestBob, setGuestBob] = useState(true);
   const [guestCharlie, setGuestCharlie] = useState(false);
@@ -1211,7 +1264,7 @@ function Simulator() {
                 background: "linear-gradient(135deg, #34d399, #059669)", border: "none", color: "#000", padding: "10px", borderRadius: "8px", fontWeight: "bold", cursor: "pointer", fontSize: "0.85rem", marginTop: "6px"
               }}
             >
-              Verify Conflicts &amp; Book Room
+              Verify Conflicts and Book Room
             </button>
           </div>
 
@@ -1317,7 +1370,7 @@ function Simulator() {
             gap: "8px"
           }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "4px" }}>
-              <span style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: "bold", textTransform: "uppercase" }}>Timezone Conversion &amp; Expansion Logs</span>
+              <span style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: "bold", textTransform: "uppercase" }}>Timezone Conversion and Expansion Logs</span>
               <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#34d399" }}></span>
             </div>
             <div style={{

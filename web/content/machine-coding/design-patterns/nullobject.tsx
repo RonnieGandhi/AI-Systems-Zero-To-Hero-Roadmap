@@ -30,8 +30,8 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <p>No problem in this collection defines a null object class, so there is no blueprint to point at. Few LLD problems need the pattern, so treat it as a small refactoring to know and not as a recurring shape.</p>
-          <p>The nearest place to practice it is the <Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link>. Its <code>AsyncLogManager</code> fans each record out to a <code>{"List<LogSink>"}</code>, so a do-nothing <code>LogSink</code> would be a null object for a disabled logger or for a test. The blueprint itself does not include one, which makes it a good extension to propose in an interview.</p>
+          <p>The <Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> uses a real null object. <code>NullSink</code> implements <code>LogSink</code> with a <code>write</code> that does nothing, and <code>Logger</code> substitutes it whenever no sink is passed in.</p>
+          <p>That removes every null check from <code>Logger.log</code>, because it always calls <code>sink.write</code> on a valid object. A logger built with just a name, a level and a formatter is safe to call and silently discards its lines, which the driver demonstrates in Java, TypeScript and Python. <code>NullSink</code> holds no state, so the Java and TypeScript versions share a single instance.</p>
         </div>
       ),
     },

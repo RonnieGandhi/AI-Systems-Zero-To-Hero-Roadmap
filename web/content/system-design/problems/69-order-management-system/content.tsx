@@ -7,7 +7,8 @@ import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Orders / day", calculation: "Given (assumption documented in value)", value: "10M" },
-  { metric: "Orders / sec", calculation: "10M ÷ 86400", value: "~115 (peak 10K during sales)" },
+  { metric: "Orders / sec", calculation: "10M ÷ 86400", value: "~115 average, 10K platform-wide peak (about 87x)" },
+  { metric: "Peak orders / sec (platform-wide)", calculation: "1M orders (10% of 10M) in a 100 s sale window ÷ 100 s", value: "10K across all merchants and SKUs" },
   { metric: "Order status checks / day", calculation: "Given (assumption documented in value)", value: "50M" },
   { metric: "Avg items per order", calculation: "Given (typical workload assumption)", value: "3" },
   { metric: "Order record size", calculation: "Given", value: "~5 KB (with items, addresses, payment)" },
@@ -203,7 +204,7 @@ export const content: ProblemContent = {
     ],
     numbers: [
       { label: "orders per day", value: "10M" },
-      { label: "peak placement rate during sales", value: "10K" },
+      { label: "platform-wide peak placements per second", value: "10K" },
       { label: "place order p99", value: "< 500 ms" },
       { label: "order storage per year", value: "~18 TB" },
     ],
@@ -214,7 +215,7 @@ export const content: ProblemContent = {
     ],
     followUps: [
       "A user double-clicks Place Order after a timeout. How do you guarantee exactly one order and one charge?",
-      "How does placement hold up at 10K orders per second during a flash sale?",
+      "What does the 10K per second peak count, and how does placement hold up at that rate during a sale?",
       "How do you cancel one item of a split order after the other shipment has already left?",
     ],
   },
@@ -229,12 +230,12 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Order state machine, idempotent order creation, PostgreSQL source of truth, and Redis status caching.",
       arch50: "Saga orchestration integrating inventory and payment, carrier webhook ingestion, and return refund lifecycles.",
-      arch75: "Staff: scaling to 10M orders per day, 10K peak placement throughput, immutable state_log audit trails, and carrier discrepancy reconciliation."
+      arch75: "Staff: scaling to 10M orders per day, 10K platform-wide peak placement throughput, immutable state_log audit trails, and carrier discrepancy reconciliation."
     },
     preamble: {
       prompt: "Design an order management system supporting order placement, lifecycle tracking through multi-warehouse fulfillment, cancellations, returns, and distributed saga coordination across payment and inventory.",
       clarifyingQuestions: [
-        { question: "Peak order placement throughput?", why: "Average 115 orders per second scaling to 10K during promotional flash sales determines database write capacity." },
+        { question: "Peak order placement throughput?", why: "The 10K per second figure counts platform-wide order placements across all merchants and SKUs, not one hot item. It is derived as 10% of 10M daily orders (1M) landing in a 100 second sale window, against an average of 115 per second, and it sizes database write capacity. A single hot item is far lower because stock caps it at 33 to 200 reservations per second per 1,000 units, as covered in the Flash Sale System." },
         { question: "Synchronous vs asynchronous payment handling?", why: "A distributed saga model uses payment event publishing to advance states and triggers compensating steps on failure." },
         { question: "Support for split shipments?", why: "Orders containing items across multiple warehouses require dynamic splitting into independent shipment records." },
         { question: "Returns and refund scope?", why: "A reverse saga orchestrates return label generation, warehouse receipt confirmation, and payment refund processing." }
@@ -249,7 +250,7 @@ export const content: ProblemContent = {
       { question: "What happens if payment succeeds but the order record update fails?", answer: "Under saga orchestration, the payment service publishes a payment-events record. The order service consumer processes this event and transitions order state to paid. If the consumer misses the event, a background reconciliation cron polls payment provider APIs for orphaned authorizations and initiates compensation refunds if fulfillment cannot proceed.", level: "senior" },
       { question: "How does the system compensate when inventory is reserved but payment fails?", answer: "The saga orchestrator triggers compensating actions upon receiving payment_failed: it releases warehouse inventory holds and updates order status to payment_failed. A 10-minute reservation TTL acts as an automatic fallback.", level: "staff" },
       { question: "How are missed carrier webhooks handled?", answer: "A scheduled worker polls carrier APIs every 30 minutes for all orders in SHIPPED status, reconciling tracking_number checkpoints into the shipments table and triggering push notifications upon delivery.", level: "senior" },
-      { question: "How does the architecture sustain 10K orders per second at peak?", answer: "Order tables are sharded by user_id or hash ranges. Non-critical operations stream to Kafka via the transactional outbox pattern. The synchronous path executes only the essential INSERT into orders and order_items, while read queries leverage Redis caching and read replicas.", level: "staff" }
+      { question: "How does the architecture sustain 10K orders per second at peak?", answer: "The 10K counts platform-wide placements across all merchants and SKUs, derived as 1M orders (10% of 10M per day) in a 100 second window, about 87x the 115 per second average. It is not one hot item, because a single item is capped by its stock, so the single hot item case belongs to the Flash Sale System design with its queue and Redis reservation. Here order tables are spread across shards, for example 16 shards by user_id at roughly 600 placements per second each. Order tables are sharded by user_id or hash ranges. Non-critical operations stream to Kafka via the transactional outbox pattern. The synchronous path executes only the essential INSERT into orders and order_items, while read queries leverage Redis caching and read replicas.", level: "staff" }
     ],
     evolution: [
       { phase: "Phase 1: Monolithic PostgreSQL", description: "Single relational database with synchronous payment authorization.", components: ["PostgreSQL"], trigger: "Tight coupling between inventory and payment leading to high latency and failure cascades" },
@@ -307,7 +308,7 @@ export const content: ProblemContent = {
             <li><strong>Strong Consistency</strong>: Enforce strict ACID guarantees across order states to eliminate lost orders and phantom charges.</li>
             <li><strong>High Availability</strong>: Achieve 99.99% uptime because checkout degradation immediately blocks commercial revenue.</li>
             <li><strong>Low Latency</strong>: Return initial order placement confirmations in under 2 seconds, including inventory hold and payment handoff.</li>
-            <li><strong>Scalability</strong>: Support 10M+ orders daily and handle 50M+ status inquiries, scaling to 10K orders per second during events like a <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale System</Link>.</li>
+            <li><strong>Scalability</strong>: Support 10M+ orders daily and handle 50M+ status inquiries, scaling to a platform-wide peak of 10K order placements per second (about 87x the 115 per second average, derived from 10% of 10M daily orders landing in a 100 second sale window) across all merchants and items. The single hot item case, where one SKU has limited stock behind a queue, is designed in the <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale System</Link>, which feeds this service at far lower per-item rates.</li>
             <li><strong>Idempotency</strong>: Ensure accidental double submissions or client retry storms never create duplicate orders or bill customers twice.</li>
             <li><strong>Comprehensive Auditability</strong>: Record every state mutation in an append-only, immutable audit trail.</li>
             <li><strong>Long-Term Durability</strong>: Retain finalized order records for 7+ years to comply with statutory accounting and tax regulations.</li>

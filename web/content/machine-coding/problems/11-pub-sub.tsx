@@ -413,6 +413,45 @@ export const content: ProblemContent = {
       "Add retention by trimming messages once every group has committed past them, keeping offsets stable.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two producers publish to the same partition at once. How do you know offsets have no gaps or duplicates?",
+        answer: "Partition.append() is synchronized, so the offset draw from AtomicInteger.getAndIncrement(), the Message creation and the add to the CopyOnWriteArrayList happen as one step. Two producers take turns and get consecutive offsets in list order. Different partitions have different monitors, so publishing to partition 0 and 1 runs in parallel. The cost is that one hot partition serializes all its producers, which is why key routing matters.",
+        level: "senior",
+      },
+      {
+        question: "Walk through what delivery guarantee poll() actually gives, and what happens if the consumer crashes right after it returns.",
+        answer: "poll() reads getMessagesFrom(nextOffset), then calls group.commit(partitionId, lastOffset + 1) before returning the list. So the offset moves ahead before the consumer has processed anything. If the consumer crashes after the call, those messages are never redelivered, which is at most once. To get at least once, return the batch and commit in a separate call after processing, accepting that a crash causes duplicates and consumers must be idempotent.",
+        level: "senior",
+      },
+      {
+        question: "Two consumers in the same group poll the same partition at the same time. What goes wrong?",
+        answer: "poll() reads group.getOffset() and later calls commit() with no lock between them, so both threads can read the same offset and both get the same messages. Both then put their own last offset plus one, so one write may overwrite the other. Fix it by assigning each partition to one member of the group, or by making the read and commit one atomic step per group and partition, for example with a lock or a compare and set on the offset.",
+        level: "staff",
+      },
+      {
+        question: "How would you test that two groups consume independently and that a rewind works?",
+        answer: "Publish messages to a partition, then poll with billing-service and assert it gets all of them. Poll with analytics-service and assert it also gets all, because each ConsumerGroup has its own partitionOffsets map. Poll billing again and assert an empty list. Then call commit(partitionId, 0) on the group and poll again to see replay. No clock is involved, so the test is fully deterministic, apart from the producer threads which can be joined first.",
+        level: "senior",
+      },
+      {
+        question: "getMessagesFrom() loops over the whole list on every poll. What breaks at 10x, and what would you change?",
+        answer: "Each poll walks every Message in the CopyOnWriteArrayList to compare offsets, so cost grows with the log, not with the new messages. Since offsets are dense and start at zero, the offset equals the list index, so the code could use subList from the requested offset in constant time. Also CopyOnWriteArrayList copies the whole array on every append, so a heavy write load needs an array chunk or a segment log instead.",
+        level: "staff",
+      },
+      {
+        question: "Add retention so old messages are deleted. What does this do to offsets and to slow groups?",
+        answer: "Offsets are stored in Message, so they can stay stable only if the list index is no longer used as the offset. Keep a baseOffset on Partition and trim messages below the smallest committed offset across all ConsumerGroup objects. A slow or newly registered group then asks for an offset that is gone, so poll() must either reset it to baseOffset or return an error. Time based retention drops data a slow group still wants.",
+        level: "staff",
+      },
+      {
+        question: "Why is this pull based and not a push to subscribers, and how would you add key based routing?",
+        answer: "With pull, PubSubBroker.poll() lets each ConsumerGroup control pace and keep its own offset, so a slow billing service never blocks publish(). Push would need per subscriber queues and backpressure. For keys, publish() currently takes an explicit partitionId, so add an overload that picks the partition by hash of key modulo the partition count. The risk is that changing the partition count later remaps keys and breaks per key ordering.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Pub-Sub System (Kafka-lite)",
   order: 11,
   sections: [

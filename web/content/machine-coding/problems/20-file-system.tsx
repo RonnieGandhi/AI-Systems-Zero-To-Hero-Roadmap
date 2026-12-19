@@ -566,6 +566,45 @@ export const content: ProblemContent = {
       "Implement `mv` by taking both parent directories' write locks in a fixed order, such as sorted by path, so two moves cannot deadlock.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "How would you add symlinks without breaking resolvePath?",
+        answer: "Add a SymLink class extending FileSystemNode that holds a target path string, with getSize returning zero or the path length. In FileSystem.resolvePath, when the current node is a SymLink, call resolvePath again on its target and continue the walk. The risk is a loop such as a to b to a, so keep a hop counter and throw after something like 40 hops. Because resolvePath holds the global read lock, the recursive call is safe, as read locks can be taken again by the same thread.",
+        level: "senior",
+      },
+      {
+        question: "Implement mv between two directories. What goes wrong?",
+        answer: "A move is removeChild on the old parent and addChild on the new one, and each takes only its own directory write lock. Between the two calls the node is in neither place, and a reader sees it vanish. Two opposite moves could also deadlock if both locks are held together in different orders. Take the global write lock for mv, as mkdir does, or lock both directories in sorted path order. Also reject moving a Directory into its own descendant, or the tree gets a cycle.",
+        level: "staff",
+      },
+      {
+        question: "A thread writes a file while another is inside Directory.getSize. What happens?",
+        answer: "Directory.getSize holds the directory read lock and calls getSize on each child. For a File child that takes the file read lock, so it waits only if a write is in progress, and then returns a consistent length. The result is a snapshot of each file at a slightly different moment, not of the whole tree at one instant. That is acceptable for a size report. A true tree snapshot would need the global write lock, which blocks all other traffic.",
+        level: "senior",
+      },
+      {
+        question: "Why does createFile work while holding the global write lock and calling mkdir?",
+        answer: "createFile takes globalLock.writeLock, then calls mkdir, which takes the same write lock, and then resolvePath, which takes the read lock. ReentrantReadWriteLock allows the thread that owns the write lock to take the write lock again and also the read lock. So no deadlock occurs. If globalLock were swapped for a plain lock type that is not reentrant, createFile would hang forever on its own mkdir call, so the lock choice is part of the design.",
+        level: "senior",
+      },
+      {
+        question: "The global lock serialises every mkdir. How would you scale it?",
+        answer: "Drop the single global write lock and use hand over hand locking. Walk from the root and hold the write lock of only the directory being changed, after taking the child lock and releasing the parent when safe. Directory already has its own rwLock, so the pieces exist. The cost is that operations touching two directories, like mv, need a fixed lock order. The failure mode is a path changed under a reader, so resolvePath must lock each step as it descends.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the dot dot clamping and concurrent createFile deterministically?",
+        answer: "For paths, call resolvePath with inputs like /a/../../b and assert it lands on /b, because getParent of the root is null and the code clamps to root. Test a file used as a directory, and expect null. For concurrency, start many threads with a CountDownLatch that all call createFile in the same new directory with different names, then assert getChildren has every name. Repeat the loop many times, because a race shows up only occasionally.",
+        level: "senior",
+      },
+      {
+        question: "Cached directory sizes were suggested. What breaks?",
+        answer: "Directory.getSize walks the whole subtree on every call. Adding a cachedSize field makes reads cheap, but every File.write must push the size delta up the parent chain, taking each ancestor write lock. That means a write to a deep file contends with every ancestor, and lock order must be child then parent consistently, while getSize takes parent then child. That mismatch can deadlock, so update the totals with atomic counters instead of holding locks on the way up.",
+        level: "staff",
+      },
+    ],
+  },
   title: "File System (Unix-like)",
   order: 20,
   sections: [

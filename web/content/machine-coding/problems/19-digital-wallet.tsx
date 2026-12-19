@@ -544,6 +544,45 @@ export const content: ProblemContent = {
       "Multi-currency wallets: store a currency on `Wallet` and convert the amount before `credit`.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two requests with the same idempotency key arrive together. What happens today?",
+        answer: "WalletService.executeTransfer calls containsKey and only later calls put, so both threads can pass the check and both run execute on separate P2PTransferCommand objects. Money moves twice, and the second put overwrites the first. The fix is to put a placeholder with putIfAbsent before execute, or to use computeIfAbsent, so only one thread wins and the others return its command. The cost is that losers may need to wait until the winner finishes, so the stored command needs a completion signal.",
+        level: "senior",
+      },
+      {
+        question: "How do you add deposit and withdraw?",
+        answer: "Create DepositCommand and WithdrawCommand that implement TransactionCommand, each locking one Wallet through getLock and using debit or credit. WalletService needs a general submit method that takes any command, so executeTransfer is no longer the only entry point. The ledger and idempotency store already hold the interface type, so they do not change. The thing to watch is undo for a withdraw, which credits back and is always safe, while undo for a deposit can fail if the money was already spent.",
+        level: "senior",
+      },
+      {
+        question: "Why lock the two wallets in sorted id order?",
+        answer: "If one thread pays ACC-01 to ACC-02 and another pays the reverse, locking source first would let each hold one lock and wait for the other. P2PTransferCommand.execute and undo both pick first as the smaller id, so every thread takes locks in the same global order and no cycle can form. The self transfer check at the top of execute matters, because locking the same wallet twice would be harmless with ReentrantLock but would still move no money. The cost is that ids must be unique and comparable.",
+        level: "senior",
+      },
+      {
+        question: "A rollback runs after the destination already spent the money. What does undo do?",
+        answer: "In P2PTransferCommand.undo the call destination.debit(amount) returns false when the balance is too low, so nothing is credited back, and the status stays SUCCESS. WalletService.rollbackTransaction still prints that it rolled back, which is misleading. A safer design returns a boolean from undo, records a failed rollback in the ledger, and moves the remainder into a compensating debt or a manual review queue. Also undo reads status without a lock, so two rollbacks racing could both pass the check.",
+        level: "staff",
+      },
+      {
+        question: "How would you test the deadlock freedom of transfers?",
+        answer: "Use an ExecutorService with many threads and a CountDownLatch so they all start together. Half call executeTransfer from ACC-01 to ACC-02 and half call it the other way, each with a unique key. Use a timeout on awaitTermination, and fail the test if it expires. Then assert that the sum of both Wallet balances equals the starting total and every command in getLedger is SUCCESS or FAILED. Remove the sorting in a scratch copy to confirm the test really hangs.",
+        level: "senior",
+      },
+      {
+        question: "The wallet data moves to a database and many service instances. What changes?",
+        answer: "The in-JVM ReentrantLock on Wallet no longer protects anything across instances. Replace it with a database transaction that locks both rows with SELECT FOR UPDATE, ordered by wallet id so the same deadlock rule holds. The idempotency store becomes a table with a unique key, which fixes the check then act race through the constraint. The ledger becomes an append only table written in the same transaction as the balance updates. The cost is higher latency and hot rows for popular wallets.",
+        level: "staff",
+      },
+      {
+        question: "How would you add a daily spending limit?",
+        answer: "Put the rule behind the debit path, not in WalletService. Wallet.debit would check a limit before reducing the balance, or a LimitPolicy object would be passed into P2PTransferCommand. The daily total needs a clock, so inject a Clock to test the day rollover. It must be updated under the same wallet lock, otherwise two parallel transfers could each read the old total and both pass. Undo must also reduce the daily total, or a rolled back transfer would keep using the limit.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Digital Wallet",
   order: 19,
   sections: [

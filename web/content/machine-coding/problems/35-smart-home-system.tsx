@@ -123,19 +123,21 @@ interface Command {
 
 class LightOnCommand implements Command {
     private final SmartLight light;
+    private boolean wasOn;
     private int prevBrightness;
 
     public LightOnCommand(SmartLight light) { this.light = light; }
 
     @Override
     public void execute() {
+        wasOn = light.isOn();
         prevBrightness = light.getBrightness();
         light.turnOn();
     }
 
     @Override
     public void undo() {
-        light.turnOff();
+        if (!wasOn) light.turnOff();
         light.setBrightness(prevBrightness);
     }
 }
@@ -359,16 +361,18 @@ export interface Command {
 }
 
 export class LightOnCommand implements Command {
+  private wasOn = false;
   private prevBrightness = 100;
   constructor(private readonly light: SmartLight) {}
 
   public execute(): void {
+    this.wasOn = this.light.isOn();
     this.prevBrightness = this.light.getBrightness();
     this.light.turnOn();
   }
 
   public undo(): void {
-    this.light.turnOff();
+    if (!this.wasOn) this.light.turnOff();
     this.light.setBrightness(this.prevBrightness);
   }
 }
@@ -563,14 +567,17 @@ class Command:
 class LightOnCommand(Command):
     def __init__(self, light: SmartLight):
         self.light = light
+        self.was_on = False
         self.prev_brightness = 100
 
     def execute(self):
+        self.was_on = self.light.is_on()
         self.prev_brightness = self.light.get_brightness()
         self.light.turn_on()
 
     def undo(self):
-        self.light.turn_off()
+        if not self.was_on:
+            self.light.turn_off()
         self.light.set_brightness(self.prev_brightness)
 
 class LightOffCommand(Command):
@@ -688,12 +695,51 @@ export const content: ProblemContent = {
       { pattern: "Composite", where: "`MacroCommand` is a `Command` holding child commands, so a Good Night scene acts like one action." },
       { pattern: "Observer", where: "`SmartLight` and `SmartLock` push every state change to their `DeviceObserver` list." },
     ],
-    keyIdea: "Each command snapshots prior state in `execute()`, such as `prevBrightness` or `wasLocked`, so `undo()` restores the true before state. A macro undoes children in reverse order and sits in history as one entry, so one undo rolls back the scene.",
+    keyIdea: "Each command snapshots prior state in `execute()`, such as `wasOn`, `prevBrightness` or `wasLocked`, so `undo()` restores the true before state. A macro undoes children in reverse order and sits in history as one entry, so one undo rolls back the scene.",
     hazard: "Concurrent controls corrupt device state or the undo log. Devices wrap changes in a `ReentrantLock`, and `RemoteControl` guards its bounded `Deque` history with `historyLock`, dropping the oldest entry at the cap.",
     extensions: [
       "Redo: push popped commands onto a second deque and replay them with `execute()`.",
       "Scheduled scenes: fire a `MacroCommand` at a set time, since commands are plain objects.",
       "Add a thermostat device whose command snapshots the previous setpoint.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "You add a thermostat that has a target temperature. What do you add and what stays untouched?",
+        answer: "Add a SmartThermostat class that implements SmartDevice and notifies DeviceObserver the same way as SmartLight, plus a SetTemperatureCommand that snapshots the previous setpoint in execute and restores it in undo. RemoteControl, MacroCommand and the history deque stay untouched because they only see the Command interface. The cost is that observer and lock boilerplate is copied again, so a small base class would help.",
+        level: "senior",
+      },
+      {
+        question: "How would you add redo, and what is the trap?",
+        answer: "Keep a second deque in RemoteControl. undoLastCommand pushes the removed Command onto it, and a new redoLastCommand pops it and calls execute. The trap is that execute re-snapshots wasOn and prevBrightness, which is correct. Another trap is that executeCommand must clear the redo deque, or redo would replay commands from an abandoned timeline. Both deques should use historyLock.",
+        level: "senior",
+      },
+      {
+        question: "Two people press the remote for the same light at the same moment. What can go wrong?",
+        answer: "Each LightOnCommand reads isOn and getBrightness without the device lock and then calls turnOn. The device calls are locked, but the snapshot is not tied to them. If another command changes the light between the read and the write, undo restores a stale wasOn. Fix it by adding a method on SmartLight that returns a snapshot and applies the change under one lock hold, at the cost of a wider API.",
+        level: "senior",
+      },
+      {
+        question: "Why is the history order in RemoteControl not guaranteed to match the real execution order?",
+        answer: "executeCommand runs cmd.execute before it takes historyLock to append. Two threads can execute A then B on a device, but append B then A. An undo then reverses the wrong command first. To fix it, hold one lock across execute and the append, or use a single thread executor for commands. The price is that a slow device call blocks other remotes, which is why a queue is often better.",
+        level: "senior",
+      },
+      {
+        question: "A Good Night macro runs a light off and a lock command, and the second one throws. What state is the home in?",
+        answer: "MacroCommand.execute loops with no try and catch. The light is already off, the lock was not applied, and the exception leaves RemoteControl.executeCommand before the macro is added to history, so undo cannot reach it. To fix, catch in MacroCommand.execute, undo the children that already ran in reverse order, then rethrow. That gives all or nothing at the logical level, though device notifications for the partial run were already sent.",
+        level: "staff",
+      },
+      {
+        question: "Devices become real network devices that can fail or be slow. Which seams change?",
+        answer: "Device methods like turnOn must become asynchronous with a result, so Command.execute returns a status and undo is only recorded after success. Observer notification inside the device lock is the next problem, since a slow subscriber blocks the lock, so queue events instead. RemoteControl gets a per device command queue so ordering holds per device. Cost is eventual state, which means undo can target a device that is offline.",
+        level: "staff",
+      },
+      {
+        question: "How do you test that a scene undo restores the exact previous state?",
+        answer: "Use real SmartLight and SmartLock objects with a recording DeviceObserver. Set the light on at brightness 40, run a Good Night MacroCommand, then undoLastCommand and assert the lock state and that the light returns to on at 40. Also test a light that was already off, and a history of 11 commands to check that the oldest is dropped at maxHistorySize. No clock is needed, so tests are deterministic.",
+        level: "staff",
+      },
     ],
   },
   title: "Smart Home System",
@@ -708,10 +754,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Executable & Reversible Commands</strong>: Support executing and undoing operations via slot-to-command registries.</li>
-              <li><strong>Composite Scene Macros</strong>: Trigger grouped device operations simultaneously (e.g., a "Good Night" scene).</li>
+              <li><strong>Executable & Reversible Commands</strong>: Execute commands through a <code>RemoteControl</code> and undo the most recent ones from a bounded history of 10.</li>
+              <li><strong>Composite Scene Macros</strong>: Run grouped device operations in order as one command (for example a "Good Night" scene).</li>
               <li><strong>Observer Monitoring Status</strong>: Keep telemetry listeners updated on all device actions.</li>
-              <li><strong>Thread Safe Operations State</strong>: Synchronize concurrent requests across remote keys, schedules, and observers.</li>
+              <li><strong>Thread Safe Operations State</strong>: Each device guards its own state with a lock, and the remote guards its history with a lock.</li>
             </ul>
           </section>
           <section>
@@ -761,13 +807,14 @@ Smart Home System  ·  UML Class Diagram
   │             «composite»              │    │     LightOnCommand     │    │       LockCommand       │
   │             MacroCommand             │    ├────────────────────────┤    ├─────────────────────────┤
   ├──────────────────────────────────────┤    │ - light: SmartLight    │    │ - smartLock: SmartLock  │
-  │ - commands: List<Command>            │    │ - prevBrightness: int  │    │ - wasLocked: boolean    │
+  │ - commands: List<Command>            │    │ - wasOn, prevBrightness│    │ - wasLocked: boolean    │
   ├──────────────────────────────────────┤    ├────────────────────────┤    ├─────────────────────────┤
   │ + execute(): void  «forward»         │    │ + execute()/undo()     │    │ + execute()/undo()      │
   │ + undo(): void  «AHA reverse order»  │    └────────────────────────┘    └─────────────────────────┘
   └──────────────────────────────────────┘
 
-  ·· MacroCommand composes child Commands (Composite); children act on SmartDevices
+  ·· MacroCommand composes child Commands (Composite), and children act on SmartDevices
+  ·· LightOffCommand and UnlockCommand follow the same snapshot shape as the two shown
 
                                         ┌────────────────────────┐
                                         │      «interface»       │
@@ -821,10 +868,10 @@ Smart Home System  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Command Pattern (Device Operations)</strong>:
-              Decouples the RemoteControl sender from individual SmartDevice execution logic, providing easy undo histories and scheduled executions.
+              <code>RemoteControl</code> only calls <code>execute()</code> and <code>undo()</code> on a <code>Command</code>, so it knows nothing about lights or locks, and the history of executed commands gives undo. Scheduled execution is an extension.
             </li>
             <li><strong>Composite Pattern (Scene Macros)</strong>:
-              Allows multiple commands to bundle into a single <code>MacroCommand</code> that behaves exactly like a single unit.
+              <code>MacroCommand</code> implements <code>Command</code> and holds a list of commands, so a scene runs and undoes like one command. Because it is itself a command it can also hold other macros.
             </li>
           </ul>
         </div>
@@ -842,7 +889,7 @@ Smart Home System  ·  UML Class Diagram
           <h3>Macros Are Commands Too</h3>
           <p>A scene like Good Night is a macro command that holds a list of child commands and implements the same execute and undo interface. Executing runs the children in order. Undoing runs them in strict reverse order, which matters whenever actions interact: if a scene dims then locks, undo must unlock then restore brightness. Because the macro is itself a command, the remote stores it in history as a single entry, so one undo rolls back the entire scene.</p>
           <ol>
-            <li>Each command captures prior device state on execute.</li>
+            <li>Each command captures prior device state on execute, including whether the light was already on.</li>
             <li>A macro executes its children in forward order and pushes itself to history.</li>
             <li>Undo pops the last history entry and calls its undo.</li>
             <li>A macro&rsquo;s undo walks its children backwards so interacting effects unwind safely.</li>
@@ -860,7 +907,7 @@ Smart Home System  ·  UML Class Diagram
           <h3>Scene Presets & Undo Cycle</h3>
           <ol>
             <li>Client triggers the "Good Night" macro scene: <code>remote.executeCommand(goodNightScene)</code>.</li>
-            <li>The <code>MacroCommand</code> executes its sub-commands (e.g. lock front door, dim hall lights) in sequence.</li>
+            <li>The <code>MacroCommand</code> executes its sub-commands (for example turn off the light and lock the front door) in sequence.</li>
             <li>Each sub-command triggers state adjustments on its corresponding receiver device.</li>
             <li>Devices notify registered observers of telemetry state adjustments.</li>
             <li>The remote pushes the macro onto its history log. If the user invokes <code>undoLastCommand()</code>, pop the macro and undo actions in reverse.</li>
@@ -875,11 +922,12 @@ Smart Home System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When multiple family members control devices simultaneously via remote, schedules, or voice input:
+            Several family members may control devices at once through the remote, a schedule or voice input.
           </p>
           <ul>
-            <li><strong>Synchronized State Locks</strong>: Wrap device state adjustments inside localized lock blocks to prevent parameter corruption.</li>
-            <li><strong>Thread-Safe History Stack</strong>: Guard remote command logs inside thread-safe array double queues.</li>
+            <li><strong>Per-device lock</strong>: In Java, <code>SmartLight</code> and <code>SmartLock</code> each wrap every state change and the observer notification in their own <code>ReentrantLock</code>, so brightness and power never interleave badly. Python uses a <code>Lock</code> per device.</li>
+            <li><strong>Guarded history</strong>: <code>RemoteControl</code> keeps a bounded <code>ArrayDeque</code> and takes <code>historyLock</code> around the trim, the push and the pop. <code>undoLastCommand</code> runs the undo while holding that lock.</li>
+            <li><strong>Known limitations</strong>: Commands read a snapshot such as <code>isOn()</code> without the device lock and then act, so two racing commands on one device can snapshot stale state. A macro is not atomic across devices either. The TypeScript blueprint is single-threaded and has no locks.</li>
           </ul>
         </div>
       ),

@@ -19,7 +19,7 @@ export const architectureAscii = `
 │   upload │ │ • Mat.   │ │   CAS   │ │ • Top     │ │   cmts &   │ │   leave  │
 │   → S3   │ │   path   │ │ • Kafka │ │   25 /    │ │   subs     │ │ • Rules  │
 │ • Flair  │ │ • Best / │ │   async │ │   sub     │ │ • BM25     │ │ • Mods   │
-│ • Polls  │ │   Top /  │ │   DB    │ │ • Bounded │ │            │ │ • Ban    │
+│          │ │   Top /  │ │   DB    │ │ • Bounded │ │            │ │ • Ban    │
 │ • Cross- │ │   New /  │ │   write │ │   merge   │ │            │ │   users  │
 │   post   │ │   Controv│ │         │ │ • Active  │ │            │ │          │
 │ • Publish│ │ • Lazy   │ │         │ │   users   │ │            │ │          │

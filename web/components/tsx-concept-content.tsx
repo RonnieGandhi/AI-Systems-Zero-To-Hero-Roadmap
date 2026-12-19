@@ -12,10 +12,11 @@ type Props = {
 };
 
 export function TSXConceptContent({ content }: Props) {
+  const sections = content.sections;
   return (
     <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
       <div className="prose-layout problem-content-layout flex-1 min-w-0">
-        {content.sections.map((section, i) => {
+        {sections.map((section, i) => {
           return (
             <ContentSection key={i} icon={section.icon} title={section.title} className="problem-section-wrapper problem-section-default">
               <RichText>{section.content}</RichText>
@@ -34,7 +35,7 @@ export function TSXConceptContent({ content }: Props) {
         </div>
       </div>
       <TableOfContents
-        initialItems={content.sections.map((sec, i) => ({
+        initialItems={sections.map((sec, i) => ({
           id: `toc-${sec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
           title: sec.title,
           level: 2,

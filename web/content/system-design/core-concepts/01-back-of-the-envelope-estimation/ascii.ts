@@ -2,8 +2,8 @@ export const diagram1 = `                         Back-of-the-Envelope Estimatio
 
   INPUTS                    TRAFFIC MATH                         STORAGE MATH
  ┌──────────────┐         ┌──────────────┐                    ┌──────────────────┐
- │ 100M DAU     │         │ DAU x actions│                    │ Peak QPS x bytes │
- │ 30 reads/user│ ──────► │  / 86,400    │ ───► Peak QPS     │  per request     │
+ │ 100M DAU     │         │ DAU x actions│                    │ Daily writes x   │
+ │ 30 reads/user│ ──────► │  / 86,400    │ ───► Peak QPS     │ bytes per record │
  │ 2 KB payload │         │  ≈ avg QPS   │     (x 3–10x)      │  ≈ daily storage │
  └──────────────┘         └──────────────┘         │          └────────┬─────────┘
                                                    │                   │

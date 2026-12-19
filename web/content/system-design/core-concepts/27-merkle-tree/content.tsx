@@ -11,12 +11,12 @@ const tableComparisons = [
   {
     "step": "1. Compare Root Hash",
     "mechanic": "Nodes exchange Root hashes. If identical, the replicas are perfectly in sync.",
-    "overhead": "Sub-microsecond check (avoids sending any data blocks across network)."
+    "overhead": "One hash exchanged per replica pair (no data blocks cross the network)."
   },
   {
     "step": "2. Traverse Divergent Nodes",
     "mechanic": "If Root hashes differ, recursively traverse child branch hashes.",
-    "overhead": "Logarithmic O(log N) branch comparisons, pinpointing mismatch locations."
+    "overhead": "About O(log N) hash comparisons per differing leaf (O(d log N) for d differing leaves), pinpointing mismatch locations."
   },
   {
     "step": "3. Sync Target Blocks",
@@ -29,7 +29,7 @@ const tableUsage = [
   {
     "system": "Apache Cassandra Cluster",
     "application": "Active Anti-Entropy Repair",
-    "rationale": "Replicas compute local Merkle trees for partition ranges. Comparing trees identifies divergent nodes instantly, streaming strictly the differing records."
+    "rationale": "Replicas build Merkle trees over token ranges, which requires reading the data being repaired. Comparing the trees identifies which ranges differ, and only those ranges are streamed. The tree has a bounded depth, so a range is the smallest unit it can pinpoint."
   },
   {
     "system": "Git Version Control System",
@@ -226,7 +226,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Merkle trees connect to replication, gossip, and consistent hashing. They drive the replica sync after partitions in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, and the anti-entropy rounds in <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link> exchange Merkle roots. The partition ranges in <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link> each carry a per-range Merkle tree. For full builds, the <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses Merkle repair in Dynamo-style systems, and the <Link prefetch={false} href="/system-design/problems/92-p2p-file-transfer-bittorrent" className="content-internal-link">P2P File Transfer (BitTorrent)</Link> problem uses per-piece hash verification in P2P transfers.</p>
+          <p className="text-sm">Merkle trees connect to replication, gossip, and consistent hashing. They drive the replica sync after partitions in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, and the anti-entropy style exchanges described in <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link> can compare Merkle roots instead of full state. The partition ranges in <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link> each carry a per-range Merkle tree. For full builds, the <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses Merkle repair in Dynamo-style systems, and the <Link prefetch={false} href="/system-design/problems/92-p2p-file-transfer-bittorrent" className="content-internal-link">P2P File Transfer (BitTorrent)</Link> problem uses per-piece hash verification in P2P transfers.</p>
         </div>
       )
     },
@@ -244,9 +244,9 @@ export const content: ConceptContent = {
             <li>The client computes:
               <CodeBlock language="text" code="H_AB  = H(H_A ‖ H_B)\nComputed_Root = H(H_AB ‖ H_CD)" />
             </li>
-            <li>If `Computed_Root` matches the trusted public Root Hash, the client has absolute cryptographic proof of block inclusion.</li>
+            <li>If `Computed_Root` matches the trusted public Root Hash, the client has proof of block inclusion, which holds as long as the hash function is collision resistant.</li>
           </ol>
-          <p className="text-sm">For a tree of $N$ blocks, this proof payload is incredibly tiny, requiring only $O(\log N)$ hashes, enabling secure verification on low-power mobile devices.</p>
+          <p className="text-sm">For a tree of $N$ blocks, this proof payload is small, requiring only $O(\log_2 N)$ sibling hashes. With N = 1,000,000 blocks the tree has about 20 levels, so the proof is 20 hashes. At 32 bytes per SHA-256 hash that is 640 bytes, versus downloading all 1,000,000 blocks. With N = 4 as in the diagram, the proof is 2 hashes, which matches the example above.</p>
         </div>
       )
     }

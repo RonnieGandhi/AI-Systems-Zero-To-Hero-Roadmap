@@ -1,85 +1,58 @@
 export const architectureAscii = `
-┌─────────────────────────────────────────────────────────────────────────┐
-│                        DATA COLLECTION LAYER                            │
-│                                                                         │
-│  ┌───────────┐    ┌────────────┐    ┌───────────┐    ┌───────────┐      │
-│  │ Retailer  │    │ Retailer   │    │ Retailer  │    │ RSS/Atom  │      │
-│  │ API       │    │ Scraper    │    │ Affiliate │    │ Price     │      │
-│  │ Connector │    │ (Playwright│    │ Feed      │    │ Feeds     │      │
-│  │ Service   │    │  + Proxy   │    │ Processor │    │ Parser    │      │
-│  └─────┬─────┘    │  rotation) │    └─────┬─────┘    └─────┬─────┘      │
-│        │          └─────┬──────┘          │                │            │
-│        └────────────────┼─────────────────┴────────────────┘            │
-│                         │                                               │
-│                  ┌──────▼──────┐                                        │
-│                  │    Kafka    │  (raw-price-events topic)              │
-│                  └──────┬──────┘                                        │
-└─────────────────────────│───────────────────────────────────────────────┘
-                          │
-┌─────────────────────────│───────────────────────────────────────────────┐
-│                  PROCESSING LAYER                                       │
-│                         │                                               │
-│                  ┌──────▼──────┐                                        │
-│                  │ Flink       │                                        │
-│                  │ Pipeline    │                                        │
-│                  │             │                                        │
-│                  │ 1. Dedup    │ (same retailer, same product, < 5 min) │
-│                  │ 2. Validate │ (price > 0, currency correct,          │
-│                  │             │  < 50% change from last known)         │
-│                  │ 3. Enrich   │ (add product_id via matching engine)   │
-│                  │ 4. Publish  │                                        │
-│                  └──────┬──────┘                                        │
-│                         │                                               │
-│          ┌──────────────┼──────────────┐                                │
-│          │              │              │                                │
-│   ┌──────▼──────┐ ┌─────▼────┐ ┌───────▼─────┐                          │
-│   │ Product     │ │ Price    │ │ Anomaly     │                          │
-│   │ Matching    │ │ Alert    │ │ Detector    │                          │
-│   │ Engine      │ │ Checker  │ │ (spike/drop │                          │
-│   │ (UPC, NLP,  │ │ (Flink   │ │  > 50% from │                          │
-│   │  Siamese    │ │  joined  │ │  rolling    │                          │
-│   │  Network)   │ │  with    │ │  median)    │                          │
-│   │             │ │  alert   │ │             │                          │
-│   │             │ │  rules)  │ │             │                          │
-│   └──────┬──────┘ └─────┬────┘ └───────┬─────┘                          │
-│          │              │              │                                │
-└──────────│──────────────│──────────────│────────────────────────────────┘
-           │              │              │
-┌──────────│──────────────│──────────────│───────────────────────────────┐
-│          │         DATA LAYER          │                               │
-│          │              │              │                               │
-│   ┌──────▼──────┐ ┌─────▼────┐ ┌───────▼─────┐                         │
-│   │ PostgreSQL  │ │ Notif    │ │ ClickHouse  │                         │
-│   │ (Products,  │ │ Service  │ │ (Price      │                         │
-│   │  Current    │ │ (Email,  │ │  History,   │                         │
-│   │  Prices,    │ │  Push)   │ │  Anomaly    │                         │
-│   │  Alerts)    │ └──────────┘ │  Log)       │                         │
-│   └──────┬──────┘              └──────┬──────┘                         │
-│          │                            │                                │
-│   ┌──────▼──────┐              ┌──────▼──────┐                         │
-│   │   Redis     │              │ S3          │                         │
-│   │ (price      │              │ (scraped    │                         │
-│   │  cache per  │              │  page HTML  │                         │
-│   │  product,   │              │  snapshots  │                         │
-│   │  search     │              │  for audit) │                         │
-│   │  cache)     │              └─────────────┘                         │
-│   └──────┬──────┘                                                      │
-│          │                                                             │
-│   ┌──────▼──────┐                                                      │
-│   │Elasticsearch│                                                      │
-│   │ (product    │                                                      │
-│   │  search +   │                                                      │
-│   │  faceted    │                                                      │
-│   │  filtering) │                                                      │
-│   └─────────────┘                                                      │
-└────────────────────────────────────────────────────────────────────────┘
+INGESTION PATH (async, ~5.8K events/s average, ~12K/s peak)
 
-SERVING LAYER:
+  ┌─────────────┐  ┌─────────────┐  ┌──────────────┐
+  │ Affiliate   │  │ Feed        │  │ Scraper fleet│
+  │ API         │  │ processor   │  │ ~400 pods,   │
+  │ connectors  │  │ (CSV / XML) │  │ Playwright + │
+  │ (80% total) │  │ (80% total) │  │ proxies (20%)│
+  └──────┬──────┘  └──────┬──────┘  └──────┬───────┘
+         └────────────────┼────────────────┘
+                          │
+                 ┌────────▼─────────┐
+                 │ Kafka            │  key: product_id, 64 partitions
+                 │ raw-price-events │
+                 └────────┬─────────┘
+                          │
+                 ┌────────▼─────────────────────────────────┐
+                 │ Flink                                    │
+                 │ 1. Dedup (same offer, under 5 min)       │      ┌───────────────┐
+                 │ 2. Validate (price > 0, currency)        │◀────▶│ Matching      │
+                 │ 3. Resolve offer to product_id           │      │ service (GTIN,│
+                 │ 4. Drop unchanged prices (~90%)          │      │ fuzzy title,  │
+                 └────────┬─────────────────────────────────┘      │ review queue) │
+                          │ ~50M changes/day                       └───────────────┘
+                 ┌────────▼─────────┐
+                 │ Kafka            │
+                 │ price-changes    │
+                 └────────┬─────────┘
+          ┌───────────────┼───────────────┬────────────────┐
+          │               │               │                │
+  ┌───────▼───────┐ ┌─────▼──────┐ ┌──────▼───────┐ ┌──────▼───────┐
+  │ Current price │ │ Alert      │ │ Anomaly      │ │ History      │
+  │ writer        │ │ checker    │ │ detector     │ │ writer       │
+  │ (upsert if    │ │ (60 s      │ │ (> 50% move  │ │              │
+  │  scraped_at   │ │  windows)  │ │  vs median)  │ │              │
+  │  is newer)    │ │            │ │              │ │              │
+  └───────┬───────┘ └─────┬──────┘ └──────┬───────┘ └──────┬───────┘
+          │               │               │                │
+  ┌───────▼───────┐ ┌─────▼──────┐ ┌──────▼───────┐ ┌──────▼───────┐
+  │ PostgreSQL    │ │ Notifier   │ │ Review queue │ │ ClickHouse   │
+  │ products,     │ │ (push,     │ │ (human)      │ │ price_history│
+  │ offers,       │ │  email)    │ │              │ │ (~0.7 TB/yr) │
+  │ current_prices│ └────────────┘ └──────────────┘ └──────────────┘
+  │ price_alerts  │
+  └───────┬───────┘      S3: raw page HTML for audit (written by scrapers)
+          │
+SERVING PATH (sync, 10K search QPS at peak, p99 under 200 ms)
+
   Client ──> CDN (product pages) ──> API Gateway ──> Comparison Service
-                                                        │
-                                        ┌───────────────┼───────────────┐
-                                        │               │               │
-                                     Redis           PostgreSQL    Elasticsearch
-                                   (price cache)    (current       (search + 
-                                                     prices)        filters)
+                                                          │
+                              ┌───────────────────────────┼────────────────┐
+                              │                           │                │
+                      ┌───────▼───────┐           ┌───────▼───────┐ ┌──────▼───────┐
+                      │ Redis         │  miss     │ PostgreSQL    │ │Elasticsearch │
+                      │ price cache   │──────────▶│ read replicas │ │ search and   │
+                      │ per product   │           │ current_prices│ │ facet filters│
+                      └───────────────┘           └───────────────┘ └──────────────┘
 `;

@@ -43,7 +43,7 @@ const tableAnnIndexes = [
   },
   {
     index: "FAISS / Milvus / Pinecone",
-    mechanic: "Production libraries combining HNSW, IVF, PQ, and GPU",
+    mechanic: "Libraries and services built on HNSW, IVF, PQ, and GPU indexes (FAISS is a library, Milvus is self-hosted, Pinecone is managed)",
     tradeoff: "Managed versus self-hosted ops tradeoff",
   },
 ];
@@ -61,7 +61,7 @@ const tableTradeoffs = [
 
 const tableUsage = [
   {
-    system: "Spotify / Netflix recommendations",
+    system: "Recommendation platforms (Spotify built the Annoy ANN library)",
     pattern: "User and item embeddings feed ANN candidate retrieval, then a reranker",
     rationale: "Retrieve the top-500 similar items in milliseconds, and an ML reranker scores the final 20.",
   },
@@ -168,17 +168,17 @@ export const content: ConceptContent = {
           <p className="text-sm">Walk RAG retrieval as interview steps. <strong>Step 1 (embed):</strong> chunk documents and generate vectors via the embedding model. <strong>Step 2 (index):</strong> insert into an ANN index (HNSW, IVF). <strong>Step 3 (query):</strong> embed the user question, and a k-NN search returns the top-k chunks. <strong>Step 4 (augment):</strong> inject the chunks into the LLM prompt context. <strong>Step 5 (filter):</strong> apply a metadata pre-filter before ANN to reduce the search space.</p>
           <AsciiDiagram diagram={diagram1} />
           <h3>Cosine similarity computation</h3>
-          <CodeBlock language="python" code={`import numpy as np
+          <CodeBlock language="typescript" code={`const dot = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
+const norm = (a: number[]) => Math.sqrt(dot(a, a));
 
-def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
-    return np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
+const cosineSimilarity = (a: number[], b: number[]) => dot(a, b) / (norm(a) * norm(b));
 
-# Pre-normalize vectors at index time so cosine equals dot product (faster ANN)
-def normalize(v: np.ndarray) -> np.ndarray:
-    return v / np.linalg.norm(v)
+// Pre-normalize vectors at index time so cosine equals dot product (faster ANN)
+const normalize = (v: number[]) => v.map((x) => x / norm(v));
 
-# Hybrid score (common interview pattern)
-final_score = 0.3 * bm25_score + 0.7 * cosine_sim`} />
+// Weighted hybrid score (common interview pattern). BM25 scores are unbounded,
+// so min-max normalize them per query before mixing, or use RRF (below) instead.
+const finalScore = 0.3 * bm25Normalized + 0.7 * cosineSim;`} />
 
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
@@ -307,11 +307,11 @@ final_score = 0.3 * bm25_score + 0.7 * cosine_sim`} />
           <ul className="list-disc pl-4 text-xs space-y-1">
             <li><strong>ef_construction</strong> (build time): higher values give better graph quality but a slower index build.</li>
             <li><strong>ef_search</strong> (query time): higher values give better recall but higher latency.</li>
-            <li><strong>M</strong> (max neighbors per node): 16 to 48 is typical, and a higher M means more RAM and better recall.</li>
+            <li><strong>M</strong> (max neighbors per node per upper layer, with layer 0 typically allowing 2M): 16 to 48 is a common range, and a higher M means more RAM and better recall.</li>
           </ul>
 
           <h3>IVF + PQ Memory Math</h3>
-          <p className="text-sm">IVF with 4096 centroids partitions vectors into clusters. At query time, probe the nearest <code>nprobe</code> centroids (for example, 32 of 4096) to search only about 1% of the corpus. Product Quantization splits each 768-dim vector into 96 sub-vectors of 8 dims, each mapped to one of 256 centroids (1 byte each), which gives 96 bytes versus 3072 bytes raw, with approximate distance via lookup tables.</p>
+          <p className="text-sm">IVF with 4096 centroids partitions vectors into clusters. At query time, probe the nearest <code>nprobe</code> centroids (for example, 32 of 4096) to search only about 0.8% of the corpus (32 / 4096, assuming balanced clusters). Product Quantization splits each 768-dim vector into 96 sub-vectors of 8 dims, each mapped to one of 256 centroids (1 byte each), which gives 96 bytes versus 3072 bytes raw (32x smaller, before the IVF and codebook overhead), with approximate distance via lookup tables.</p>
 
           <h3>Hybrid Sparse + Dense Retrieval</h3>
           <CodeBlock language="text" code={`# Reciprocal Rank Fusion (RRF), no score normalization needed

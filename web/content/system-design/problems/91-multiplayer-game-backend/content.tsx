@@ -8,59 +8,66 @@ import { architectureAscii } from "./ascii";
 const capacityRows = [
   { metric: "Concurrent players", calculation: "Given", value: "10M" },
   { metric: "Concurrent game sessions", calculation: "Given", value: "500K" },
-  { metric: "Tick rate", calculation: "Given", value: "30 ticks/sec" },
-  { metric: "Total state updates / sec", calculation: "10M players x 30 ticks/sec", value: "300M" },
-  { metric: "Network per player", calculation: "Given", value: "~150 KB/sec" },
-  { metric: "Total bandwidth", calculation: "Given", value: "1.5 TB/sec" },
-  { metric: "Game servers needed", calculation: "Given", value: "~50K" },
+  { metric: "Average players per session", calculation: "10M / 500K", value: "20" },
+  { metric: "Tick rate", calculation: "Given", value: "30 ticks/sec (33ms)" },
+  { metric: "Simulation ticks per second", calculation: "500K sessions x 30 ticks/sec", value: "15M" },
+  { metric: "Client state updates per second", calculation: "10M players x 30 ticks/sec", value: "300M" },
+  { metric: "Game server nodes", calculation: "500K sessions / 10 sessions per node", value: "50K" },
+  { metric: "Ticks per node per second", calculation: "10 sessions x 30 ticks/sec", value: "300" },
+  { metric: "Egress with full 2 KB snapshots", calculation: "300M x 2 KB", value: "600 GB/sec" },
+  { metric: "Egress with delta plus interest management", calculation: "300M x ~200 B per datagram", value: "60 GB/sec" },
+  { metric: "Ingress of player inputs", calculation: "300M x ~64 B per datagram", value: "~20 GB/sec" },
+  { metric: "Matches ending per second", calculation: "500K sessions / 1,200 sec (20-minute matches)", value: "~417" },
+  { metric: "Replay storage", calculation: "417 matches/sec x 5 MB", value: "~2 GB/sec, ~180 TB/day" },
 ];
 
 const ftRows = [
-  { technique: "Agones orchestration", application: "Maintain a pre-warmed server pool with automated replacement of crashed pods." },
-  { technique: "Health checks", application: "Edge gateways continuously monitor game server health and route players to healthy sessions upon failure." },
-  { technique: "UDP resilience", application: "Lost packets are discarded while client-side interpolation smooths over missing ticks." },
-  { technique: "Kafka RF=3", application: "Match results and player events survive broker failures through replication." },
-  { technique: "Redis Cluster", application: "Session state and real-time leaderboards survive node failures via clustering." },
+  { technique: "Agones orchestration", application: "A Fleet keeps a pre-warmed pool of Ready game servers and replaces crashed pods automatically." },
+  { technique: "Health checks", application: "Each game server reports health to Agones. A server that stops reporting is marked Unhealthy and replaced, and the gateway stops routing new joins to it." },
+  { technique: "UDP resilience", application: "Lost packets are discarded, and client interpolation smooths over a single missing tick because the next snapshot arrives 33ms later." },
+  { technique: "Kafka replication factor 3", application: "Match results and player events survive a broker failure through replication." },
+  { technique: "Redis checkpoints and replicas", application: "Ranked session checkpoints, matchmaking queues and leaderboards live in Redis with replicas, and a lost queue is rebuilt from client re-queue requests." },
 ];
 
 const kafkaEventDesign = `Topic: match-results
-  Partitions: 64 (partition by match_id)
-  Retention: 7 days
-  Producers: Game Server on match end (scores, duration, player stats)
-  Consumers: Leaderboard Service (sorted set updates), Profile Service (XP/currency), analytics warehouse
+  Partitions: 64 (partition by match_id), retention 7 days
+  Rate: ~417 matches/sec, about 8.3K player result rows/sec (417 x 20 players)
+  Producers: game server on match end (scores, duration, player stats)
+  Consumers: Leaderboard Service (sorted set updates with a composite tie-break score, idempotent per match_id),
+             Profile Service (XP and currency), analytics warehouse
 
 Topic: player-session-events
-  Partitions: 128 (partition by player_id)
+  Partitions: 128 (partition by player_id), so one player's events stay ordered
   Events: joined_lobby, match_started, disconnected, reconnect, cheat_flagged
-  Consumers: Matchmaker (skill rating Glicko-2 updates), anti-cheat pipeline, presence service
+  Consumers: Matchmaker (Glicko-2 rating updates), anti-cheat pipeline, presence service
 
 Topic: anti-cheat-reports
-  Low volume, containing server-authoritative violation signals
+  Low volume, server-authoritative violation signals
   Consumers: ban enforcement, manual review queue
 
-Game tick path stays UDP, reserving Kafka exclusively for durable post-match and meta-game side effects.`;
+The 30 ticks/sec game path stays on UDP. Kafka carries only durable post-match and meta-game side effects.`;
 
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "91-multiplayer-game-backend",
   quickCard: {
     kind: "hld",
-    archetype: "One authoritative 30 tick/sec simulation per session over UDP, where client prediction hides latency and interest management keeps egress affordable.",
+    archetype: "One authoritative 30 tick/sec simulation per session over UDP, where prediction hides latency and delta compression cuts egress from 600 to 60 GB/sec.",
     decisions: [
-      { choice: "Server-authoritative loop at 30 ticks/sec", why: "The server owns physics and validates every input, so speed and teleport cheats fail and each tick gets a fixed 33ms." },
-      { choice: "UDP for movement, TCP for chat and inventory", why: "A dropped TCP packet stalls everything behind it. Receiving tick 101 now beats waiting for a retransmitted tick 99." },
+      { choice: "Server-authoritative loop at 30 ticks/sec", why: "The server owns physics and validates every input, so speed and teleport cheats fail and each tick gets a fixed 33ms budget." },
+      { choice: "UDP for movement, TCP or WebSocket for chat and inventory", why: "A dropped TCP packet stalls everything behind it. Receiving tick 101 now beats waiting for a retransmitted tick 99." },
       { choice: "Client prediction with server reconciliation", why: "The client moves at once, then rewinds to the server state and replays unacknowledged inputs when the two diverge." },
-      { choice: "Lag compensation by rewinding hitboxes", why: "The server tests a shot against positions at the tick the shooter saw, which favors the shooter at corner edges." },
-      { choice: "Grid interest management plus delta compression", why: "Each player gets 10 to 15 nearby entities and only changed fields, roughly a 10x egress cut against all-to-all." },
+      { choice: "Lag compensation by rewinding hitboxes", why: "The server tests a shot against positions as the shooter saw them, rewound by round trip plus interpolation delay." },
+      { choice: "Delta compression plus grid interest management", why: "Each player gets about 200 bytes per tick instead of a 2 KB snapshot, a 10x egress cut." },
     ],
     numbers: [
       { label: "concurrent players", value: "10M" },
       { label: "concurrent game sessions", value: "500K" },
-      { label: "server tick rate", value: "30 ticks/sec" },
-      { label: "total state updates per second", value: "300M" },
+      { label: "egress after delta compression", value: "60 GB/sec" },
+      { label: "client state updates per second", value: "300M" },
     ],
     failures: [
-      { what: "Tick overrun when physics exceeds 33ms", fix: "Cap entities with tighter interest management, simplify collision meshes, and migrate sessions to underused nodes." },
+      { what: "Tick overrun when physics exceeds 33ms", fix: "Cap entities with tighter interest management, simplify collision meshes, and migrate new sessions away from overloaded nodes." },
       { what: "Game server crashes during a ranked match", fix: "Checkpoint state to Redis every 30 seconds so Agones starts a replacement and clients resume from that boundary." },
       { what: "DDoS floods the game server UDP ports", fix: "Per-IP ingress rate limits, move live sessions to fresh server IPs, and scrub traffic at the network edge." },
     ],
@@ -79,63 +86,124 @@ export const content: ProblemContent = {
     "slug": "91-multiplayer-game-backend",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "30 ticks/sec authoritative server. UDP for game state. Client-side prediction.",
-      "arch50": "10M concurrent players, 500K sessions, 300M state updates/sec. Spatial partitioning.",
-      "arch75": "Lag compensation, interest management, 1.5 TB/sec bandwidth, 50K game servers."
+      "arch25": "Server-authoritative 30 ticks/sec loop with a 33ms budget, UDP for movement, client prediction with reconciliation, and Agones allocating one dedicated server per session.",
+      "arch50": "Add the scale math: 10M players in 500K sessions of 20, 50K nodes with 10 sessions each, 300M updates/sec, and delta compression that takes egress from 600 GB/sec to 60 GB/sec.",
+      "arch75": "Go to staff depth with lag compensation (round trip plus interpolation delay, capped at 200ms), grid interest management for 100-player maps, ranked checkpoint recovery, widening Glicko-2 windows, and what breaks first at 10x."
     },
     "preamble": {
-      "prompt": "Design a multiplayer game backend supporting 10M concurrent players across 500K game sessions at 30 ticks/sec, with 300M state updates/sec and client-side prediction for responsive gameplay.",
+      "prompt": "Design the backend for a multiplayer game with 10M concurrent players in 500K concurrent sessions (20 players on average). Each session runs an authoritative simulation at 30 ticks/sec, clients must feel instant despite 50 to 100ms of latency, and the platform also handles matchmaking, lobbies, progression and leaderboards.",
       "clarifyingQuestions": [
-        { "question": "Authoritative server or peer-to-peer with host migration?", "why": "Server-authoritative prevents cheating at the cost of additional latency, whereas peer-to-peer networking minimizes latency but exposes the game to memory manipulation." },
-        { "question": "Tick rate: 20, 30, or 60 ticks/sec?", "why": "30 ticks/sec allows 33ms per tick, while 60 ticks/sec doubles bandwidth from 300M to 600M updates/sec." },
-        { "question": "Game type: FPS (where lag compensation is critical) or turn-based (which is latency tolerant)?", "why": "FPS games require rollback lag compensation, while MOBAs prioritize interest management over precise hit detection." },
-        { "question": "Max players per session: 10, 100, or 1000?", "why": "100 players multiplied by 30 ticks and state payload size dictates the required bandwidth per game server." }
+        {
+          "question": "Is the game an FPS where hit detection is competitive, or a slower genre such as a MOBA or turn-based game?",
+          "why": "An FPS needs lag compensation and a tick rate of 30 or higher, while a MOBA mostly needs interest management and tolerates coarser hit checks. We design for the FPS case because it is the hardest."
+        },
+        {
+          "question": "Is the server authoritative, or is peer-to-peer with host migration acceptable?",
+          "why": "Peer-to-peer minimizes latency and server cost, but the host can cheat and a host dropout ends the match. Ranked play needs a dedicated authoritative server, so that is what we assume."
+        },
+        {
+          "question": "How many players per session, and is the tick rate fixed at 30?",
+          "why": "Players per session sets the per-tick cost and the snapshot size. With 20 players a full snapshot is about 2 KB, but with 100 players it is about 10 KB, which is when grid interest management becomes mandatory."
+        },
+        {
+          "question": "What must survive a server crash, and is voice in scope?",
+          "why": "Casual matches can be voided, ranked matches need checkpoints, and tournaments need a warm shadow server. Voice runs on a separate relay, so we leave it out and design text chat only."
+        }
       ],
       "inScope": [
-        "Game loop tick rate",
-        "Client-side prediction",
-        "Server reconciliation",
-        "Lag compensation",
-        "Spatial partitioning (interest management)",
-        "UDP vs TCP"
+        "Fixed 30 ticks/sec authoritative game loop with a 33ms budget",
+        "UDP for state and inputs, with TCP or WebSocket for chat, lobbies and inventory",
+        "Client prediction, server reconciliation and entity interpolation",
+        "Lag compensation by rewinding hitboxes",
+        "Delta compression and grid interest management",
+        "Matchmaking with Glicko-2 ratings and Agones server allocation",
+        "Crash recovery per match tier and post-match events through Kafka"
       ],
       "outOfScope": [
-        "Detailed frontend/UI pixel implementation",
-        "Org structure, staffing, and hiring plan"
+        "Voice chat media relay",
+        "Game design, rendering and asset pipelines",
+        "Payments and the in-game store",
+        "Client-side anti-cheat software such as kernel drivers"
       ],
       "assumptions": [
-        "Clarify scale (DAU, QPS, data volume) for multiplayer game backend in the first 5 minutes",
-        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
-        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+        "10M concurrent players across 500K sessions, so about 20 players per session, with a mix of small matches and a few 100-player maps",
+        "10 sessions per game server node, one simulation thread per session on a 16 vCPU machine, which gives 50K nodes",
+        "Matches last about 20 minutes, so about 417 matches end per second and about 8.3K player results per second",
+        "Players are within 20 to 60ms of a regional cluster, and a Kubernetes cluster stays under about 5,000 nodes, so the fleet spans many clusters",
+        "A delta datagram averages about 200 bytes with headers and an input datagram about 64 bytes"
       ]
     },
     "probes": [
-      { "question": "How would you design Game loop tick rate?", "answer": "The core invariant is that all players observe a consistent game state. The authoritative server runs at a fixed 30 ticks/sec (33ms per tick). In each tick cycle, the server receives player inputs, simulates authoritative physics, and broadcasts delta-compressed state to clients. Scaling across 500K active sessions at 30 ticks/sec produces 15M ticks/sec across a fleet of 50K game servers, averaging roughly 300 ticks/sec per server. UDP carries real-time state updates under a latest-state-wins policy, and alerts trigger whenever tick drift exceeds 2ms.", "level": "senior" },
-      { "question": "How would you design client-side prediction?", "answer": "The invariant is that local input must feel instantaneous despite 50 to 100ms of network round-trip time. The client applies user input immediately to its local simulation. When the authoritative server transmits the true state each tick, the client compares its predicted coordinate against the server snapshot. If a divergence occurs, the client rewinds to the server state and replays unacknowledged inputs. While prediction handles local movement, the server retains sole authority over combat resolution.", "level": "senior" },
-      { "question": "How would you design server reconciliation?", "answer": "The server state is the single source of truth, and the client must correct any discrepancy smoothly without jarring visual artifacts. When the client detects a delta exceeding a physics threshold between predicted and authoritative position, it interpolates the correction over 2 to 3 frames rather than teleporting. A client-side reconciliation ring buffer maintains pending inputs, and at 30 ticks/sec, corrections must settle within 66ms to avoid rubber-banding.", "level": "senior" },
-      { "question": "How would you design lag compensation?", "answer": "The invariant is that high-ping players can land hits on moving targets fairly based on what was visible on their screen. When processing a firing event, the server rewinds its historical world simulation by the shooter's one-way network latency. The server stores entity transform histories for the past 200ms in a circular buffer. Upon receiving a shot packet, it validates raycasts against historical hitboxes at the time of firing, balancing shooter responsiveness against victim vulnerability.", "level": "staff" },
-      { "question": "How would you design spatial partitioning (interest management)?", "answer": "Players only require updates for entities within their immediate perception radius. A 2D spatial grid or quadtree divides the game world into discreet cells, and players subscribe exclusively to adjacent cells matching view distance. In a 100-player battle royale session, naive all-to-all broadcasting creates 9,900 pairwise streams, whereas spatial filtering reduces this to 10 to 15 relevant entities per player, decreasing egress bandwidth from 1.5 TB/sec to 150 GB/sec.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Game server CPU exhaustion. Scaling from 300M to 3B state updates per second causes physics and collision checks per tick to exceed the 33ms execution ceiling. The remediation requires finer-grained spatial partitioning to reduce interacting entities per tick, offloading non-critical AI simulation to auxiliary workers, and expanding the fleet from 50K to 500K server instances, with alerts configured on tick durations exceeding 30ms.", "level": "senior" }
+      {
+        "question": "Why does the game run on UDP, and what do you do for events that must not be lost, such as a kill or a purchase?",
+        "answer": "Movement is latest-state-wins, so waiting for a retransmitted tick 99 when tick 101 has arrived only adds delay. TCP also suffers head-of-line blocking, where one lost packet stalls everything behind it for at least a round trip. At 1 to 2% loss, a TCP position stream freezes visibly every few seconds, while UDP just skips a snapshot and interpolation covers the gap. Events that must arrive are handled differently. Inventory, chat, lobby and purchases go to platform services over TCP or WebSocket. Kills and scores inside the match ride a small reliability layer on the UDP channel (sequence numbers plus acks, resent until acknowledged). The failure mode is a reliable resend queue growing under heavy loss, so we cap it and disconnect the client when it falls too far behind.",
+        "level": "senior"
+      },
+      {
+        "question": "Walk through one 33ms tick. What happens when it takes longer?",
+        "answer": "The loop receives about 20 inputs at 0ms, validates them by 2ms, simulates physics and raycasts by 8ms, builds the world delta by 15ms, sends per-player delta datagrams by 18ms, and appends the tick to the replay buffer by 22ms. That uses about 23ms and leaves 10ms of headroom for combat spikes. If a tick runs past 33ms the loop does not skip ahead. It catches up with the next tick, and players see stutter and late acks. We alert when tick p99 passes 28ms, because by 33ms players already feel it. The fix is to cap entities per session through interest management, simplify collision meshes and stop placing new sessions on that node. Since one session owns one core, a slow session cannot slow its neighbors.",
+        "level": "senior"
+      },
+      {
+        "question": "How do client prediction and server reconciliation work, and how do you avoid rubber-banding?",
+        "answer": "The client applies each input locally at once and stores it in a ring buffer with a sequence number. Every snapshot from the server carries the last input sequence it processed. On receiving it, the client resets its entity to the server state and replays every stored input with a higher sequence number. When prediction was right nothing visibly changes. When it was wrong (a collision the client could not see) the error is small, so the client blends the correction over a few frames instead of snapping, and it snaps only when the error is large, for example more than a meter. Rubber-banding happens when the server rejects inputs repeatedly, which happens under sustained packet loss or a speed-hack flag, so repeated corrections are logged as a cheat signal. The server stays the sole authority on combat results, and prediction only covers local movement.",
+        "level": "senior"
+      },
+      {
+        "question": "Show the bandwidth math. Why does egress land at 60 GB/sec and not 600?",
+        "answer": "There are 10M players receiving 30 datagrams per second, which is 300M datagrams per second. A full snapshot of 20 entities at about 100 bytes each is about 2 KB, so sending snapshots would cost 300M x 2 KB = 600 GB/sec, about 4.8 Tbps. Delta compression sends only fields changed since the last acknowledged tick, and priority rates send distant entities at 10 updates/sec and hidden ones at 2. That brings the average datagram to about 200 bytes, so 300M x 200 B = 60 GB/sec, a 10x cut. Inputs add about 300M x 64 B = 20 GB/sec of ingress. The failure mode is a client whose ack never arrives, because the server must fall back to a full snapshot for it, so we resend a full snapshot every second as a safety net.",
+        "level": "senior"
+      },
+      {
+        "question": "A ranked game server crashes mid-match. How do the players get back in?",
+        "answer": "Three tiers of recovery exist, matched to their cost. Casual matches under 10 minutes are voided with no rating change. Ranked matches checkpoint session state (positions, health, scores, cooldowns) to Redis every 30 seconds, which is a few KB to tens of KB per session and only a few thousand writes per second across the fleet. When the pod dies, Agones starts a replacement from the warm pool, the session route in Redis points to the new address, clients reconnect with the same token and the match resumes from the last checkpoint. The cost is up to 30 seconds of lost play, and we accept that over voiding a ranked match. Tournament matches run a warm shadow server that receives mirrored inputs, so the gateway can promote it in under 1 second.",
+        "level": "senior"
+      },
+      {
+        "question": "How does lag compensation work, and what does it cost the player being shot?",
+        "answer": "The shooter sees the world delayed by half the round trip plus the interpolation delay, and the shot packet needs another half to arrive. So the server rewinds hitboxes by the shooter's round trip plus the interpolation delay of about 66ms (two ticks). For a 60ms round trip that is about 126ms, or about 4 ticks. The server keeps a circular buffer of entity transforms for 200ms (about 6 ticks at 30/sec), runs the raycast against the rewound hitboxes, and applies damage in the present. We cap the rewind at 200ms so a player with 400ms ping cannot shoot into the past, and that player simply misses more. The cost lands on the victim, who may be hit a few ticks after reaching cover. Competitive titles shrink that window with 64 or 128 ticks/sec.",
+        "level": "staff"
+      },
+      {
+        "question": "What does interest management buy you in a 20-player match versus a 100-player map, and how does it help against wallhacks?",
+        "answer": "In a 20-player match the savings mostly come from delta compression, because most entities are already near each other. On a 100-player map it is essential. Sending everyone to everyone is 100 x 99 = 9,900 entity streams and about 10 KB per full snapshot, which is 300 KB/sec per player. A grid of cells sized to the view distance lets each player subscribe to its own cell and the 8 neighbors, which is about 10 to 15 relevant entities and about 200 bytes after delta compression. Entities in neighboring cells update at a lower rate. The same filter helps against wallhacks, because the server adds an occlusion check and never sends positions of enemies the player cannot see. The failure mode is pop-in at cell borders, so we add a margin of one extra cell and a short hysteresis before unsubscribing.",
+        "level": "staff"
+      },
+      {
+        "question": "How does the matchmaker widen its rating window without wrecking match quality, and how does it avoid putting a player in two matches?",
+        "answer": "About 8.3K players per second enter queues (10M players over 20-minute matches), so queues are sharded by region and mode and held in Redis sorted sets keyed by rating. Each player has a Glicko-2 rating (starting at 1500 with a deviation of 350). A worker scans a window around the oldest waiting player. The window starts at plus or minus 100, grows to 200 after 30 seconds and 400 after 60 seconds, and after 120 seconds reaches 1000 and may cross regions. Widening trades match quality for wait time, so we alert when the median rating gap in launched matches rises. To avoid double assignment the worker claims the chosen players with an atomic Lua script that removes them from the sorted set only if all are still present. A player who disconnects while queued is removed by a heartbeat TTL.",
+        "level": "staff"
+      },
+      {
+        "question": "Match results feed the leaderboard through Kafka. How do you keep the board correct under retries and ties?",
+        "answer": "The match-results topic has 64 partitions keyed by match_id and carries about 8.3K player rows per second. The Leaderboard Service does not use plain ZINCRBY, since a redelivered message would add the points twice and ties would have no order. It computes the player's new total and writes it with ZADD as a composite score of points x 10^10 plus (MAX_TS minus timestamp), so earlier achievers rank higher. It records the match_id in a dedupe key before applying, which makes a replay a no-op, the same approach as the Leaderboard System design. The float64 limit means points must stay below about 900K. Results from different matches for one player may arrive out of order, so the update is a max-of-timestamp rule per player, and a lost Redis shard is rebuilt by replaying the 7-day Kafka retention.",
+        "level": "staff"
+      },
+      {
+        "question": "Traffic grows 10x to 100M concurrent players. What breaks first?",
+        "answer": "Per-session tick cost does not change, because sessions are independent and we add nodes. What breaks is the control plane and the network. Matchmaking grows from about 8.3K to 83K players per second, which overloads single Redis queue shards and needs finer sharding by region, mode and rating band. Allocations rise from about 417 to about 4,170 per second, which Agones and the Kubernetes API handle per cluster, so we need many more clusters, since the fleet grows from 50K to 500K nodes and a cluster stays under about 5,000 nodes. Egress rises from 60 GB/sec to 600 GB/sec, so regional capacity and transit cost become the limit. We would respond with more regional clusters, a shorter priority-rate schedule for distant entities and a lower tick rate for casual modes.",
+        "level": "staff"
+      }
     ],
     "evolution": [
-      { "phase": "Phase 1: Listen Server", "description": "One player hosts (P2P with host). Works for 2-4 players. No dedicated infrastructure.", "components": ["P2P networking", "Host migration on disconnect", "Basic state sync"], "trigger": "Cheating in P2P or sessions exceed 4 players" },
-      { "phase": "Phase 2: Dedicated Game Servers", "description": "Authoritative server per session, 30 tick/sec, client prediction. Matchmaking + lobby. 500K sessions.", "components": ["Game server fleet (50K)", "Matchmaking service", "UDP state sync", "Client prediction"], "trigger": "10M concurrent players or bandwidth exceeds 100 GB/sec" },
-      { "phase": "Phase 3: Global Scale", "description": "Spatial partitioning, lag compensation, regional server allocation. 1.5 TB/sec bandwidth.", "components": ["Interest management (grid)", "Lag compensation", "Regional server pools", "Anti-cheat validation"], "trigger": "FPS hit detection complaints or cross-region latency > 150ms" }
+      { "phase": "Phase 1: Listen Server", "description": "One player hosts a peer-to-peer session for 2 to 4 players with host migration. No dedicated infrastructure and no authority over cheaters.", "components": ["Peer-to-peer networking", "Host migration on disconnect", "Basic state sync"], "trigger": "Cheating in ranked play or sessions grow beyond 4 players" },
+      { "phase": "Phase 2: Dedicated Game Servers", "description": "One authoritative server per session at 30 ticks/sec with client prediction, a matchmaker and lobbies, allocated through Agones.", "components": ["Agones fleets with a warm pool", "Matchmaking service", "UDP state sync", "Client prediction and interpolation"], "trigger": "Sessions pass 50 players or egress passes 100 GB/sec" },
+      { "phase": "Phase 3: Global Scale", "description": "Delta compression, grid interest management, lag compensation and regional fleets for 10M concurrent players, with checkpoints for ranked and shadow servers for tournaments.", "components": ["Interest management grid", "Lag compensation buffer", "Regional clusters", "Redis checkpoints", "Anti-cheat validation"], "trigger": "Hit detection complaints or cross-region latency above 150ms" }
     ],
     "operational": {
       "slos": [
-        { "metric": "Tick duration p99", "target": "< 33ms (30 ticks/sec)", "rationale": "Missed ticks cause stuttering, and 500K sessions depend on consistent tick rates." },
-        { "metric": "State sync latency p99", "target": "< 100ms", "rationale": "Composed of player RTT plus server processing, where delays above 150ms degrade gameplay." },
-        { "metric": "Matchmaking wait time p99", "target": "< 30 seconds", "rationale": "With 10M concurrent players, protracted matchmaking queues directly cause player churn." },
-        { "metric": "Session crash rate", "target": "< 0.1%", "rationale": "A dedicated game server crash abruptly disconnects all active players in that session." }
+        { "metric": "Tick duration p99", "target": "Under 33ms, warn at 28ms", "rationale": "A tick over 33ms makes the session stutter, and the 28ms warning leaves time to move sessions before players notice." },
+        { "metric": "Round-trip latency p99", "target": "Under 100ms, with a typical target of 50ms or less", "rationale": "Prediction hides about 100ms, and anything above 150ms degrades shooting accuracy noticeably." },
+        { "metric": "Matchmaking wait", "target": "p95 under 30 seconds, p99 under 120 seconds", "rationale": "The window widens in stages, so the p99 target matches the point where it reaches plus or minus 1000 and may cross regions." },
+        { "metric": "Session crash rate", "target": "Under 0.1% of sessions", "rationale": "A crash disconnects all 20 players in that session, and ranked sessions pay up to 30 seconds of lost play." }
       ],
       "incidents": [
-        { "scenario": "Game server tick overrun (physics too slow)", "detection": "Tick duration p99 exceeds 33ms and players report rubber-banding stutter.", "mitigation": "Constrain entity counts via aggressive interest management, simplify collision meshes, and auto-migrate sessions to underutilized nodes." },
-        { "scenario": "DDoS on game server UDP ports", "detection": "Abnormal spikes in UDP packet volume accompany widespread player disconnects.", "mitigation": "Enforce per-IP ingress rate limits, migrate active sessions to fresh server IPs, and leverage network-edge DDoS scrubbing." },
-        { "scenario": "Matchmaking queue grows unbounded", "detection": "Average queue wait exceeds 5 minutes due to game server shortages.", "mitigation": "Autoscale the game server fleet via Agones, temporarily widen MMR rating bands, and alert when server utilization exceeds 90%." }
+        { "scenario": "Game server tick overrun", "detection": "Tick duration p99 passes 28ms on a node and players report rubber-banding.", "mitigation": "Stop allocating new sessions to the node, tighten the interest radius, simplify collision meshes and let the matches drain." },
+        { "scenario": "DDoS on game server UDP ports", "detection": "UDP packet volume spikes on a node together with mass disconnects.", "mitigation": "Apply per-IP ingress rate limits, move live sessions to fresh server IPs and scrub traffic at the network edge." },
+        { "scenario": "Matchmaking queue wait passes 5 minutes", "detection": "Queue wait p99 rises while the Ready pool in Agones is empty.", "mitigation": "Raise the Fleet buffer and autoscale nodes, temporarily widen rating windows and alert when pool utilization passes 90%." }
       ],
-      "costDrivers": ["Game server compute (50K servers x CPU for physics)", "Bandwidth (1.5 TB/sec egress)", "Matchmaking service compute", "Anti-cheat infrastructure"],
-      "multiRegion": "Game servers allocated in region closest to players (matchmaking considers ping). Cross-region play only when player pool insufficient. State is session-local, so cross-region replication is not needed."
+      "costDrivers": ["Game server compute (50K nodes at 16 vCPU each)", "Egress bandwidth (60 GB/sec after compression)", "Replay storage (about 180 TB per day at 7-day retention)", "Matchmaking Redis and Kafka clusters"],
+      "multiRegion": "Servers are allocated in the region with the lowest ping to the party, and cross-region play happens only after the rating window widens past 120 seconds. Session state is local to one server, so only profiles, ratings and leaderboards replicate across regions."
     }
   },
   title: "Design a Multiplayer Game Backend",
@@ -149,13 +217,13 @@ export const content: ProblemContent = {
         <>
           <p>Clarify game type and session size before drawing architecture diagrams, because an FPS operating at 30 ticks/sec with lag compensation requires a vastly different architecture than a 4-player cooperative lobby. Confirm whether matchmaking, persistence, and anti-cheat are in scope for this round.</p>
           <ul>
-            <li>Real-time game state synchronization running at a fixed tick rate of 20 to 60 ticks/sec</li>
+            <li>Real-time game state synchronization at a fixed 30 ticks/sec (competitive modes may run 64 or 128)</li>
             <li>Matchmaking service grouping players of comparable skill into balanced game sessions</li>
             <li>Lobby management to create and join custom rooms, invite friends, and coordinate ready status</li>
             <li>Authoritative player input processing with server-side validation to eliminate speed and teleport cheats</li>
             <li>Persistent player progression, including match history, inventory, and experience points</li>
             <li>Global and seasonal rankings integrated with a high-throughput <Link prefetch={false} href="/system-design/problems/95-leaderboard-system" className="content-internal-link">Leaderboard System</Link></li>
-            <li>In-game text and voice communication channels</li>
+            <li>In-game text chat, with voice handled by a separate media relay outside this design</li>
             <li>Replay capture subsystem capable of recording and replaying full match tick histories</li>
             <li>Delayed spectator stream mode to prevent tactical ghosting</li>
             <li>Cross-platform networking supporting PC, console, and mobile clients</li>
@@ -169,13 +237,13 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Interviewers probe latency first, so call out the tick budget (~33ms at 30 ticks/sec) and explain why UDP is preferred over TCP for position updates before they ask. Server-authoritative consistency and anti-cheat are the other non-negotiables.</p>
+          <p>Interviewers probe latency first, so state the tick budget (33ms at 30 ticks/sec) and explain why UDP beats TCP for position updates before they ask. Server-authoritative consistency and anti-cheat are the other non-negotiables.</p>
           <ul>
-            <li><strong>Ultra-Low Latency</strong>: Target &lt; 50ms round-trip network latency, ideally under 20ms within regional clusters</li>
-            <li><strong>Authoritative Tick Rate</strong>: Server processes physics and broadcasts state 20 to 64 times per second</li>
-            <li><strong>High Availability</strong>: 99.9% uptime, because a game server crash abruptly terminates the active match</li>
+            <li><strong>Ultra-Low Latency</strong>: Typical round trip of 50ms or less, with a p99 under 100ms, which client prediction can hide</li>
+            <li><strong>Authoritative Tick Rate</strong>: Server simulates and broadcasts 30 times per second, and each tick must finish within 33ms</li>
+            <li><strong>High Availability</strong>: Under 0.1% of sessions crash, because a server crash ends the match for all 20 players in it</li>
             <li><strong>Strict Consistency</strong>: The server is authoritative, ensuring all clients converge on the same physical game state</li>
-            <li><strong>Scalability</strong>: Support 10M+ concurrent players across 500K+ concurrent game sessions</li>
+            <li><strong>Scalability</strong>: Support 10M concurrent players across 500K concurrent sessions on 50K game server nodes</li>
             <li><strong>Anti-Cheat Rigor</strong>: The server validates all physical actions, treating every connected client as untrusted</li>
           </ul>
         </>
@@ -187,12 +255,11 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run the bandwidth math early because naive all-to-all fan-out is what breaks this design at 10M concurrent players. Interest management is not an optimization; it is the difference between 1.5 TB/sec and an infrastructure cost that can actually be provisioned.</p>
+          <p>Run the bandwidth math early, because naive full snapshots are what break this design at 10M concurrent players. The average session holds 20 players, since 10M players over 500K sessions is 20. Each of those sessions needs one simulation thread, so 10 sessions fit on one 16 vCPU node and the fleet needs 50K nodes.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            Bandwidth derivation: 10M concurrent players receiving 30 state updates per second at roughly 50 bytes per compressed delta yields a 150 GB/sec baseline.
-            A naive all-to-all broadcast where each player receives all other entity positions produces a 10x amplification, ballooning egress to approximately 1.5 TB/sec before spatial filtering.
-            Spatial partitioning through grid cells cuts effective egress to approximately 150 GB/sec by limiting updates to 10 to 15 nearby entities, marking the difference between an economically viable deployment and an impossible network configuration at global scale.
+            A full snapshot of 20 entities at about 100 bytes each is about 2 KB, and sending it 30 times per second to 10M players costs 600 GB/sec, which is about 4.8 Tbps. Delta compression sends only the fields that changed since the last acknowledged tick, and priority rates send distant entities less often. Together they bring the average datagram to about 200 bytes, so egress becomes 300M x 200 B = 60 GB/sec, a 10x cut.
+            Grid interest management adds little at 20 players, but it is essential on 100-player maps, where a full snapshot is about 10 KB and a player only needs the 10 to 15 entities nearby. Inputs flow the other way at about 64 bytes per datagram, which is about 20 GB/sec of ingress. At the end of a match the game server writes about 5 MB of replay data, and at about 417 matches per second that is about 2 GB/sec, so replays need a retention policy and not an unlimited archive.
           </p>
         </>
       ),
@@ -204,11 +271,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the interview room, clarify the game type before drawing, because an FPS operating at 30 ticks/sec with lag compensation differs fundamentally from turn-based lobby architectures.</p>
+            <p className="text-sm text-muted">Clarify the game type before drawing, because an FPS at 30 ticks/sec with lag compensation differs fundamentally from a turn-based lobby architecture.</p>
           </div>
 
-          <p>The architecture bifurcates into two distinct networking planes: HTTP and WebSocket services manage matchmaking, party lobbies, and player profiles, while high-frequency UDP transports the authoritative 30-tick/sec game simulation loop. Once the matchmaker groups compatible players, it provisions a dedicated game server container through Agones, allowing clients to exchange input and state packets with sub-50ms latency using client-side prediction.</p>
-          <p>At 300M state updates per second across 500K concurrent sessions, Agones manages pre-warmed pod pools, while a decoupled <Link prefetch={false} href="/system-design/problems/32-distributed-message-broker" className="content-internal-link">Kafka message pipeline</Link> processes post-match side effects, including leaderboard updates, player XP, and anti-cheat telemetry, safely off the tick hot path.</p>
+          <p>The architecture has two networking planes. HTTP and WebSocket services handle matchmaking, party lobbies and player profiles, while UDP carries the authoritative 30 ticks/sec game loop. Once the matchmaker groups compatible players, it asks Agones for a dedicated game server in the target region. The clients then exchange inputs and state with that server directly and use client-side prediction to hide the network round trip.</p>
+          <p>Across 500K concurrent sessions the fleet sends 300M state updates per second. Agones keeps pre-warmed pools of Ready servers in many regional clusters, because one Kubernetes cluster stays under about 5,000 nodes. A decoupled <Link prefetch={false} href="/system-design/problems/32-distributed-message-broker" className="content-internal-link">Kafka message pipeline</Link> then handles post-match side effects such as leaderboard updates, player XP and anti-cheat telemetry, off the tick hot path.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -219,68 +286,78 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Netcode architecture is where staff-level candidates distinguish themselves. We step through client prediction and server reconciliation for local responsiveness, lag compensation for fair hit registration, and interest management for bandwidth containment.</p>
+          <p>Netcode is where staff-level candidates distinguish themselves. We step through client prediction and server reconciliation for local responsiveness, lag compensation for fair hit registration, and interest management for bandwidth containment.</p>
           <section>
             <h3>Netcode: Client-Side Prediction and Server Reconciliation</h3>
-            <p>A 50ms network round-trip introduces an unplayable delay if clients wait for server acknowledgment before rendering character motion. Prediction masks this latency while reconciliation preserves server authority.</p>
-            <CodeBlock language="text" code={`Problem: 50ms round-trip creates a 50ms delay between pressing "move" and seeing movement.
+            <p>A 50ms round trip feels sluggish if the client waits for the server before it moves the character. Prediction hides that delay and reconciliation keeps the server in charge.</p>
+            <CodeBlock language="text" code={`Problem: a 50ms round trip adds 50ms between pressing "move" and seeing movement.
 
-Solution: Client-Side Prediction + Server Reconciliation
+Solution: client-side prediction plus server reconciliation
   1. Player presses "move forward".
-  2. Client immediately moves character locally in the predicted direction.
-  3. Client dispatches input packet to server containing tick timestamp and input vectors.
-  4. Authoritative server simulates physics movement and transmits authoritative coordinates.
-  5. Client receives server state for past tick T:
-     - If coordinates match prediction: proceed without correction.
-     - If coordinates diverge: rewind local entity to server coordinate at T and replay subsequent inputs.`} />
+  2. Client moves the character locally at once and stores the input in a ring buffer with sequence number N.
+  3. Client sends the input (sequence N, input vector) to the server over UDP.
+  4. Server simulates the input and sends back a snapshot that carries the last input sequence it processed.
+  5. Client receives a snapshot for input sequence K:
+     - If the predicted position at K matches: drop inputs up to K and carry on.
+     - If it differs: reset the entity to the server state, replay every stored input after K,
+       then blend the visible error away over a few frames (snap only if the error is large, e.g. over 1 meter).`} />
           </section>
           <section>
             <h3>Netcode: Entity Interpolation and Lag Compensation</h3>
-            <p>Interpolation renders smooth opponent movement between discrete server packets, while server-side lag compensation ensures fair hit registration across varied latencies.</p>
+            <p>Interpolation renders smooth opponent movement between discrete server packets, and server-side lag compensation keeps hit registration fair across different latencies.</p>
             <CodeBlock language="text" code={`Interpolation (rendering remote opponents):
-  Render other players ~50ms in the past (one tick behind).
-  Smoothly interpolate positions between the two most recently received server ticks.
-  Result: continuous visual motion despite discrete 33ms network packets.
+  Render other players about 66ms in the past (two ticks), so two snapshots always bracket the render time
+  even if one packet is lost.
+  Blend positions between those two snapshots.
+  Result: continuous motion despite discrete 33ms packets.
 
-Lag Compensation (server-side hit validation):
-  Server rewinds world state to "favor the shooter".
-  1. Player fires at tick 100, viewing opponents rendered at tick 99.
-  2. Server receives firing packet and rewinds opponent hitboxes to tick 99 coordinates.
-  3. Server traces raycast against historical hitboxes: if valid, register hit and apply damage.
-  Trade-off: maximizes shooter accuracy responsiveness, occasionally causing targets to take damage near corner edges.`} />
+Lag compensation (server-side hit validation):
+  Rewind amount = shooter round trip + interpolation delay (66ms), capped at 200ms.
+  1. Shooter has a 60ms round trip and fires. The server receives the shot about 30ms later.
+  2. The shooter saw the world about 126ms old (60ms round trip plus 66ms interpolation), roughly 4 ticks back.
+  3. Server rewinds opponent hitboxes to that time from a 200ms circular history buffer (about 6 ticks).
+  4. Server runs the raycast against the rewound hitboxes. A hit applies damage in the present.
+  Trade-off: favors the shooter, so a victim may be hit a few ticks after reaching cover.`} />
           </section>
           <section>
             <h3>Matchmaking: Glicko-2 Rating and Queue Expansion</h3>
-            <p>The matchmaker balances competitive match parity against queue waiting times, expanding rating search radiuses dynamically.</p>
+            <p>The matchmaker balances match fairness against queue time by widening the rating window the longer a player waits.</p>
             <CodeBlock language="text" code={`Queue process:
-  1. Player enters matchmaking queue with rating, rating deviation, and regional affinity.
-  2. Initial search: seek exact rating match (+/-50 rating points within local region).
-  3. Dynamic widening: widen search window as wait time increases (+/-100, +/-200, then cross-region).
-  4. Match quality evaluation: 1 - (avg_rating_diff / max_diff) * (1 - wait_penalty).
-  5. Allocate match once quality score clears the regional acceptance threshold.
+  1. Player enters a per-region, per-mode queue (Redis sorted set by rating) with rating, deviation and region.
+  2. A worker takes the longest-waiting player and scans the window around its rating.
+  3. The window widens with wait time (table below).
+  4. When enough compatible players are found, the worker claims them atomically (Lua script removes
+     all of them from the queue or none) and requests a server from Agones.
+  5. Players who disconnect are dropped by a heartbeat TTL on their queue entry.
 
-Search radius progression over queue wait time:
+Search window over queue wait time:
   0-30s:   +/-100 rating (tight, highly competitive)
   30-60s:  +/-200 rating
   60-120s: +/-400 rating
-  120s+:   +/-1000 rating (prioritize game launch over strict parity)`} />
+  120s+:   +/-1000 rating, cross-region allowed (prioritize launching the game over strict parity)
+
+Glicko-2 starting values: rating 1500, deviation 350, volatility 0.06.`} />
           </section>
           <section>
             <h3>State Compression and Interest Management</h3>
-            <p>Delta encoding and entity prioritization reduce bandwidth requirements by an order of magnitude across massive multiplayer sessions.</p>
-            <CodeBlock language="text" code={`Delta compression: transmit only modified fields relative to last acknowledged tick.
-  Stationary players generate 0 bytes of coordinate payload.
-  Typical compressed delta size: 200 bytes compared to 2 KB full snapshot (10x reduction).
+            <p>Delta encoding and entity prioritization cut bandwidth by an order of magnitude.</p>
+            <CodeBlock language="text" code={`Delta compression: send only fields changed since the last tick the client acknowledged.
+  A stationary player adds 0 bytes of coordinate data.
+  Typical result: about 200 bytes per datagram versus about 2 KB for a full 20-entity snapshot (10x).
+  If a client stops acknowledging, the server falls back to a full snapshot (also sent every second as a safety net).
 
-Priority-based update frequencies:
-  Immediate combat vicinity: full broadcast rate every tick (30 updates/sec).
-  Distant visible entities: reduced broadcast rate (10 updates/sec).
-  Obscured or off-screen entities: suppressed or baseline heartbeats (2 updates/sec).
-  Combined bandwidth reduction: 5x to 10x savings across the fleet.`} />
+Grid interest management (matters most on 100-player maps):
+  World is split into cells sized to the view distance. A player receives its own cell plus the 8 neighbors,
+  about 10 to 15 relevant entities, instead of all 99 others.
+
+Priority-based update rates:
+  Combat vicinity: every tick (30 updates/sec).
+  Distant visible entities: 10 updates/sec.
+  Obscured or off-screen entities: 2 updates/sec, or suppressed entirely when occluded.`} />
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <p>Asynchronous event streaming isolates post-match accounting, XP calculations, and anti-cheat audits from the real-time physics loop.</p>
+            <p>Kafka isolates post-match accounting, XP and anti-cheat audits from the real-time physics loop. At about 417 matches per second the volume is small, so the value is durability and decoupling, not throughput.</p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -295,7 +372,7 @@ Priority-based update frequencies:
         <div className="stack-md">
           <section>
             <h3>Matchmaking and Lobby REST Endpoints</h3>
-            <p>Standard RESTful endpoints govern pre-game flows such as queuing, lobby formation, and profile retrieval. Once matched, the client receives connection credentials and transitions entirely to UDP.</p>
+            <p>Standard REST endpoints handle pre-game flows such as queuing, lobby formation and profile retrieval. Once matched, the client receives connection credentials and plays over UDP, while chat and inventory stay on the TCP or WebSocket platform services.</p>
             <CodeBlock language="http" code={`# Matchmaking endpoints
 POST /api/matchmaking/queue
 DELETE /api/matchmaking/queue
@@ -312,7 +389,7 @@ POST /api/lobbies/{id}/start
 
 # Profile and Leaderboards
 GET /api/players/{id}/stats
-GET /api/leaderboard?season=s12&page=1`} />
+GET /api/leaderboard?season=s12&page=1  # rank is read from the Redis sorted set, see the Leaderboard System`} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -329,7 +406,7 @@ GET /api/leaderboard?season=s12&page=1`} />
         <div className="stack-md">
           <section>
             <h3>PostgreSQL: Persistent Player Profiles and History</h3>
-            <p>Relational storage manages durable player accounts, Glicko-2 ratings, and historical match outcomes with ACID guarantees.</p>
+            <p>Relational storage holds durable player accounts, Glicko-2 ratings and match outcomes with ACID guarantees. At about 8.3K result rows per second, one write cluster with partitions by month is enough, and the Kafka consumers batch their inserts.</p>
             <CodeBlock language="sql" code={`CREATE TABLE players (
     player_id UUID PRIMARY KEY,
     username TEXT UNIQUE,
@@ -355,19 +432,22 @@ CREATE TABLE match_history (
           </section>
           <section>
             <h3>Redis and S3 Match Storage</h3>
-            <p>Redis powers ephemeral matchmaking queues and live season leaderboards, while S3 archives compressed game replay blobs.</p>
+            <p>Redis holds matchmaking queues, session routing, ranked checkpoints and season leaderboards, while S3 archives compressed replays. The season leaderboard stores a composite score and is written with ZADD from the Leaderboard Service, not with a plain ZINCRBY. The composite is points x 10^10 plus an inverted timestamp (MAX_TS minus the timestamp), so the earlier achiever wins a tie and a replayed Kafka message is idempotent. The example below uses MAX_TS = 9999999999 and a result at timestamp 500.</p>
             <CodeBlock language="redis" code={`# Matchmaking queue ordered by MMR rating
 ZADD mm:queue:{region} 1540.50 player_uuid_101
 
 # Active session routing metadata
 HSET game:session:{game_id} server "gs-42" region "us-east" port 27015
 
-# Seasonal competitive leaderboard
-ZADD leaderboard:season:s12 1850.25 player_uuid_101`} />
+# Ranked checkpoint written every 30 seconds
+SET game:checkpoint:{game_id} <state blob> EX 3600
+
+# Seasonal leaderboard: composite = 18500 points x 10^10 + (9999999999 - 500)
+ZADD leaderboard:season:s12 185009999999499 player_uuid_101`} />
             <CodeBlock language="text" code={`# S3 Replay Archive
 Path: s3://replays/{match_id}.bin
 Format: Compressed Protobuf tick log (gzip)
-Storage Footprint: ~5 MB per 20-minute match session`} />
+Storage footprint: ~5 MB per 20-minute match, about 180 TB/day at 417 matches/sec, kept 7 days by default`} />
           </section>
         </div>
       ),
@@ -381,14 +461,15 @@ Storage Footprint: ~5 MB per 20-minute match session`} />
           <ContentTable headers={["Technique", "Application"]} rows={ftRows} />
           <section>
             <h3>Game Server Crash Recovery Strategies</h3>
-            <p>Failure recovery differs based on the competitive stakes and duration of the match session:</p>
+            <p>Recovery depends on the stakes and the length of the match.</p>
             <CodeBlock language="text" code={`Short casual matches (< 10 min):
   Match is declared void and discarded without impacting player ratings.
 
 Ranked competitive matches:
-  1. Game server writes incremental state checkpoints to Redis every 30 seconds.
-  2. Upon container failure, Agones spins up a replacement container and loads the latest checkpoint.
-  3. Connected clients reconnect automatically and resume play from the 30-second boundary.
+  1. Game server writes a state checkpoint (a few KB to tens of KB) to Redis every 30 seconds.
+  2. Upon container failure, Agones allocates a replacement from the warm pool and loads the latest checkpoint.
+  3. The session route in Redis is updated, clients reconnect with the same token
+     and resume play from the 30-second boundary (up to 30 seconds of play is lost).
 
 Tournament esports matches:
   A warm shadow server ingests mirrored input packets in parallel.
@@ -396,13 +477,13 @@ Tournament esports matches:
           </section>
           <section>
             <h3>Server-Authoritative Anti-Cheat Architecture</h3>
-            <p>Treating game clients as untrusted rendering displays eliminates the vast majority of traditional multiplayer exploits:</p>
+            <p>Treating clients as untrusted displays removes most traditional exploits.</p>
             <CodeBlock language="text" code={`Server-authoritative physics completely eliminates:
   Speed hacking, coordinate teleportation, invincibility, item duplication, and shooting through solid geometry.
 
 Mitigating client-side perception hacks:
-  Wallhacks: Occlusion culling ensures the server only transmits coordinates of entities within active line-of-sight.
-  Aimbots: Statistical anomaly analysis detects inhuman angular velocity and sub-millisecond snapping, flagging accounts for automated bans.`} />
+  Wallhacks: Occlusion culling means the server only sends coordinates of entities the player could see.
+  Aimbots: Statistical analysis flags inhuman angular velocity and instant snapping, and flagged accounts go to ban review.`} />
           </section>
         </div>
       ),
@@ -415,7 +496,7 @@ Mitigating client-side perception hacks:
         <div className="stack-md">
           <section>
             <h3>Transport Protocol Selection: UDP vs TCP</h3>
-            <p>The choice between UDP and TCP stems from whether real-time immediacy or guaranteed in-order delivery is critical to the game system.</p>
+            <p>The choice between UDP and TCP depends on whether immediacy or guaranteed in-order delivery matters more for a given message.</p>
             <CodeBlock language="text" code={`TCP Characteristics:
   Guarantees delivery and strict packet ordering.
   Drawback: Head-of-line blocking stalls all incoming traffic if a single packet drops.
@@ -423,28 +504,29 @@ Mitigating client-side perception hacks:
 UDP Characteristics:
   Provides minimal connectionless packet delivery without retransmission delays.
   Receiving tick 101 immediately is far more valuable than waiting for a delayed tick 99 retransmission.
-  Interpolation seamlessly bridges single-packet drop gaps.
+  Interpolation bridges single-packet drop gaps.
 
 Protocol Allocation:
-  Use TCP for: party chat, marketplace transactions, inventory management, and kill feed notifications.
-  Use UDP for: character coordinate streams, physics simulations, and continuous world snapshots.`} />
+  Use TCP or WebSocket for: party chat, marketplace transactions, inventory and lobby actions.
+  Use UDP for: player inputs, world snapshots and acks.
+  Use a small reliability layer on UDP (sequence numbers, acks, resend) for in-match events such as kills and scores.`} />
           </section>
           <section>
             <h3>Game Server Orchestration with Agones</h3>
-            <p>Agones extends Kubernetes with custom resource definitions designed specifically for stateful, long-lived game server containers.</p>
+            <p>Agones extends Kubernetes with custom resources built for stateful, long-lived game server containers. A single Kubernetes cluster stays under about 5,000 nodes, so the 50K-node fleet spans at least 10 clusters, in practice several per region.</p>
             <CodeBlock language="text" code={`Agones lifecycle management:
-  1. Maintains a warm buffer pool of "Ready" game server pods across regional clusters.
-  2. Matchmaking service invokes Agones allocation API requesting a server in the target region.
+  1. A Fleet and its autoscaler keep a warm buffer of "Ready" game server pods in each regional cluster.
+  2. Matchmaker calls the Agones allocation API (GameServerAllocation) for a server in the target region.
   3. Agones transitions pod status from Ready to Allocated, returning public IP and UDP port.
-  4. Matchmaking gateway provides connection token to players, who connect directly via UDP.
-  5. Match concludes: server signals Agones to transition to Shutdown, prompting container teardown.`} />
+  4. Matchmaker gives each player a connection token, and the players connect directly over UDP.
+  5. Match ends: the server tells Agones to move to Shutdown, and the pod is torn down and replaced.`} />
           </section>
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the authoritative 30-tick game loop, UDP transport rationale, and client prediction.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the authoritative 30 ticks/sec game loop, the UDP rationale and client prediction.</p>
                 <ul className="minute-cut-list">
                   <li>30 ticks/sec authoritative server: establish the 33ms fixed tick budget (8 min)</li>
                   <li>UDP for real-time game state alongside TCP for inventory and chat (9 min)</li>
@@ -452,10 +534,10 @@ Protocol Allocation:
                 </ul>
               </li>
               <li>Lead with server-authoritative design, where the server owns physics, health calculations, and inventory while clients transmit inputs rather than authoritative positions.</li>
-              <li>Employ UDP for position ticks where the latest state supersedes older packets, while relying on TCP for chat, inventory transactions, and kill feeds where reliability is mandatory.</li>
+              <li>Employ UDP for position ticks where the latest state supersedes older packets, while relying on TCP or WebSocket for chat and inventory, and on an acked reliability layer for kills and scores.</li>
               <li>Walk through the fixed 33ms tick loop budget: receive, validate, simulate, snapshot, broadcast, and record.</li>
-              <li>Detail delta-encoded personalized snapshots: each client receives only what changed within its active viewport rather than the entire world state.</li>
-              <li>Explain entity interpolation: client engines render smooth opponent motion by interpolating between known server states approximately 50ms behind real-time.</li>
+              <li>Detail delta-encoded personalized snapshots, where each client receives only what changed within its viewport rather than the whole world, and show the 600 GB/sec versus 60 GB/sec math.</li>
+              <li>Explain entity interpolation: client engines render smooth opponent motion by interpolating between known server states about 66ms (two ticks) behind real time.</li>
               <li>Highlight game server lifecycle management with Agones, explaining how pre-warmed pod pools minimize matchmaking wait times.</li>
               <li>Contrast lag compensation against client prediction, walking through the server-side rewind algorithm for fair hit registration.</li>
               <li>Identify the common pitfall of selecting TCP for real-time movement, where head-of-line blocking on a single lost packet freezes state processing until retransmission completes.</li>
@@ -470,14 +552,14 @@ Protocol Allocation:
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Multiplayer backends continuously balance server-authoritative simulation accuracy against client responsiveness and network bandwidth.</p>
+          <p>Multiplayer backends balance server-authoritative accuracy against client responsiveness and network bandwidth.</p>
           <section>
             <h3>The Game Loop: One Tick End-to-End (33ms Budget)</h3>
-            <p>Every tick must complete well within the 33ms threshold to prevent server frame drops and client stuttering.</p>
+            <p>Every tick must finish inside the 33ms budget, or the session stutters.</p>
             <CodeBlock language="text" code={`Server tick rate: 30 ticks/sec yields 33ms per tick.
 
 Tick 1042 processing schedule:
-  T=0ms:   RECEIVE: Ingest all pending UDP client input packets (~60 player inputs).
+  T=0ms:   RECEIVE: Ingest pending UDP input packets (~20 player inputs for a 20-player session).
   T=2ms:   VALIDATE: Inspect each input for speed hack violations, cooldowns, and bounding boxes.
   T=8ms:   SIMULATE: Run physics integration, projectile raycasts, and collision checks.
   T=15ms:  SNAPSHOT: Assemble authoritative world delta for tick 1042.
@@ -485,15 +567,15 @@ Tick 1042 processing schedule:
   T=22ms:  RECORD: Append tick delta to in-memory replay ring buffer.
   T=23ms:  IDLE: 10ms safety headroom reserved for physics collision spikes.
 
-Total execution: ~23ms utilized of 33ms budget, preserving a 10ms buffer for peak combat.`} />
+Total execution: ~23ms used of the 33ms budget, preserving a 10ms buffer for peak combat. Alert at tick p99 above 28ms.`} />
           </section>
           <section>
             <h3>Entity Interpolation: Making Other Players Move Smoothly</h3>
-            <p>Interpolating between past server states ensures fluid opponent rendering without requiring excessive network tick rates.</p>
+            <p>Interpolating between past server states gives smooth opponent motion without a higher tick rate.</p>
             <CodeBlock language="text" code={`Without interpolation: Opponent characters appear to teleport every 33ms.
 With interpolation: The client renders opponent positions smoothly between two acknowledged states.
 
-Client renders between known server snapshots (lagging real-time by ~50ms to 100ms):
+Client renders between known server snapshots (about 66ms, or two ticks, behind real time):
   T=0ms:   Player rendered at (100, 50) [tick 100]
   T=11ms:  Player rendered at (101.7, 50) [one-third interpolation]
   T=22ms:  Player rendered at (103.3, 50) [two-thirds interpolation]
@@ -501,7 +583,7 @@ Client renders between known server snapshots (lagging real-time by ~50ms to 100
 
 Trade-off:
   Remote opponents render slightly in the past, necessitating lag compensation for hit detection.
-  Competitive esports titles increase server tick rates to 64 or 128 ticks/sec to compress this window.`} />
+  Competitive esports titles raise the tick rate to 64 or 128 ticks/sec to shrink this window.`} />
           </section>
         </div>
       ),

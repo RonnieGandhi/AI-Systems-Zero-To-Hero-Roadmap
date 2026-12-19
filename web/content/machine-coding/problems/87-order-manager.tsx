@@ -45,7 +45,7 @@ class OrderItem {
 class Order {
     private final String orderId;
     private final List<OrderItem> items;
-    private OrderStatus status;
+    private volatile OrderStatus status;
     private final double totalAmount;
 
     public Order(String orderId, List<OrderItem> items) {
@@ -690,11 +690,50 @@ export const content: ProblemContent = {
       { pattern: "Observer", where: "`OrderEventPublisher.publish()` emits an `OrderEvent` to downstream consumers after the status is committed." },
     ],
     keyIdea: "Correctness is data. A transition table maps each status to its allowed targets, and `transitionTo()` commits the status first, then appends the audit entry, then publishes the event, so observers never see a state that was not saved.",
-    hazard: "Duplicate webhooks racing on one order. Serialize `transitionTo()` per order and treat an identical status as a no-op. For production the article adds version-checked updates and a Redis lock on `orderId`.",
+    hazard: "Duplicate webhooks racing on one order. Serialize `transitionTo()` (one `synchronized` method in Java) and treat an identical status as a no-op. Production adds version-checked updates and a Redis lock on `orderId`.",
     extensions: [
       "Add a return flow by inserting one new status and its edges in `validTransitions`, with no orchestrator change.",
       "Persist each saga step so a crashed refund resumes, and key the refund by `orderId` so retries are safe.",
       "Write events to an outbox table that feeds Kafka, so a crash after commit cannot drop an event.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants a return flow after delivery. What do you touch?",
+        answer: "Add a RETURN_REQUESTED status to OrderStatus and wire its edges in the OrderStateMachine constructor, for example DELIVERED to RETURN_REQUESTED and RETURN_REQUESTED to REFUNDED. DELIVERED currently allows only REFUNDED, so that entry is edited too. OrderManager.transitionTo needs no change for the state check. It does change if the return needs its own compensation, because the compensation condition is a hard coded test for CANCELLED or REFUNDED inside transitionTo.",
+        level: "senior",
+      },
+      {
+        question: "The payment webhook retries and the customer also clicks cancel. Walk through what happens.",
+        answer: "transitionTo is synchronized on the OrderManager, so the two calls run one after the other. The first moves the order to CANCELLED, writes the audit entry, publishes the event and runs the refund. The second reads the current status, sees it equals the target, and returns early, so no second refund. A different late request, such as DELIVERED after CANCELLED, throws InvalidTransitionException, and the caller must treat that as a stale message rather than a failure.",
+        level: "senior",
+      },
+      {
+        question: "The refund or the event publish fails after the status is already CANCELLED. What state are we in?",
+        answer: "The order is committed as CANCELLED and the audit entry exists, but later steps did not finish. If OrderEventPublisher.publish throws, the exception leaves transitionTo before CompensationService runs, so no refund happens. If a compensation returns false, the boolean is ignored. A retry is a no-op because the status already equals the target, so nothing ever repeats the refund. Persist each saga step and drive retries from it, keyed by orderId, and write events through an outbox.",
+        level: "staff",
+      },
+      {
+        question: "What breaks when order traffic grows 10x on one server?",
+        answer: "The synchronized keyword is on the whole manager, so a transition for one order blocks every other order. The lock is also held while OrderEventPublisher.publish and the compensation calls run, and those are network calls in production. One slow broker stalls all transitions. Lock per order, for example on the Order object or a striped lock keyed by orderId, and move publish and compensation after the lock using an outbox. The cost is that event order across different orders is no longer global.",
+        level: "staff",
+      },
+      {
+        question: "How do you test that a cancel refunds exactly once, with no real payment or broker?",
+        answer: "The constructor takes the dependencies, so pass a recording OrderEventPublisher and a CompensationService subclass that counts calls. Register an Order, move it to CONFIRMED and then CANCELLED, and assert one refund, one restore, and audit entries in order. Call CANCELLED again and assert the counts stay at one. For races, release many threads from a latch into transitionTo for the same target and assert one audit entry and one event.",
+        level: "senior",
+      },
+      {
+        question: "Why a transition table in OrderStateMachine and not one class per state?",
+        answer: "In this design every status behaves the same way and only the legal targets differ, so a map from OrderStatus to a set of targets is smaller and can be read in one place. A class per state pays off only when each state carries different behavior, for example PACKED printing a label. The cost of the table is that it cannot hold per state logic, so that logic ends up as ifs in transitionTo, like the compensation check, and that is where it would start to hurt.",
+        level: "senior",
+      },
+      {
+        question: "Cancelling a SHIPPED order and refunding a DELIVERED one both restore inventory. Is that right?",
+        answer: "Probably not. transitionTo decides compensation from the target status alone. Any move to CANCELLED or REFUNDED calls triggerPaymentRefund and triggerInventoryRestoration, so a SHIPPED to CANCELLED restocks goods still in transit and DELIVERED to REFUNDED restocks goods the customer holds. Key the compensation by the pair of from and to status, for example a map of edges to a list of steps held next to validTransitions. The cost is a bigger table, and the returned goods need a separate inspection step.",
+        level: "staff",
+      },
     ],
   },
   title: "Order Manager",
@@ -711,7 +750,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Strict Finite State Machine</strong>: Defines valid transitions between states and throws errors on illegal moves.</li>
               <li><strong>Compensating Saga Transactions</strong>: Restores physical stock balances and triggers payment refunds if order flow fails.</li>
-              <li><strong>Audit log &amp; Event Stream</strong>: Records transitions to build structural tracking logs and emit domain events.</li>
+              <li><strong>Audit Log and Event Stream</strong>: Records transitions to build structural tracking logs and emit domain events.</li>
               <li><strong>Idempotency Guarantees</strong>: Avoids executing repeat actions for identical status inputs.</li>
             </ul>
           </section>
@@ -775,7 +814,7 @@ Order Manager  ·  UML Class Diagram
                                                    └───────────────────────────┘
 
   AHA: correctness is DATA. transitionTo() looks up validTransitions[current] and rejects anything not in the set. The whole
-  method is serialized per order, so status is COMMITTED first, then audit appended, then event published (observers never see a lie).
+  method is serialized, so status is COMMITTED first, then audit appended, then event published (observers never see a lie).
   Terminal states (CANCELLED/REFUNDED) fire a SAGA: each forward step has a matching compensating action (refund + restock).
 
   Legend:   ──▶ association    «interface» publisher    state table = Map<from, Set<to>>    Saga = forward + compensating step
@@ -812,9 +851,9 @@ Order Manager  ·  UML Class Diagram
           <h3>State Machine As A Transition Table</h3>
           <p>Rather than scatter if-checks across the codebase, the allowed moves live in one map from each status to the set of statuses it may become. A transition first looks up the current status and asks whether the target is in that set, rejecting anything else with an explicit error. The aha moment is that correctness becomes data: adding or removing an edge is a one-line table change, and the same lookup guards every caller uniformly.</p>
           <h3>Atomic Commit, Then Fan-Out</h3>
-          <p>A transition is ordered carefully so observers never see a lie. The status is validated and committed first, then the audit log is appended, then the domain event is published. Because the whole method is serialized per order, two concurrent requests cannot interleave and drive the order into an impossible state, and an identical repeat transition is a no-op for idempotency.</p>
+          <p>A transition is ordered carefully so observers never see a lie. The status is validated and committed first, then the audit log is appended, then the domain event is published. Because the whole method is serialized, two concurrent requests cannot interleave and drive the order into an impossible state, and an identical repeat transition is a no-op for idempotency.</p>
           <h3>Compensating Saga On Terminal Failure</h3>
-          <p>Some transitions are not just status flips; cancelling or refunding must undo real-world effects. When the target is a failure state, the manager invokes compensations that refund payment and restore reserved inventory. Modeling these as explicit compensating actions, rather than a single distributed transaction, is the Saga pattern: each forward step has a matching backward step that returns the system to a consistent state.</p>
+          <p>Some transitions are not just status flips, because cancelling or refunding must undo real-world effects. When the target is a failure state, the manager invokes compensations that refund payment and restore reserved inventory. Modeling these as explicit compensating actions, rather than a single distributed transaction, is the Saga pattern: each forward step has a matching backward step that returns the system to a consistent state.</p>
           <ol>
             <li>Look up allowed targets for the current status in the transition table.</li>
             <li>Reject illegal moves and treat identical moves as idempotent no-ops.</li>
@@ -836,18 +875,18 @@ Order Manager  ·  UML Class Diagram
             <li><strong>Verify Path</strong>:
               <ol type="a">
                 <li>Load active order entity.</li>
-                <li>Compare target state with allowed target states under current state (e.g. <code>PLACED -&gt; CONFIRMED | CANCELLED</code>).</li>
+                <li>Compare target state with allowed target states under current state (e.g. <code>PLACED</code> may become <code>CONFIRMED</code> or <code>CANCELLED</code>).</li>
                 <li>If invalid, throw <code>InvalidTransitionException</code>.</li>
               </ol>
             </li>
             <li><strong>Execute Status Commit</strong>: Update order status.</li>
-            <li><strong>Audit &amp; Dispatch</strong>:
+            <li><strong>Audit and Dispatch</strong>:
               <ol type="a">
                 <li>Write detailed audit log (actor, timestamp, delta).</li>
-                <li>Emit reactive Kafka/RabbitMQ domain event.</li>
+                <li>Publish the domain event through <code>OrderEventPublisher</code> (a Kafka or RabbitMQ producer in production).</li>
               </ol>
             </li>
-            <li><strong>Execute Compensations</strong>: If target is <code>CANCELLED</code> or <code>REFUNDED</code>, dispatch parallel Saga rollbacks.</li>
+            <li><strong>Execute Compensations</strong>: If target is <code>CANCELLED</code> or <code>REFUNDED</code>, run the refund and then the inventory restoration in sequence.</li>
           </ol>
         </div>
       ),
@@ -859,11 +898,13 @@ Order Manager  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Ensuring state machine updates are atomic and free of race conditions:
+            Two requests for the same order must never interleave, or the status, audit log and events could disagree.
           </p>
           <ul>
-            <li><strong>Optimistic Concurrency Control (OCC)</strong>: Employs version numbers on database entity tables to reject out-of-order state mutations.</li>
-            <li><strong>Distributed Locking</strong>: Employs Redis locks on <code>orderId</code> to block duplicate concurrent webhooks.</li>
+            <li><strong>Serialized Transitions</strong>: In Java, <code>transitionTo()</code> is <code>synchronized</code> on the manager and <code>Order.status</code> is volatile, so every transition is one critical section covering the check, commit, audit, event and compensation. This is coarser than per order locking and a per order lock is the natural refinement. The Python blueprint takes an <code>RLock</code> on the manager and another on the order.</li>
+            <li><strong>Safe Collections</strong>: The order repository is a <code>ConcurrentHashMap</code> and the audit log is a <code>CopyOnWriteArrayList</code>.</li>
+            <li><strong>Blueprint Limitation</strong>: The TypeScript blueprint is single-threaded and takes no lock.</li>
+            <li><strong>Production Hardening</strong>: Across processes, version numbers on the order row reject out-of-order updates (optimistic concurrency), and a Redis lock on <code>orderId</code> blocks duplicate webhooks. Neither is implemented in the blueprints.</li>
           </ul>
         </div>
       ),
@@ -1027,7 +1068,7 @@ function Simulator() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
         <div>
           <h2 style={{ fontSize: "1.5rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ color: "#a855f7" }}>❖</span> Order Lifecycle &amp; State Machine Simulator
+            <span style={{ color: "#a855f7" }}>❖</span> Order Lifecycle and State Machine Simulator
           </h2>
           <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
             State transition controls, illegal path blockades, saga compensators, and event sourced audit logs.

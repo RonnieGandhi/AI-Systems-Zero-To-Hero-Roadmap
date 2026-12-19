@@ -23,7 +23,11 @@
     "fix:encoding": "tsx scripts/fix-encoding.ts",
     "seed:supabase": "tsx scripts/seed-supabase.ts",
     "generate:bots": "tsx scripts/generate-bots.ts",
-    "advance:week": "tsx scripts/advance-week.ts"
+    "advance:week": "tsx scripts/advance-week.ts",
+    "validate:pattern-tabs": "tsx scripts/validate-pattern-tabs.ts",
+    "validate:metadata-sync": "tsx scripts/validate-metadata-sync.ts",
+    "check:article": "tsx scripts/check-article.ts",
+    "validate:lld-depth": "tsx scripts/validate-lld-depth.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

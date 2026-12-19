@@ -44,25 +44,6 @@ class UserScore {
     public void setLastActiveAt(long lastActiveAt) { this.lastActiveAt = lastActiveAt; }
 }
 
-class SwipeOutcome {
-    private final String swiperId;
-    private final String swipeeId;
-    private final SwipeResult result;
-    private final long timestampMs;
-
-    public SwipeOutcome(String swiperId, String swipeeId, SwipeResult result) {
-        this.swiperId = swiperId;
-        this.swipeeId = swipeeId;
-        this.result = result;
-        this.timestampMs = System.currentTimeMillis();
-    }
-
-    public String getSwiperId() { return swiperId; }
-    public String getSwipeeId() { return swipeeId; }
-    public SwipeResult getResult() { return result; }
-    public long getTimestampMs() { return timestampMs; }
-}
-
 class EloUpdater {
     private static final double DEFAULT_K = 32.0;
     private static final double NEW_USER_K = 64.0;
@@ -151,6 +132,7 @@ class ScoreDecay {
             double currentRD = user.getRatingDeviation();
             double newRD = Math.sqrt(currentRD * currentRD + DECAY_CONSTANT_C * DECAY_CONSTANT_C * daysInactive);
             user.setRatingDeviation(Math.min(newRD, MAX_RD));
+            user.setLastActiveAt(now); // Checkpoint so repeat calls do not widen the same idle span twice
         }
     }
 }
@@ -188,7 +170,7 @@ class TinderRankingService {
         userScores.put(userId, new UserScore(userId, 1500.0, 350.0));
     }
 
-    public void recordSwipe(String swiperId, String swipeeId, SwipeResult result) {
+    public synchronized void recordSwipe(String swiperId, String swipeeId, SwipeResult result) {
         UserScore swiper = userScores.get(swiperId);
         UserScore swipee = userScores.get(swipeeId);
         if (swiper == null || swipee == null) return;
@@ -201,7 +183,7 @@ class TinderRankingService {
         EloUpdater.updateRatings(swiper, swipee, result);
     }
 
-    public List<UserScore> getRecommendations(String swiperId, List<String> candidateIds) {
+    public synchronized List<UserScore> getRecommendations(String swiperId, List<String> candidateIds) {
         UserScore swiper = userScores.get(swiperId);
         if (swiper == null) return Collections.emptyList();
 
@@ -349,6 +331,7 @@ export class ScoreDecay {
       const currentRD = user.ratingDeviation;
       const newRD = Math.sqrt(currentRD * currentRD + this.DECAY_CONSTANT_C * this.DECAY_CONSTANT_C * daysInactive);
       user.ratingDeviation = Math.min(newRD, this.MAX_RD);
+      user.lastActiveAt = now; // Checkpoint so repeat calls do not widen the same idle span twice
     }
   }
 }
@@ -538,6 +521,7 @@ class ScoreDecay:
             current_rd = user.rating_deviation
             new_rd = math.sqrt(current_rd * current_rd + cls.DECAY_CONSTANT_C * cls.DECAY_CONSTANT_C * days_inactive)
             user.rating_deviation = min(new_rd, cls.MAX_RD)
+            user.last_active_at = now  # Checkpoint so repeat calls do not widen the same idle span twice
 
 class CandidateSorter:
     @classmethod
@@ -631,16 +615,54 @@ export const content: ProblemContent = {
       "TinderRankingService",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`EloUpdater` and `GlickoUpdater` are separate stateless formula engines the service can swap or combine." },
-      { pattern: "Decorator", where: "Decay checks and exploration boosts wrap each candidate before `CandidateSorter` does the final sort." },
+      { pattern: "Facade", where: "`TinderRankingService` is the single entry point and hides the Elo, decay and sorting helpers behind `recordSwipe` and `getRecommendations`." },
       { pattern: "Single Responsibility", where: "Swipe intake, Elo math, Glicko math, decay timing and ranking never share a class." },
     ],
-    keyIdea: "Treat each swipe as a match. `expected = 1 / (1 + 10^((Rb-Ra)/400))` and a rating moves by K times (outcome minus expected), so expected results barely register and upsets swing hard. Rating deviation drives a boost for new profiles.",
-    hazard: "Simultaneous swipes on one profile and stale uncertainty. `ScoreDecay` runs before every update so K reflects current deviation, `UserScore` fields are `volatile`, and rating math runs on worker threads away from API threads.",
+    keyIdea: "Treat each swipe as a match. `expected = 1 / (1 + 10^((Rb-Ra)/400))` and a rating moves by K times (outcome minus expected), so expected results barely register and upsets swing hard. Rating deviation picks a larger K for new profiles and adds a ranking boost for uncertain ones.",
+    hazard: "Simultaneous swipes on one profile plus stale uncertainty. `ScoreDecay` runs before every update so K reflects current deviation, and Java's `recordSwipe` is `synchronized` so rating updates cannot interleave.",
     extensions: [
       "Add a Glicko-2 updater with a volatility term beside `GlickoUpdater`.",
       "Deduplicate repeated swipes between the same pair so spam cannot swing ratings.",
       "Blend distance or recency into `calculateRankScore` as extra weighted terms.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Bob gets liked by Alice. Does Bob's Elo go up or down, and is that what an attractiveness score needs?",
+        answer: "It goes down. EloUpdater.updateRatings treats the swipe as a match where the swiper wins on LIKE, and it sets outcomeB to one minus outcomeA, so the swipee loses points when liked and gains when passed. With two fresh profiles Alice moves to 1532 and Bob to 1468. For a score meaning how desirable a profile is, I would give the swipee its own outcome, where a like counts as one, and let the swiper's rating change by a separate rule or not at all. The cost is that Elo is no longer zero sum.",
+        level: "staff",
+      },
+      {
+        question: "Does a profile ever leave the cold start state in the swipe path?",
+        answer: "No. recordSwipe starts every user at a rating deviation of 350 and EloUpdater picks K of 64 whenever deviation is above 150. Only GlickoUpdater.updateGlicko narrows the deviation, and TinderRankingService never calls it. So K stays 64 for everyone and CandidateSorter adds the same exploration boost to everyone, which makes the boost useless. I would buffer each user's recent opponents and outcomes and run updateGlicko from a periodic job, or call it with one opponent per swipe. The cost is a second rating that must stay consistent with Elo.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the K factor and the decay without waiting a week?",
+        answer: "Elo needs no clock. Register two users, call recordSwipe with LIKE, and assert 1532 and 1468, then repeat with PASS and assert the reverse. For ScoreDecay, UserScore has public setters, so set ratingDeviation to 100 and lastActiveAt to ten days ago, call decayRatingDeviation, and assert about 100.1. The default 350 cannot widen because it is already the cap. Then call it again and assert no further change, since the checkpoint moved lastActiveAt. Injecting a clock into ScoreDecay would make this cleaner.",
+        level: "senior",
+      },
+      {
+        question: "getRecommendations looks like a read. Does it change anything?",
+        answer: "Yes. For every candidate it calls ScoreDecay.decayRatingDeviation, which may widen the deviation and then sets lastActiveAt to now. A profile that never swiped but shows up in someone's candidate list gets its idle timer reset, so it looks active. The method is also synchronized on the whole service, so every recommendation request blocks every swipe. I would compute the decayed deviation on the fly without writing it back, and let only recordSwipe update lastActiveAt. The cost is a little math on each read.",
+        level: "senior",
+      },
+      {
+        question: "Millions of swipes per minute arrive across many nodes. How do you keep ratings correct?",
+        answer: "One synchronized recordSwipe on one service cannot scale, and a swipe touches two profiles, so plain sharding by user splits it across nodes. Within a node, lock per profile and always take the two locks ordered by userId, as the Python blueprint does. Across nodes, make each user's rating owned by one node and send the swipee's half of the update as an event to that owner. The swipee side then lags a little, which Elo tolerates. Replays must be deduplicated by swipe id, otherwise a retry moves both ratings again.",
+        level: "staff",
+      },
+      {
+        question: "We want to try Glicko 2 against the current Elo. Why not just add a Strategy interface over EloUpdater?",
+        answer: "The two do not have the same shape. EloUpdater.updateRatings is a per swipe update of two profiles, and GlickoUpdater.updateGlicko is a batch over one user's opponents and outcomes for a rating period. A common interface would hide that difference and hurt one side. I would define a rating engine interface with record and flush steps, where Elo applies on record and Glicko buffers until flush. TinderRankingService holds one engine per experiment arm. The cost is a buffer per user and a scheduler. Keep the static math classes as they are.",
+        level: "senior",
+      },
+      {
+        question: "A bot likes everyone, or two accounts swipe on each other all day. What happens to ratings?",
+        answer: "Nothing stops it. recordSwipe has no pair memory, so every repeat moves both profiles again, and a swiper who likes every profile keeps gaining Elo while the swipees lose it. A self swipe even passes the same UserScore as both sides. I would reject swiperId equal to swipeeId and keep a record per pair, with a key such as swiper and swipee, so only the first swipe counts. Memory grows with pairs, so a Bloom filter with an exact store behind it fits. Down weight swipers with an extreme like rate.",
+        level: "staff",
+      },
     ],
   },
   title: "Tinder Advanced (Elo/Glicko)",
@@ -656,8 +678,8 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Dynamic Elo Rating Adjustments</strong>: Calculates post-swipe rating modifications for both swipers and swipees based on expected outcomes.</li>
-              <li><strong>Glicko-1 Rating Deviations</strong>: Models rating uncertainty (RD) and integrates Glicko expected scores over dynamic match periods.</li>
-              <li><strong>Time-Based Score Uncertainty Decay</strong>: Increases rating deviation (RD) exponentially for inactive profiles, reflecting higher uncertainty.</li>
+              <li><strong>Glicko-1 Rating Deviations</strong>: Models rating uncertainty (RD) and provides a Glicko batch update over a rating period. The swipe flow itself applies Elo, and the batch update is a standalone engine a periodic job would call.</li>
+              <li><strong>Time-Based Score Uncertainty Decay</strong>: Widens rating deviation (RD) by a square-root rule for profiles idle for a week or more, reflecting higher uncertainty.</li>
               <li><strong>Blended Candidate Recommendation Sorters</strong>: Balances Elo compatibility differences with cold-start exploration boosts for high-RD new users.</li>
             </ul>
           </section>
@@ -677,7 +699,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The ranking service owns every user score and delegates to pluggable math engines for Elo updates, Glicko batch updates, inactivity decay, and candidate sorting. Field and method names mirror the code blueprint.</p>
+          <p>The ranking service owns every user score and calls static math engines for Elo updates, inactivity decay, and candidate sorting. The Glicko batch engine sits beside them and is not called from the swipe path. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
 ============================================================================================================================
@@ -707,13 +729,13 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
 
   AHA: each swipe is a 'match'. expected = 1/(1 + 10^((Rb-Ra)/400)); rating += K * (outcome - expected). Expected results
   barely move ratings; upsets move them a lot. Glicko adds rating DEVIATION (confidence): new users swing fast, regulars settle.
-  Idle > 7 days -> RD widens by sqrt(RD^2 + c^2*days) (capped). Ranker adds exploration boost ~ RD so new profiles get surfaced.
+  Idle 7+ days -> RD widens by sqrt(RD^2 + c^2*days) (capped). Ranker adds exploration boost ~ RD so new profiles get surfaced.
 
   Legend:   ──▶ delegates to    «static» stateless math engine    RD = rating deviation (uncertainty)    K = learning rate
 `} />
           <ul>
             <li><strong>UserScore</strong>: Holds the Elo rating, Glicko rating, rating deviation, and last-active timestamp for one profile.</li>
-            <li><strong>EloUpdater and GlickoUpdater</strong>: Stateless strategies that recompute ratings from the expected-outcome formula after each swipe.</li>
+            <li><strong>EloUpdater and GlickoUpdater</strong>: Stateless math engines. Elo runs after each swipe, while the Glicko batch update is available for a periodic rating-period job.</li>
             <li><strong>ScoreDecay and CandidateSorter</strong>: Widen uncertainty for idle users and blend compatibility with a cold-start exploration boost.</li>
           </ul>
         </div>
@@ -726,9 +748,8 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Separates ELO updates and Glicko scoring formulas into independent mathematical strategy layers.</li>
-            <li><strong>Decorator Pattern</strong>: Decorates recommendations with decay checks and uncertainty boosts prior to final sorting.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples swipe registration, ELO expected math, Glicko interval calculations, rating decay timers, and final recommendation sorting.</li>
+            <li><strong>Facade Pattern</strong>: <code>TinderRankingService</code> exposes <code>registerUser</code>, <code>recordSwipe</code> and <code>getRecommendations</code> and hides the Elo, decay and sorting helpers behind them.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Keeps swipe registration, Elo expected math, Glicko batch calculations, rating decay, and final recommendation sorting in separate classes.</li>
           </ul>
         </div>
       ),
@@ -741,15 +762,15 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
         <div className="stack-md">
           <p>The scoring core is three ideas borrowed from competitive rating systems: an expected-outcome formula, an uncertainty that grows and shrinks, and an exploration boost that gives new profiles a fair chance.</p>
           <h3>Elo As An Expectation Error</h3>
-          <p>Every swipe is treated like a match between two players. The expected probability that the higher-rated profile is liked follows the logistic curve, and each rating moves by a K-factor times the gap between the actual outcome and that expectation. The aha moment is that a like from a low-rated swiper onto a high-rated swipee barely moves anyone, because it was expected, while an upset shifts both ratings sharply. This self-correcting error term is what makes Elo converge.</p>
+          <p>Every swipe is treated like a match between two players. The expected probability that the swiper likes the swipee follows the logistic curve of the rating gap, and each rating moves by a K-factor times the gap between the actual outcome and that expectation. The aha moment is that an expected result barely moves anyone, such as a pass from a low-rated swiper on a high-rated swipee, while an upset such as that same swiper liking the high-rated profile shifts both ratings sharply. This self-correcting error term is what makes Elo converge.</p>
           <h3>Glicko Rating Deviation</h3>
-          <p>A plain Elo number hides how confident the system is. Glicko attaches a rating deviation that represents uncertainty: a brand-new profile starts with a wide deviation so its rating can swing fast, and a frequently rated profile narrows toward a stable value. The batch update folds every opponent in a rating period into one adjustment, weighting each by how certain that opponent's own rating is.</p>
+          <p>A plain Elo number hides how confident the system is. Glicko attaches a rating deviation that represents uncertainty: a brand-new profile starts with a wide deviation so its rating can swing fast, and a frequently rated profile narrows toward a stable value. In this blueprint the narrowing comes from the Glicko batch update, which the swipe path does not call, so a profile keeps its high K until a periodic job runs it. The batch update folds every opponent in a rating period into one adjustment, weighting each by how certain that opponent's own rating is.</p>
           <h3>Inactivity Decay And Cold-Start Exploration</h3>
-          <p>Ratings grow stale when a user disappears, so after a week of inactivity the rating deviation widens again by the square-root decay rule, capped at a ceiling. The ranker then adds an exploration boost proportional to deviation, deliberately surfacing high-uncertainty profiles so the system gathers the swipes it needs to rate them accurately.</p>
+          <p>Ratings grow stale when a user disappears, so after a week of inactivity the rating deviation widens again by the square-root decay rule, capped at a ceiling. The decay stamps the activity time as a checkpoint, so asking twice does not widen the same idle span twice. The ranker then adds an exploration boost proportional to deviation, deliberately surfacing high-uncertainty profiles so the system gathers the swipes it needs to rate them accurately.</p>
           <ol>
             <li>Compute expected outcome from the rating gap with the logistic curve.</li>
             <li>Nudge both ratings by the K-factor times the expectation error.</li>
-            <li>Track and narrow rating deviation as evidence accumulates.</li>
+            <li>Narrow rating deviation with the Glicko batch update as evidence accumulates.</li>
             <li>Widen deviation on inactivity and boost high-deviation candidates.</li>
           </ol>
         </div>
@@ -765,15 +786,15 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
           <ol>
             <li><strong>Dynamic Swipe ELO Updates</strong>:
               <ol type="a">
-                <li>Load user profile score metrics. Run decay checks first.</li>
+                <li>Load both profiles from the score map and run decay checks first.</li>
                 <li>Calculate expected outcome percentages: <code>{"expected = 1 / (1 + 10^((Rb-Ra)/400))"}</code>.</li>
-                <li>Apply K-factor boosts for high-uncertainty profiles, calculate score updates, and reset activity timestamps.</li>
+                <li>Use K of 64 for profiles with RD above 150 and 32 otherwise, update both Elo ratings, and reset activity timestamps.</li>
               </ol>
             </li>
             <li><strong>Inactivity RD Decays</strong>:
               <ol type="a">
                 <li>Evaluate inactive days: <code>{"days = timeSinceLastActive / 1 day"}</code>.</li>
-                <li>If the user has been inactive for more than 7 days, increase their Rating Deviation: <code>{"RD = sqrt(RD^2 + c^2 * days)"}</code>, capping it at a maximum value of 350.</li>
+                <li>If the user has been inactive for 7 days or more, increase their Rating Deviation: <code>{"RD = sqrt(RD^2 + c^2 * days)"}</code>, capping it at a maximum value of 350 and stamping the activity time.</li>
               </ol>
             </li>
           </ol>
@@ -787,11 +808,13 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing user score states during highly concurrent swipes:
+            Swipes and recommendation reads touch the same score objects, so the blueprints guard them differently.
           </p>
           <ul>
-            <li><strong>Thread-Safe Profile Metrics</strong>: Uses volatile fields and atomic score updates to prevent data corruption during simultaneous swipe calculations.</li>
-            <li><strong>Isolated Thread Pools</strong>: Executes rating calculations in worker threads decoupled from API connections, ensuring recommendations are served with low latency.</li>
+            <li><strong>Java</strong>: <code>userScores</code> is a <code>ConcurrentHashMap</code>, the rating fields are <code>volatile</code>, and <code>recordSwipe</code> and <code>getRecommendations</code> are <code>synchronized</code> on the service. The volatile fields alone would not stop two swipes from interleaving a read-modify-write, so the service lock does that job.</li>
+            <li><strong>Python</strong>: A reentrant service lock wraps each call, and per-user locks are taken in a fixed order by user id for the two profiles in a swipe.</li>
+            <li><strong>TypeScript</strong>: The single-threaded event loop makes each method run to completion, so no lock is needed.</li>
+            <li><strong>Known Limitation</strong>: One service lock serializes all swipes. A production system would shard by user id or run updates through a per-user queue.</li>
           </ul>
         </div>
       ),
@@ -826,7 +849,7 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps between Elo and Glicko scoring formulas.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade</Link> hides the scoring helpers behind one service.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> isolates updating, decay, and ranking.</li>
           </ul>
         </div>

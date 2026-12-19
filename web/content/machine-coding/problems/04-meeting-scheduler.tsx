@@ -562,6 +562,45 @@ export const content: ProblemContent = {
       "Equipment filters such as projectors as an extra eligibility check inside `RoomSelectionStrategy`.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two users book the same small room for overlapping slots at the same instant. Walk me through what stops a double booking.",
+        answer: "Both threads may pass the isAvailable check inside BestFitRoomSelectionStrategy, because that check takes the room lock and releases it before book runs. The real guard is Room.book. It takes the room's ReentrantLock, repeats the overlap scan over bookings, and only then adds the Booking. The second thread sees the first booking, returns false, and scheduleMeeting prints a failure and returns null. The cost is that the loser gets no automatic retry.",
+        level: "senior",
+      },
+      {
+        question: "Product wants a failed booking to fall back to the next best room instead of failing. What changes?",
+        answer: "Today scheduleMeeting calls selectRoom once and gives up if book returns false. I would wrap that in a short loop inside MeetingScheduler. On a false from Room.book it asks the strategy again, and it needs a way to skip rooms already tried, so I would pass an excluded set into selectRoom or filter the rooms list. The seam is the strategy interface. The cost is a bounded retry count so a hot slot cannot spin forever.",
+        level: "senior",
+      },
+      {
+        question: "Recurring weekly meetings must be all-or-nothing. How would you extend Room and MeetingScheduler?",
+        answer: "Room.book only protects one slot, so a series needs a new method such as bookAll(List of Booking) on Room. It would hold the room lock once, check every TimeSlot against bookings, and add them only if none clash. A series pinned to one room is simple. A series that can use different rooms per week needs locks on several rooms, and then you must acquire them in a fixed order by room id to avoid deadlock. Failure mode is partial series if you loop over book calls.",
+        level: "staff",
+      },
+      {
+        question: "One room now holds thousands of meetings and isAvailable shows up in profiles. What do you change?",
+        answer: "Room scans the whole bookings list for every check, which is O(k). I would replace the list with a TreeMap keyed by start time, and check only the floor and ceiling neighbours of the new TimeSlot, since stored bookings never overlap each other. That gives O(log k) inside the same lock and keeps the Room API unchanged. A full interval tree is only needed if overlaps were allowed. The cost is slightly more care when removing a booking.",
+        level: "staff",
+      },
+      {
+        question: "The scheduler moves to several service instances behind a load balancer. What breaks?",
+        answer: "The ReentrantLock in each Room only protects one JVM, so two instances can both pass Room.book and double book. The check and insert must move to a shared store. A unique or exclusion constraint on room id plus time range in the database makes the insert itself reject the clash, and Room.book becomes a thin call that catches that error. Booking ids from UUID are already safe across processes. The cost is a network round trip per booking.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the race in Room.book deterministically instead of hoping threads collide?",
+        answer: "I would not rely on the executor in Main. I would write a test that calls Room.book from two threads released together with a CountDownLatch, then assert exactly one returns true and getBookings has size one. To force the stale selection case, use a fake RoomSelectionStrategy that returns a chosen Room without checking, so scheduleMeeting always reaches book. Repeat the test many times to catch lost updates. Also test back-to-back slots, which must both succeed.",
+        level: "senior",
+      },
+      {
+        question: "Why is room choice a Strategy and not a flag or a subclass of MeetingScheduler?",
+        answer: "BestFitRoomSelectionStrategy and FirstFitRoomSelectionStrategy differ only in how they order and pick rooms, so they fit one small interface. A boolean flag would grow an if chain inside scheduleMeeting each time a policy appears. Subclassing the scheduler would mix booking flow with selection and make combinations hard. With Strategy, the policy is chosen in the constructor and a new rule such as equipment filters only touches a new class. The cost is one more type to wire up.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Meeting Scheduler",
   order: 4,
   sections: [

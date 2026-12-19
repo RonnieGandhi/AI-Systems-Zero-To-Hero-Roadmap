@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 
 enum BookingStatus {
@@ -152,6 +153,7 @@ class PropertyRentalService {
     private final ConcurrentHashMap<String, Listing> listings = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<Booking>> listingBookings = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ReentrantLock> listingLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Booking> bookingsById = new ConcurrentHashMap<>();
     
     // Mutual blind review repository: BookingID -> Map(AuthorID -> Review)
     private final ConcurrentHashMap<String, ConcurrentHashMap<String, Review>> blindReviews = new ConcurrentHashMap<>();
@@ -188,6 +190,7 @@ class PropertyRentalService {
             double totalAmount = DynamicPricingEngine.calculatePrice(listing, requestedRange);
             Booking newBooking = new Booking(bookingId, listingId, guestId, requestedRange, totalAmount);
             bookings.add(newBooking);
+            bookingsById.put(bookingId, newBooking);
             return newBooking;
         } finally {
             lock.unlock();
@@ -225,20 +228,11 @@ class PropertyRentalService {
     }
 
     private Booking findBooking(String bookingId) {
-        for (List<Booking> list : listingBookings.values()) {
-            synchronized (list) {
-                for (Booking b : list) {
-                    if (b.getId().equals(bookingId)) {
-                        return b;
-                    }
-                }
-            }
-        }
-        return null;
+        return bookingsById.get(bookingId);
     }
 
     // Double-blind review submission logic
-    public void submitReview(String bookingId, String authorId, String targetId, int rating, String comment) {
+    public synchronized void submitReview(String bookingId, String authorId, String targetId, int rating, String comment) {
         Review review = new Review(authorId, targetId, rating, comment);
         
         ConcurrentHashMap<String, Review> bookingMap = blindReviews.computeIfAbsent(bookingId, k -> new ConcurrentHashMap<>());
@@ -331,27 +325,29 @@ public class Main {
         ExecutorService executor = Executors.newFixedThreadPool(3);
         CountDownLatch latch = new CountDownLatch(1);
 
+        AtomicInteger successes = new AtomicInteger();
+        AtomicInteger conflicts = new AtomicInteger();
+
         Runnable guestAttempt1 = () -> {
             try {
                 latch.await();
                 Booking b = service.createBookingRequest("book-100", "listing-1", "guest-abc",
                     LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 5));
-                System.out.println("  [SUCCESS] Guest ABC booked: " + b.getId() + " total amount $" + b.getTotalAmount());
                 service.confirmBooking(b.getId(), "hold-token-xyz");
-                System.out.println("  [SUCCESS] Guest ABC payment confirmed.");
+                successes.incrementAndGet();
             } catch (Exception e) {
-                System.out.println("  [FAILED] Guest ABC booking failed: " + e.getMessage());
+                conflicts.incrementAndGet();
             }
         };
 
         Runnable guestAttempt2 = () -> {
             try {
                 latch.await();
-                Booking b = service.createBookingRequest("book-101", "listing-1", "guest-def",
+                service.createBookingRequest("book-101", "listing-1", "guest-def",
                     LocalDate.of(2026, 6, 3), LocalDate.of(2026, 6, 8)); // Overlapping!
-                System.out.println("  [SUCCESS] Guest DEF booked: " + b.getId());
+                successes.incrementAndGet();
             } catch (Exception e) {
-                System.out.println("  [FAILED] Guest DEF booking failed: " + e.getMessage());
+                conflicts.incrementAndGet();
             }
         };
 
@@ -361,6 +357,7 @@ public class Main {
         latch.countDown();
         executor.shutdown();
         executor.awaitTermination(2, TimeUnit.SECONDS);
+        System.out.println("  Overlapping attempts: successes=" + successes.get() + ", conflicts=" + conflicts.get());
 
         // 3. Double-blind review release test
         System.out.println("\\n--- Double-Blind Review Release Test ---");
@@ -437,21 +434,21 @@ export class DynamicPricingEngine {
     
     while (current < range.checkOut) {
       let price = listing.basePricePerNight;
-      const day = current.getDay();
+      const day = current.getUTCDay();
       
       // Friday & Saturday night surcharge (+20%)
       if (day === 5 || day === 6) {
         price *= 1.2;
       }
       
-      // June (5) and December (11) peaks (+15%)
-      const month = current.getMonth();
+      // June (5) and December (11) peaks (+15%), read in UTC so the result never depends on the machine timezone
+      const month = current.getUTCMonth();
       if (month === 5 || month === 11) {
         price *= 1.15;
       }
       
       total += price;
-      current.setDate(current.getDate() + 1);
+      current.setUTCDate(current.getUTCDate() + 1);
     }
     
     // Multi-night discount (7+ nights gets 10% off)
@@ -466,6 +463,7 @@ export class DynamicPricingEngine {
 export class PropertyRentalService {
   private listings = new Map<string, Listing>();
   private listingBookings = new Map<string, Booking[]>();
+  private bookingsById = new Map<string, Booking>();
   private blindReviews = new Map<string, Map<string, Review>>();
   private activeReviews = new Map<string, Review[]>();
 
@@ -507,6 +505,7 @@ export class PropertyRentalService {
 
     bookings.push(newBooking);
     this.listingBookings.set(listingId, bookings);
+    this.bookingsById.set(bookingId, newBooking);
     return newBooking;
   }
 
@@ -527,11 +526,7 @@ export class PropertyRentalService {
   }
 
   private findBooking(bookingId: string): Booking | undefined {
-    for (const list of Array.from(this.listingBookings.values())) {
-      const b = list.find(x => x.id === bookingId);
-      if (b) return b;
-    }
-    return undefined;
+    return this.bookingsById.get(bookingId);
   }
 
   public submitReview(bookingId: string, authorId: string, targetId: string, rating: number, comment: string): void {
@@ -717,6 +712,7 @@ class PropertyRentalService:
         self.listings: Dict[str, Listing] = {}
         self.listing_bookings: Dict[str, List[Booking]] = {}
         self.listing_locks: Dict[str, threading.Lock] = {}
+        self.bookings_by_id: Dict[str, Booking] = {}
         self.blind_reviews: Dict[str, Dict[str, Review]] = {}
         self.active_reviews: Dict[str, List[Review]] = {}
         self._global_lock = threading.Lock()
@@ -748,6 +744,7 @@ class PropertyRentalService:
             total_amount = DynamicPricingEngine.calculate_price(listing, requested_range)
             new_booking = Booking(booking_id, listing_id, guest_id, requested_range, total_amount)
             bookings.append(new_booking)
+            self.bookings_by_id[booking_id] = new_booking
             return new_booking
 
     def confirm_booking(self, booking_id: str, payment_hold_id: str) -> None:
@@ -772,11 +769,7 @@ class PropertyRentalService:
             booking.status = BookingStatus.CANCELLED
 
     def _find_booking(self, booking_id: str) -> Optional[Booking]:
-        for book_list in self.listing_bookings.values():
-            for b in book_list:
-                if b.id == booking_id:
-                    return b
-        return None
+        return self.bookings_by_id.get(booking_id)
 
     def submit_review(self, booking_id: str, author_id: str, target_id: str, rating: int, comment: str) -> None:
         review = Review(author_id, target_id, rating, comment)
@@ -861,9 +854,9 @@ export const content: ProblemContent = {
       "BookingStatus",
     ],
     patterns: [
-      { pattern: "Striped lock", where: "One `ReentrantLock` per listing id in `listingLocks` serializes only guests fighting for the same property." },
-      { pattern: "State", where: "`BookingStatus` moves a `Booking` from `PENDING_HOLD` to `CONFIRMED` or `CANCELLED`." },
-      { pattern: "Strategy", where: "`DynamicPricingEngine` encapsulates weekend, peak season and multi-night pricing rules." },
+      { pattern: "Per-listing locking", where: "One `ReentrantLock` per listing id in `listingLocks` serializes only guests fighting for the same property." },
+      { pattern: "Immutable Value Object", where: "`DateRange` is final, validated on construction, and owns the half-open `overlaps()` test." },
+      { pattern: "Guarded state transition", where: "`confirmBooking()` moves a `Booking` from `PENDING_HOLD` to `CONFIRMED` only, under the listing lock." },
     ],
     keyIdea: "Two ranges conflict when `checkIn < other.checkOut` and `other.checkIn < checkOut`, one half-open test. Search pre-filters by capacity and haversine distance before touching any lock. Reviews stay in `blindReviews` until both parties submit, then publish together.",
     hazard: "Double booking under a thundering herd. `createBookingRequest()` runs the overlap check and the insert as one atomic step under the listing's `ReentrantLock`, so other properties still book in parallel.",
@@ -871,6 +864,45 @@ export const content: ProblemContent = {
       "Expire `PENDING_HOLD` bookings automatically and free their dates.",
       "Publish whatever reviews exist when the review window closes.",
       "Replace the full listing scan with a geohash grid so radius search touches only nearby cells.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A guest creates a booking request and never pays. What happens to those dates?",
+        answer: "They stay blocked forever. createBookingRequest leaves the Booking in PENDING_HOLD and the overlap loop skips only CANCELLED bookings, so the hold counts as taken. I would add an expiresAt to Booking using an injected clock, and have the overlap check ignore holds past that time. A sweeper can also call cancelBooking. The cost is a race where a guest confirms just as the hold expires, so confirmBooking must recheck expiry under the same listing lock.",
+        level: "senior",
+      },
+      {
+        question: "Why does one guest checking out on June 5 not block another checking in on June 5?",
+        answer: "DateRange.overlaps is half open, so it returns checkIn before other.checkOut and other.checkIn before checkOut. A stay June 1 to 5 and a stay June 5 to 8 do not overlap, while June 3 to 8 does. To test it I create bookings in sequence on one listing and assert the first two succeed and the third throws IllegalStateException. No threads are needed because the rule is pure date logic.",
+        level: "senior",
+      },
+      {
+        question: "Two guests race for overlapping dates. Walk me through why only one wins.",
+        answer: "Both call createBookingRequest and need getListingLock for the same listing id. The first thread holds the ReentrantLock while it scans listingBookings, sees no overlap, and adds its Booking. The second then scans, finds the new non cancelled booking, and throws. Check and insert are one critical section, so there is no gap to slip through. Other listings use different locks and proceed in parallel. Cancel and confirm take the same lock, so they cannot interleave.",
+        level: "senior",
+      },
+      {
+        question: "Add a group trip that books two listings together or neither. What do you change?",
+        answer: "A single listing lock is not enough, because two threads taking listing A then B and B then A can deadlock. I would add a method that sorts the listing ids and locks each ReentrantLock in that order, checks overlap on all, then inserts all bookings, and unlocks in reverse. The failure mode is partial success if one check throws after another insert, so check everything first and insert only after all pass.",
+        level: "staff",
+      },
+      {
+        question: "Bookings per listing grow to thousands and search runs constantly. What breaks and how do you fix it?",
+        answer: "Both createBookingRequest and searchProperties walk the whole booking list for a listing under its lock, so cost grows with history and search holds locks while scanning. I would keep only active bookings in a TreeMap by checkIn and test just the floor and ceiling neighbours, which is logarithmic. For many processes the in memory lock is useless, so the database needs a unique or exclusion constraint on listing and date range, with a retry when the insert conflicts.",
+        level: "staff",
+      },
+      {
+        question: "What can go wrong in submitReview, and how would you tighten it?",
+        answer: "submitReview is synchronized on the whole service, so every booking's reviews serialize on one monitor. It also trusts the caller, so the same author submitting twice just overwrites the Review in bookingMap, and a stranger id can fill the second slot and trigger publishing. I would validate authorId against the Booking guest and the listing host, and use compute on blindReviews so the lock is per booking. A publish timer would cover one sided reviews.",
+        level: "senior",
+      },
+      {
+        question: "Pricing rules keep growing, such as cleaning fees and city taxes. Why is DynamicPricingEngine a weak seam now?",
+        answer: "calculatePrice is a static method with weekend, season and long stay rules hardcoded in one loop, so adding a rule means editing it and tests cannot swap rules. I would define a PricingRule interface, inject an ordered list into PropertyRentalService, and let each rule adjust a nightly price or the total. The cost is order sensitivity, since the seven night discount applies to the total after nightly surcharges. Money also is a double, so use minor units.",
+        level: "staff",
+      },
     ],
   },
   title: "Property Rental (Airbnb)",
@@ -885,17 +917,17 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Dynamic Calendar & Overlap Logic</strong>: Atomic reservation window check with custom multi-night discounts, weekend pricing spikes, and peak summer/winter holiday additions.</li>
-              <li><strong>Striped Lock Concurrency Isolation</strong>: Locks individual listing schedules to eliminate system-wide bottlenecks and race conditions.</li>
+              <li><strong>Dynamic Calendar & Overlap Logic</strong>: Atomic reservation window check with a 10% discount for 7 or more nights, a 20% Friday and Saturday surcharge, and a 15% surcharge in June and December.</li>
+              <li><strong>Striped Lock Concurrency Isolation</strong>: Each listing has its own lock, so bookings for different properties never block each other and bookings for the same property cannot race.</li>
               <li><strong>Geo-Spatial Radius Haversine Searching</strong>: Fast spherical math filtering to find listings inside maximum kilometer bounds.</li>
-              <li><strong>Double-Blind Review release Strategy</strong>: Blocks guest/host feedback visibility until both are verified or the window closes.</li>
+              <li><strong>Double-Blind Review Release</strong>: Keeps guest and host feedback hidden until both have submitted, then publishes both together.</li>
             </ul>
           </section>
           <section>
             <h3>Explicit Boundaries (Out-of-Scope)</h3>
             <ul>
               <li><strong>Physical Payment Terminals</strong>: Stubbed with hold token captures without bank routing or merchant reconciliation systems.</li>
-              <li><strong>Active WebSocket Chatting</strong>: skips live typing signals and websocket channel setups between host and guest.</li>
+              <li><strong>Active WebSocket Chatting</strong>: Skips live typing signals and websocket channel setups between host and guest.</li>
             </ul>
           </section>
         </div>
@@ -918,6 +950,7 @@ Property Rental (Airbnb)  ·  UML Class Diagram
                                  │ - listings: Map<String, Listing>                         │
                                  │ - listingBookings: Map<String, List<Booking>>            │
                                  │ - listingLocks: Map<String, ReentrantLock>               │
+                                 │ - bookingsById: Map<String, Booking>                     │
                                  │ - blindReviews / activeReviews: Map<...>                 │
                                  ├──────────────────────────────────────────────────────────┤
                                  │ + createBookingRequest(..)  «AHA overlap + stripe lock»  │
@@ -973,9 +1006,9 @@ Property Rental (Airbnb)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>State Pattern</strong>: Controls transitions inside <code>BookingStatus</code> gracefully.</li>
-            <li><strong>Strategy Pattern</strong>: Encapsulates <code>DynamicPricingEngine</code> price spike behaviors without editing core lists.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples physical range search and Haversine mapping logic from reviews collection.</li>
+            <li><strong>Immutable Value Object</strong>: <code>DateRange</code> validates its dates once in the constructor and exposes only the overlap test and the duration.</li>
+            <li><strong>Guarded state transition</strong>: <code>BookingStatus</code> is a plain enum, and <code>confirmBooking()</code> checks the booking is still <code>PENDING_HOLD</code> under the listing lock. Cancellation is allowed from any state. This is a status guard and not a full State pattern.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>DynamicPricingEngine</code> holds only pricing rules, <code>DateRange</code> holds only interval logic, and the service coordinates them. The pricing rules are fixed in code and are not a swappable Strategy.</li>
           </ul>
         </div>
       ),
@@ -992,7 +1025,7 @@ Property Rental (Airbnb)  ·  UML Class Diagram
           <h3>Haversine For Radius Search</h3>
           <p>Search filters candidates by great-circle distance using the haversine formula, which accounts for the curvature of the earth rather than treating latitude and longitude as a flat plane. Cheap pre-filters run first, capacity and distance, before the more expensive per-listing availability scan, so most listings are discarded before any lock is touched.</p>
           <h3>Fairness Through Blind Release</h3>
-          <p>If reviews were visible immediately, each party would wait to see the other&rsquo;s rating before retaliating. The engine stores each review privately keyed by booking and author, and only when both the guest and host have submitted does it promote both at once into the public store. This simultaneous reveal removes the incentive to game the system, and a closing deadline can publish whatever exists so an unresponsive party cannot suppress honest feedback forever.</p>
+          <p>If reviews were visible immediately, each party would wait to see the other&rsquo;s rating before retaliating. The engine stores each review privately keyed by booking and author, and only when both the guest and host have submitted does it promote both at once into the public store. This simultaneous reveal removes the incentive to game the system, and a production system would add a closing deadline that publishes whatever exists so an unresponsive party cannot suppress honest feedback forever.</p>
           <ol>
             <li>Detect conflict with the half-open interval overlap test.</li>
             <li>Run the overlap check and insert atomically under a per-listing lock.</li>
@@ -1012,16 +1045,16 @@ Property Rental (Airbnb)  ·  UML Class Diagram
           <ol>
             <li><strong>Two-Phase Booking Protocol</strong>:
               <ol type="a">
-                <li>Acquire checks on target range constraints and overlaps.</li>
-                <li>Secure date with <code>PENDING_HOLD</code> lock and fetch financial tokens.</li>
-                <li>Process confirming step (switch to <code>CONFIRMED</code>) or execute automatic cancellation releases.</li>
+                <li>Validate the date range and check it against every active booking of the listing, under that listing's lock.</li>
+                <li>Insert the booking as <code>PENDING_HOLD</code> with its computed price, which reserves the dates.</li>
+                <li>Call <code>confirmBooking()</code> with a payment hold token to switch to <code>CONFIRMED</code>, or call <code>cancelBooking()</code> to free the dates. Automatic expiry of stale holds is not implemented.</li>
               </ol>
             </li>
             <li><strong>Double-Blind Review Release</strong>:
               <ol type="a">
-                <li>Register Guest or Host review in the non-public <code>blindReviews</code> dictionary on stay completion.</li>
+                <li>Register each guest or host review in the non-public <code>blindReviews</code> map, keyed by booking and author.</li>
                 <li>Hold visibility until both parties have submitted.</li>
-                <li>Transfer contents to the public reviews pipeline simultaneously.</li>
+                <li>Move both reviews into <code>activeReviews</code> under their targets in one step.</li>
               </ol>
             </li>
           </ol>
@@ -1038,8 +1071,9 @@ Property Rental (Airbnb)  ·  UML Class Diagram
             Preventing simultaneous double bookings under thundering herd holiday requests:
           </p>
           <ul>
-            <li><strong>Synchronized Overlap Scopes</strong>: Lock individual listing calendars using striped locks to prevent conflicting date block writes.</li>
-            <li><strong>Concurrent Repositories</strong>: Implements thread-safe data structures for listing collections to execute non-blocking, fast radius reads.</li>
+            <li><strong>Per-listing locks</strong>: In Java and Python the overlap check and insert, <code>confirmBooking()</code>, <code>cancelBooking()</code> and the availability scan in search all take the same lock for that listing. A booking index (<code>bookingsById</code>) gives lock-free lookup by id, so no code iterates a list another thread is appending to.</li>
+            <li><strong>Concurrent repositories</strong>: The Java maps are <code>ConcurrentHashMap</code> instances, and <code>submitReview()</code> is synchronized so the two-party check and the publish happen once. Python guards reviews with one global lock.</li>
+            <li><strong>Documented limitation</strong>: The TypeScript blueprint has no locks and relies on the single-threaded event loop, which is safe because its booking path has no await points.</li>
           </ul>
         </div>
       ),
@@ -1074,8 +1108,7 @@ Property Rental (Airbnb)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> governs the booking status transitions.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates dynamic pricing rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates pricing, interval logic and coordination.</li>
           </ul>
         </div>
       ),

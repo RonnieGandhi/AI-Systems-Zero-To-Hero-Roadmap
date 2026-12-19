@@ -83,8 +83,8 @@ export const content: ProblemContent = {
     ],
     numbers: [
       { label: "peak orders per second", value: "1M" },
-      { label: "order-to-ack latency target", value: "< 10 μs" },
-      { label: "WAL write throughput", value: "200 MB/sec" },
+      { label: "in-memory match path latency target", value: "< 10 μs" },
+      { label: "durable ack with replicated journal", value: "~8 to 32 μs" },
       { label: "matching engine recovery time", value: "< 1 second" },
     ],
     failures: [
@@ -115,7 +115,7 @@ export const content: ProblemContent = {
     },
     preamble: {
       prompt:
-        "Design a stock exchange matching engine that accepts orders from brokers and algos, matches them by price-time priority across 10,000 instruments at 1M orders/sec, acknowledges each order in under 10 microseconds, publishes market data, and rebuilds its exact state after a crash.",
+        "Design a stock exchange matching engine that accepts orders from brokers and algos, matches them by price-time priority across 10,000 instruments at 1M orders/sec, processes each order through the in-memory matching path in under 10 microseconds (a strictly durable acknowledgement that waits for the replicated journal takes roughly 8 to 32 microseconds), publishes market data, and rebuilds its exact state after a crash.",
       clarifyingQuestions: [
         {
           question: "Is matching continuous, or do we also run opening and closing call auctions?",
@@ -123,7 +123,7 @@ export const content: ProblemContent = {
         },
         {
           question: "Is the latency target in microseconds or milliseconds at the 99.9th percentile?",
-          why: "Microseconds force a single-threaded matcher, a lock-free ring buffer, kernel bypass networking, and a custom sequencer on fast storage. Milliseconds would allow a Kafka-based log and ordinary multi-threaded services.",
+          why: "The 10 microsecond target covers the in-memory path (parse, risk, sequence, match, report) with a local battery-backed journal append, and the replicated journal round trip is on top of it. Microseconds force a single-threaded matcher, a lock-free ring buffer, kernel bypass networking, and a custom sequencer on fast storage. Milliseconds would allow a Kafka-based log and ordinary multi-threaded services.",
         },
         {
           question: "During a network partition, do we reject orders or keep accepting them?",
@@ -200,9 +200,9 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "The WAL must be durable before the ack, yet an NVMe flush takes 5 to 20 μs. How do you stay under 10 μs?",
+        question: "The WAL must be durable before the ack, yet an NVMe flush takes 5 to 20 μs. How do you present the 10 μs target honestly?",
         answer:
-          "The gap is real, because the budget gives the sequencer 1 to 2 μs while a blocking NVMe flush costs 5 to 20 μs (Optane 7 to 10 μs). With plain NVMe the total becomes roughly 9 to 27 μs, so it meets the 10 μs target only at the best end of its range. Battery-backed RAM at 0.1 to 0.5 μs closes the gap and is ideal for latency, but it is expensive. The standby replica holds a second copy of every entry, so durability does not rest on a single device.",
+          "The 10 μs figure is a target for the in-memory matching step and the local path around it, not an end to end claim. The gap is real, because the budget gives the sequencer 1 to 2 μs while a blocking NVMe flush costs 5 to 20 μs (Optane 7 to 10 μs). There are two latencies. The in-memory path with a local battery-backed RAM append is about 5 to 9 μs and is what the 10 μs target covers. The strictly durable acknowledgement also waits for the standby to confirm the replicated journal entry, which adds a network round trip of about 3 to 5 μs (an assumption inside one rack with kernel bypass), so it is about 8 to 14 μs with battery-backed RAM and about 12 to 32 μs with plain NVMe. Battery-backed RAM at 0.1 to 0.5 μs closes the gap and is ideal for latency, but it is expensive. The standby replica holds a second copy of every entry, so durability does not rest on a single device.",
         level: "staff",
       },
       {
@@ -244,9 +244,9 @@ export const content: ProblemContent = {
     operational: {
       slos: [
         {
-          metric: "Order-to-ack latency p99.9",
+          metric: "In-memory path latency p99.9 (excludes the replicated journal round trip)",
           target: "< 10 μs",
-          rationale: "The latency budget table sums to about 5 to 9 μs per order, which leaves roughly 1 to 5 μs of headroom under the 10 μs target.",
+          rationale: "The latency budget table sums to about 5 to 9 μs per order, which leaves roughly 1 to 5 μs of headroom under the 10 μs target. The strictly durable acknowledgement adds the standby round trip of about 3 to 5 μs, giving about 8 to 14 μs with a battery-backed RAM journal and about 12 to 32 μs with plain NVMe.",
         },
         {
           metric: "Availability during market hours",
@@ -345,7 +345,7 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about microsecond latency and deterministic replay. State price-time priority and WAL durability before they ask, because phantom fills are unacceptable in regulated markets.</p>
           <ul>
-            <li><strong>Ultra-Low Latency</strong>: Order-to-acknowledgement in &lt; 10 microseconds (p99.9)</li>
+            <li><strong>Ultra-Low Latency</strong>: The in-memory matching path takes &lt; 10 microseconds (p99.9). This is a target for that step and does not include the replicated journal round trip, so a strictly durable acknowledgement takes about 8 to 32 microseconds</li>
             <li><strong>Deterministic</strong>: Same input sequence always produces same output (for regulatory replay)</li>
             <li><strong>Throughput</strong>: 1M+ orders/sec across all instruments and 10K+/sec per hot instrument</li>
             <li><strong>Fairness</strong>: Strict price-time priority (FIFO at each price level)</li>
@@ -374,7 +374,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: budget every microsecond on the critical path, because the WAL fsync before the order ACK is non-negotiable at 1M orders/sec.</p>
+            <p className="text-sm text-muted">In the room: budget every microsecond on the critical path, because the durable journal before the order ACK is non-negotiable at 1M orders/sec, so say which latency you mean: the 10 μs in-memory path or the roughly 8 to 32 μs durable acknowledgement.</p>
           </div>
 
           <p>
@@ -392,7 +392,7 @@ export const content: ProblemContent = {
               The sequencer line of 1 to 2 μs assumes the WAL append returns in well under a microsecond, which matches battery-backed RAM at 0.1 to 0.5 μs. A blocking NVMe flush costs 5 to 20 μs (see Storage Choice in the trade-offs), so with plain NVMe the sequencer line alone becomes 5 to 20 μs and the total about 9 to 27 μs, which meets the 10 μs target only at the best end of that range.
             </p>
             <p>
-              Two more caveats apply. The step list says the sequencer replicates the entry to the standby before it publishes, but a network round trip to a standby costs at least a few microseconds even with kernel bypass inside one rack, and the 1 to 2 μs line does not include it. Awaiting the standby&apos;s acknowledgement is what keeps an acknowledged order from being lost at a failover, and it pushes the high end of the total past 10 μs even with a battery-backed RAM journal. An asynchronous standby keeps the budget only by accepting that acknowledged orders can be lost, which an exchange cannot do, so the honest reading is that 10 μs is a stretch target for a strictly durable design. The budget also measures the path inside the exchange gateway boundary, so the NIC, switch and cable time to the client&apos;s port comes on top.
+              Two more caveats apply. The step list says the sequencer replicates the entry to the standby before it publishes, but a network round trip to a standby costs at least a few microseconds even with kernel bypass inside one rack, and the 1 to 2 μs line does not include it. Awaiting the standby&apos;s acknowledgement is what keeps an acknowledged order from being lost at a failover, and it pushes the high end of the total past 10 μs even with a battery-backed RAM journal. An asynchronous standby keeps the budget only by accepting that acknowledged orders can be lost, which an exchange cannot do, so the honest reading is that 10 μs is a target for the in-memory matching path only, and a strictly durable acknowledgement is about 8 to 14 μs with a battery-backed RAM journal and a standby, or about 12 to 32 μs with plain NVMe (4 to 7 μs of other steps, the 1 to 2 μs or 5 to 20 μs journal write, and a 3 to 5 μs standby round trip). The budget also measures the path inside the exchange gateway boundary, so the NIC, switch and cable time to the client&apos;s port comes on top.
             </p>
           </section>
 
@@ -683,7 +683,7 @@ storage: recent segments in Kafka, archived segments in S3 (tiered storage)`} />
                   <li>Market data fan-out via multicast/WebSocket (6 min)</li>
                 </ul>
               </li>
-              <li>Lead with the latency requirement of order-to-ACK in single-digit microseconds, because it dictates a single-threaded, lock-free architecture.</li>
+              <li>Lead with the latency requirement of a single-digit microsecond in-memory matching path (with the replicated journal acknowledgement stated separately at about 8 to 32 μs), because it dictates a single-threaded, lock-free architecture.</li>
               <li>Walk through the order path: the gateway hands the order to the pre-trade risk checks, the sequencer then assigns a seq_num and appends it to the WAL, and only after that does the single-threaded matching engine match it and the ACK go back to the client.</li>
               <li>Explain price-time priority matching: best price first, then FIFO at each level, implemented as a sorted book per instrument.</li>
               <li>Cover the WAL as the source of truth: every event gets a monotonic seq_num for deterministic replay and regulatory audit (SEC CAT).</li>
@@ -724,7 +724,7 @@ storage: recent segments in Kafka, archived segments in S3 (tiered storage)`} />
 
           <section>
             <h3>6. Monitoring & Alerting</h3>
-            <p>Systems continuously track latency percentiles (p50, p99, p99.9, p99.99) for order-to-ACK times, where p99.9 is the one the 10 μs target applies to. CPU core usage is pinned and kept under 30% to prevent dynamic frequency/thermal throttling, which would introduce microsecond jitter.</p>
+            <p>Systems continuously track latency percentiles (p50, p99, p99.9, p99.99) for order-to-ACK times, where p99.9 is the one the 10 μs in-memory path target applies to, and the durable acknowledgement is tracked as its own series. CPU core usage is pinned and kept under 30% to prevent dynamic frequency/thermal throttling, which would introduce microsecond jitter.</p>
           </section>
 
           <section>

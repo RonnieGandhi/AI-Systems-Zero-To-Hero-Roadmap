@@ -657,6 +657,45 @@ export const content: ProblemContent = {
       "Approximate counting at huge scale with sharded counters merged on read, or a Redis `INCR` per bucket with expiry.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two threads hit the same stale bucket at the same second. Walk through why a hit cannot be lost.",
+        answer: "A bucket still holds an older second and count. Without a guard, both threads see the old second, both reset the count to zero and both increment to one, so two hits become one. Bucket.add is synchronized, so the owner check, the reset and count++ run as one step on that bucket's monitor. The first thread resets and counts, and the second sees the matching second and just increments. Hits in different seconds use different Bucket objects, so they do not contend.",
+        level: "senior",
+      },
+      {
+        question: "What is the purpose of the second greater than hitSecond check in Bucket.add?",
+        answer: "A thread can read the clock, get delayed longer than the window, and then call add after the bucket was reused for a newer second. Without the check, that thread would see second not equal to hitSecond and reset the bucket back to the old second, erasing live hits. With it, add returns without counting, because that hit is already outside the window. The cost is that a very late hit is silently dropped, which is correct for a sliding window.",
+        level: "staff",
+      },
+      {
+        question: "The system clock steps backwards by a minute. What does the counter do?",
+        answer: "HitCounterFactory wraps the injected Clock in MonotonicClock, which keeps a high water mark in an AtomicLong and uses accumulateAndGet with Math.max. A reading behind the highest second seen is raised to it, so time never runs backwards. Without that, a hit at an older second could hit a newer bucket and be dropped, or a queue timestamp would be out of order and break the cutoff pops in QueueHitCounter.getHits. The cost is that real time after the step is ignored until it catches up.",
+        level: "senior",
+      },
+      {
+        question: "When would you choose QueueHitCounter over BucketHitCounter?",
+        answer: "QueueHitCounter keeps one timestamp per hit, so it is exact to the second and could be extended to sub second windows, but memory grows with the hit rate and its three methods share one lock. BucketHitCounter keeps a fixed windowSeconds buckets, hit is O(1) and getHits is O(W). For a rate like thousands of hits per second, choose buckets. For a low rate or when you need the exact timestamps for audit, the queue is simpler. Both sit behind HitCounter so the factory decides.",
+        level: "senior",
+      },
+      {
+        question: "Add a rate limiter that allows a call only if getHits is below a limit. What goes wrong with the obvious code?",
+        answer: "Calling getHits and then hit is a check then act across two calls, so many threads can all see 99 hits and all proceed past a limit of 100. BucketHitCounter.getHits is also not an atomic snapshot of the ring. I would add a tryHit(limit) method to HitCounter that checks and records under one guard. For the queue that is its single monitor. For buckets it needs a counter lock or an atomic total, which gives up some of the per bucket parallelism.",
+        level: "staff",
+      },
+      {
+        question: "You need a counter per user or per API key. What changes and what breaks at scale?",
+        answer: "I would hold a ConcurrentHashMap from key to a BucketHitCounter, created with computeIfAbsent and sharing one Clock. Each counter allocates windowSeconds Bucket objects, so a million idle keys cost a lot of memory. Add eviction for keys with no hits for a full window. Across many servers the in memory ring undercounts, so the cost shifts to a shared store such as Redis, with one counter per bucket second and an expiry equal to the window.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the window edge and the long gap deterministically?",
+        answer: "ManualClock lets a test set the second directly, so no sleeping. Hit three times at 1000 and twice at 1100, set the clock to 1299 and assert 5, then set 1300 and assert 2, because a hit at exactly now minus W is out. Then jump to 2000 and assert 0 even though old buckets still hold counts, and hit once and assert 1. For the race, use an executor with many threads at one fixed second and assert the total equals the thread count times hits.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Hit Counter",
   order: 108,
   sections: [

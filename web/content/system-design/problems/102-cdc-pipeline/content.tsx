@@ -6,17 +6,22 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Source databases", calculation: "Given (assumption documented in value)", value: "100" },
-  { metric: "Tables per database", calculation: "Given (assumption documented in value)", value: "50" },
-  { metric: "Total tables", calculation: "Given (assumption documented in value)", value: "5,000" },
-  { metric: "Changes / day (all sources)", calculation: "500K x 86400", value: "43.2 Billion" },
-  { metric: "Changes / sec (all sources)", calculation: "43.2B ÷ 86400", value: "500K" },
-  { metric: "Average changes / sec per source", calculation: "500K ÷ 100", value: "~5K" },
-  { metric: "Avg change event size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
-  { metric: "Throughput", calculation: "500K x 500 bytes", value: "250 MB/sec" },
-  { metric: "Kafka logical retention (7 days)", calculation: "250 MB/sec x 604800 sec", value: "~150 TB" },
+  { metric: "Source databases", calculation: "Given", value: "100" },
+  { metric: "Tables per database", calculation: "Given", value: "50" },
+  { metric: "Total tables", calculation: "100 x 50", value: "5,000" },
+  { metric: "Changes / sec (all sources)", calculation: "Given. 500K x 86,400 = 43.2 billion changes a day", value: "500K" },
+  { metric: "Average changes / sec per source", calculation: "500K ÷ 100. A hot source is planned at about 10x the average", value: "~5K (hot ~50K)" },
+  { metric: "Avg change event size", calculation: "Given. A typical row with envelope, before the producer compresses it", value: "500 bytes" },
+  { metric: "Ingress throughput", calculation: "500K x 500 bytes", value: "250 MB/sec" },
+  { metric: "Broker write load (RF=3)", calculation: "250 MB/sec x 3 copies", value: "~750 MB/sec" },
+  { metric: "Consumer egress", calculation: "Assumes about 4 consumer groups (search, lake, analytics, domain services): 250 MB/sec x 4", value: "~1 GB/sec" },
+  { metric: "Kafka logical retention (7 days)", calculation: "250 MB/sec x 604,800 sec = 151 TB", value: "~150 TB" },
   { metric: "Kafka replica storage (RF=3)", calculation: "150 TB x 3", value: "~450 TB before filesystem and recovery headroom" },
-  { metric: "Kafka topics (one per table)", calculation: "Given (assumption documented in value)", value: "5,000" },
+  { metric: "Brokers", calculation: "450 TB ÷ about 8 TB usable per broker (a 12 TB disk filled to about 70%)", value: "~56, plan ~60" },
+  { metric: "Kafka topics (one per table)", calculation: "Same as total tables", value: "5,000" },
+  { metric: "Partitions", calculation: "5,000 topics x about 6 average, with 50 or more for the hottest. About 90K replicas ÷ 60 brokers = 1.5K per broker", value: "~30K" },
+  { metric: "Source WAL per average database", calculation: "Assumes about 2 KB of WAL per row change including overhead: 5K x 2 KB", value: "~10 MB/sec (36 GB/hour)" },
+  { metric: "Kafka Connect", calculation: "100 connectors with 1 task each, at about 10 tasks per worker", value: "~10 workers" },
 ];
 
 const logBasedCdc = `PostgreSQL Write-Ahead Log (WAL):
@@ -28,6 +33,10 @@ Logical Replication (PostgreSQL 10+):
   2. Debezium creates a REPLICATION SLOT
   3. Debezium reads decoded WAL changes through the replication protocol
   4. Each row change is decoded into: {table, op, before, after, source_metadata}
+
+Failover:
+  A logical slot lives on the primary only. PostgreSQL 17 can synchronize slots created with the failover option to a standby,
+  and older versions lose the slot on promotion
 
 Replication slot behavior:
   PostgreSQL retains WAL required by the slot while the slot remains valid and the required WAL has not been removed
@@ -63,9 +72,11 @@ Important:
 
 For very large tables (billions of rows):
   Incremental snapshot:
-  - Reads tables in chunks
+  - Triggered by a signal table or signal topic
+  - Reads tables in primary key chunks (1,024 rows by default)
   - Interleaves snapshot chunk processing with live streaming
-  - Deduplicates snapshot rows against overlapping streamed changes
+  - Brackets each chunk with watermarks and drops a snapshot row when a live change for the same key arrived in the window
+  - Must be throttled, for example 20K rows/sec would take about 3 days for 5 billion rows
   - Runs without requiring one long table wide blocking operation`
 
 const cdcEvent = `{
@@ -152,14 +163,20 @@ const cdcVsOthers = `| Approach | How | Pros | Cons |
 CDC is usually a strong fit for real time synchronization, search index updates, cache invalidation, analytics pipelines,
 event driven microservices, and CQRS read model updates`;
 
-const slotWalAccumulation = `Problem: Debezium is down for 6 hours, causing PostgreSQL to retain 6 hours of WAL until disk fills up.
+const slotWalAccumulation = `Problem: Debezium is down for 6 hours, so PostgreSQL retains all WAL the slot still needs until the disk fills up.
   Critical: Production database runs out of disk space.
+
+Rough size (assumes about 2 KB of WAL per row change including overhead):
+  Average source: 5K changes/sec x 2 KB = ~10 MB/sec = 36 GB/hour, so a 6 hour outage retains ~216 GB
+  Hot source at ~50K changes/sec: ~100 MB/sec = ~360 GB/hour
 
 Mitigations:
   1. Monitor: pg_replication_slots restart_lsn and confirmed_flush_lsn lag
      Alert on lag that threatens the source disk budget or the recovery window
   2. max_slot_wal_keep_size = 100GB (PostgreSQL 13+)
      This limits how far a slot can fall behind before required WAL may be removed, which can invalidate the slot
+     At ~10 MB/sec, 100 GB covers only about 2.8 hours on an average source, so size the cap and the disk
+     for the outage you want to survive (6 hours needs ~216 GB), or accept a re-snapshot after longer outages
      If required WAL is removed and the slot becomes invalid, recover with a new consistent snapshot rather than blindly advancing to the current LSN
   3. heartbeat.interval.ms: emit periodic heartbeat records so the connector can advance its acknowledged WAL position when captured tables are quiet
      Optional heartbeat.action.query can update a heartbeat table when the source configuration requires it
@@ -175,7 +192,7 @@ const kafkaApi = `POST /connectors
     "database.dbname": "ecommerce",
     "database.user": "debezium",
     "database.password": "<provided by secret manager>",
-    "topic.prefix": "pg-server1",
+    "topic.prefix": "cdc.ecommerce",
     "plugin.name": "pgoutput",
     "publication.name": "my_pub",
     "table.include.list": "public.orders,public.users",
@@ -214,7 +231,7 @@ export const content: ProblemContent = {
     ],
     failures: [
       { what: "Connector down for hours and WAL fills the source disk", fix: "Alert on slot lag, cap with `max_slot_wal_keep_size`, send heartbeats, and re-snapshot if the slot is invalidated." },
-      { what: "Connector stalls after a database failover", fix: "Verify slot and WAL continuity, use a synchronized failover slot, else take a fresh consistent snapshot and reconcile sinks." },
+      { what: "Connector stalls after a database failover", fix: "Verify slot and WAL continuity, use a synchronized failover slot (PostgreSQL 17 or later), else take a fresh consistent snapshot and reconcile sinks." },
       { what: "A schema change breaks a downstream consumer", fix: "Halt the rollout, ship consumers that read both versions, then revalidate the registry policy before continuing." },
     ],
     followUps: [
@@ -227,70 +244,200 @@ export const content: ProblemContent = {
   difficulty: "hard",
   companies: ["Netflix", "Stripe", "LinkedIn", "Uber"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["19-event-sourcing-and-cqrs", "18-kafka-architecture-and-guarantees", "30-microservices-patterns-strangler-saga-outbox", "20-stream-processing-basics"],
+  relatedConcepts: ["19-event-sourcing-and-cqrs", "18-kafka-architecture-and-guarantees", "30-microservices-patterns-strangler-saga-outbox", "20-stream-processing-basics", "36-data-serialization-and-schema-evolution"],
   seniorDepth: {
-    "slug": "102-cdc-pipeline",
-    "targetLevel": "staff",
-    "sheetGuidance": {
-      "arch25": "Debezium reads DB transaction log. One Kafka topic per table. At-least-once delivery.",
-      "arch50": "100 source DBs, 5K tables, 500K changes/sec, 250 MB/sec throughput.",
-      "arch75": "Schema registry, replay safe sinks, supported exactly once sink or Kafka transactional paths, 150 TB Kafka retention, lag monitoring."
+    slug: "102-cdc-pipeline",
+    targetLevel: "staff",
+    sheetGuidance: {
+      arch25:
+        "Debezium tails each source's transaction log into one Kafka topic per table keyed by primary key, with at-least-once delivery. Say plainly that ongoing capture does not poll, but the initial snapshot does read the tables.",
+      arch50:
+        "Size it: 100 sources, 5,000 tables, 500K changes/sec at 500 bytes is 250 MB/sec, about 150 TB for 7 days and about 450 TB at RF=3, so roughly 60 brokers. Cover the replication slot WAL risk with real numbers and the incremental snapshot for big tables.",
+      arch75:
+        "Go to staff depth with per-sink idempotency guarded by source LSN, failover slot continuity and re-snapshot recovery, schema rollout in four phases, the outbox for domain events, backfills older than Kafka retention, and what breaks first at 10x.",
     },
-    "preamble": {
-      "prompt": "Design a CDC pipeline capturing changes from 100 source databases (5,000 tables) at 500K changes/sec (250 MB/sec), publishing to Kafka with schema evolution support and 150 TB retention.",
-      "clarifyingQuestions": [
-        { "question": "Log based CDC (Debezium) or query based timestamp polling?", "why": "Log based capture observes committed row changes without repeated source queries. Polling can miss deletes and adds recurring query load." },
-        { "question": "One Kafka topic per table or per database?", "why": "5,000 topics (one per table) enables independent consumer scaling but increases Kafka metadata overhead." },
-        { "question": "Schema evolution strategy: Avro with a registry or schemaless JSON?", "why": "An additive column change must not break downstream consumers. A schema registry provides explicit compatibility checks." },
-        { "question": "Delivery guarantee: at least once or exactly once to sinks?", "why": "At least once is simpler. Exactly once requires sink idempotency, version checks, or transactional integration." }
+    preamble: {
+      prompt:
+        "Design a change data capture pipeline that streams every INSERT, UPDATE and DELETE from 100 source databases (5,000 tables, 500K changes/sec, 250 MB/sec) into Kafka, with schema evolution, a seconds-level latency target and replay for downstream sinks such as search, a data lake and analytics.",
+      clarifyingQuestions: [
+        {
+          question: "Can we read the database transaction log, or only query the tables?",
+          why: "Log-based capture sees every committed change, including deletes, with no recurring query load. Polling on updated_at adds load on hot tables and misses deletes and rows updated twice between polls. If the DBA will not grant a replication role, the whole design changes.",
+        },
+        {
+          question: "What does a downstream consumer need, raw row changes or business events?",
+          why: "A row change says status moved from pending to shipped, but a consumer may need an OrderShipped event with a tracking number. Domain events call for a transactional outbox, and raw row changes couple consumers to the table schema.",
+        },
+        {
+          question: "How much ordering do consumers need, and how often do tables change shape?",
+          why: "Keying by primary key preserves per-row order only while the key is stable, and it says nothing about order across tables. The answer decides whether we need transaction metadata, and how strict the schema registry compatibility mode must be for the roughly 10 schema changes a day.",
+        },
+        {
+          question: "Is at-least-once with idempotent sinks acceptable, and how far back must replay reach?",
+          why: "Debezium delivers at least once, so exactly once per sink means upserts guarded by a source version. If a new sink needs history older than the 7 day Kafka retention, replay from Kafka is not enough and we need a snapshot.",
+        },
       ],
-      "inScope": [
-        "End-to-end CDC pipeline flows and API contracts",
-        "High-level architecture with major components",
-        "Data model and storage choices with rationale",
-        "Capacity estimation with shown math",
-        "Primary failure modes and mitigations"
+      inScope: [
+        "Log-based capture from PostgreSQL, MySQL, MongoDB, SQL Server and Oracle through Debezium on Kafka Connect",
+        "One topic per table keyed by primary key, with Avro and a schema registry",
+        "Initial and incremental snapshots, and replay or backfill for new sinks",
+        "Replication slot and source log monitoring, failover recovery and re-snapshot",
+        "Per-sink idempotency, the transactional outbox, and a dead letter path",
+        "Topic governance at 5,000 topics, and cross-region replication",
       ],
-      "outOfScope": [
-        "Full analytics warehouse modeling (dbt/Star schema)",
-        "Global exactly once side effects across all downstream consumers",
-        "Building Kafka from scratch"
+      outOfScope: [
+        "Warehouse modeling such as dbt and star schemas",
+        "A global exactly-once guarantee across every downstream system",
+        "Building Kafka or the source databases themselves",
+        "Application-level business logic in consumers",
       ],
-      "assumptions": [
-        "Baseline scale is 100 source databases, 5,000 tables, 500K changes/sec, 500 byte average events, and 7 day Kafka retention",
-        "The baseline traffic is uneven, so hot source databases and tables must be sized independently rather than relying only on the 5K changes/sec average per database",
-        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
-        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-      ]
+      assumptions: [
+        "100 source databases with 50 tables each, so 5,000 tables, and 500K changes/sec in total at about 500 bytes each, which is 250 MB/sec",
+        "The average source sees about 5K changes/sec, but load is skewed, so we plan for a hot source at about 10x (about 50K changes/sec) and size it separately",
+        "7 day Kafka retention gives about 150 TB logical and about 450 TB at RF=3, which needs about 60 brokers at about 8 TB usable each",
+        "Source WAL is about 2 KB per row change, so an average source writes about 10 MB/sec of WAL",
+        "Steady-state latency target of p99 under 5 seconds from source commit to a Kafka record that consumers can read, with snapshots tracked separately",
+      ],
     },
-    "probes": [
-      { "question": "How does Debezium capture changes without adding polling load?", "answer": "Invariant: ongoing CDC reads the database transaction log such as PostgreSQL WAL or MySQL binlog rather than repeatedly querying source tables. One connector per source DB is the baseline. 500K changes/sec across 100 databases averages ~5K changes/sec per database, although production capacity must account for skew. Initial snapshots do issue source reads, so the zero polling statement applies to the ongoing capture path rather than bootstrap.", "level": "senior" },
-      { "question": "How do you handle schema evolution across 5,000 tables?", "answer": "Invariant: compatible DDL must not break downstream consumers. Use a schema registry with an explicit compatibility policy and deploy additive changes before writers depend on them. PostgreSQL logical decoding does not itself emit generic DDL events, so treat source schema change detection, Debezium schema refresh, and registry validation as separate responsibilities. Destructive changes require coordinated consumer migration. Approximately 10 schema updates/day is manageable only with automated validation and ownership rules.", "level": "senior" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Hot source tables and their Kafka partitions become the first bottleneck when 500K changes/sec becomes 5M. Do not assume adding partitions solves a single hot key. Increase partitions for hot topics where partition parallelism can help, scale consumer groups, and verify that the primary key distributes load. For a genuinely hot key, shard the application key only when the ordering requirement permits it. Alert on consumer lag > 60s per topic.", "level": "senior" },
-      { "question": "How do you roll out a schema or API change without downtime?", "answer": "Run a schema registry compatibility check before registration. Phase 1: add a nullable column in the source DB. Phase 2: Debezium captures the new column and the registry accepts the compatible schema. Phase 3: consumers update to read the new field. Phase 4: make the column NOT NULL after backfilling existing rows. Rollback: revert consumers to the previous schema while the compatibility policy still permits both versions.", "level": "staff" },
-      { "question": "What would you monitor, and what page would you at 2am?", "answer": "Page when consumer lag exceeds 120s for any topic, the Debezium connector is not RUNNING, source WAL usage threatens the disk budget, or event throughput drops by more than 50%. After failover, first verify replication slot validity and LSN continuity. If required WAL is missing, recover from a new consistent snapshot rather than blindly resetting to the current LSN. Monitor 500K events/sec throughput, 250 MB/sec bandwidth, lag per topic, source slot lag, snapshot progress, and connector heartbeat.", "level": "staff" },
-      { "question": "What would you do differently if you had 10x the budget? 1/10th?", "answer": "10x: stronger replay guarantees with Kafka transactions where applicable, idempotent writes, dedicated Kafka clusters per source region, and real time schema validation. 1/10th: query based polling (5-min lag), single Kafka cluster, no schema registry (schemaless JSON).", "level": "staff" }
+    probes: [
+      {
+        question: "Why log-based CDC over polling or dual writes, and what load does it put on the source?",
+        answer:
+          "Dual writes fail when the process crashes after the database commit and before the Kafka send, so the two stores diverge. Polling on updated_at misses deletes and rows updated twice between polls, and it adds recurring SELECT load. Log-based CDC reads the committed WAL (PostgreSQL) or binlog (MySQL) through one replication connection, so each change appears once, in commit order, with before and after images. Steady-state cost is a replication connection plus decoding, about 5K changes/sec on an average source. The snapshot is the exception because it does read the tables. The risk moves to the slot, because an idle slot pins WAL on the source.",
+        level: "senior",
+      },
+      {
+        question: "The Debezium connector is down for 6 hours. What happens to the source database?",
+        answer:
+          "The replication slot keeps every WAL segment the slot has not yet confirmed, so WAL piles up on the source. At about 2 KB of WAL per change, an average source at 5K changes/sec writes about 10 MB/sec, which is 36 GB/hour and about 216 GB in 6 hours. A hot source at about 50K changes/sec writes about 360 GB/hour. If the data disk fills, production writes stop. The controls are an alert on slot lag (restart_lsn and confirmed_flush_lsn), a max_slot_wal_keep_size cap (PostgreSQL 13+), heartbeats so quiet databases keep advancing the slot, and a page when the connector is not RUNNING for 5 minutes. A 100 GB cap protects the disk but covers only about 2.8 hours on an average source, so beyond that the slot is invalidated and we recover with a fresh snapshot instead of resuming.",
+        level: "senior",
+      },
+      {
+        question: "What ordering does the pipeline guarantee, and where does it stop?",
+        answer:
+          "We key every record by the row's primary key, so all changes to one row land in one partition and are consumed in commit order. That holds only while the key and partition count are stable. A primary key update changes the key, so Debezium emits a delete for the old key, a tombstone, and a create for the new key. Those can land in different partitions, so a consumer that cares must handle the pair. There is no ordering between tables, because an orders change and its order_items change are in different topics. When a consumer needs transaction boundaries, we enable Debezium transaction metadata (transaction id, total_order, data_collection_order) and let it buffer by transaction, or use an outbox event instead.",
+        level: "senior",
+      },
+      {
+        question: "A table has 5 billion rows and a new connector needs it. How do you bootstrap without a long blocking snapshot?",
+        answer:
+          "Use an incremental snapshot. A signal table or signal topic starts it, and the connector reads the table in primary key chunks (1,024 rows by default) and interleaves them with live log streaming. Each chunk is bracketed by watermarks, so a snapshot row is dropped if a live change for the same key arrived inside the window, which keeps stale rows from overwriting fresh ones. Throttle it so the source is not harmed. At 20K rows/sec, 5 billion rows takes about 250,000 seconds, which is about 3 days. The upside over a blocking initial snapshot is that streaming never pauses and a failure resumes from the last chunk, not from the start.",
+        level: "senior",
+      },
+      {
+        question: "Traffic grows 10x to 5M changes/sec. What breaks first?",
+        answer:
+          "Hot sources and hot partitions break first, not Kafka's total capacity. Ingress becomes 2.5 GB/sec, 7 day logical retention becomes about 1.5 PB, and replica storage becomes about 4.5 PB. The real limit is that a PostgreSQL or MySQL connector runs one task reading one log in order, so a single database that emits more changes than one connector task can decode cannot be fixed by adding workers. The fixes are splitting that source by table across several connectors and slots, sharding the application database, or moving heavy tables to a dedicated source. Adding partitions to a hot topic helps consumer parallelism but not a single hot key, which stays on one partition. We alert on consumer lag above 60 seconds per topic and page above 120 seconds.",
+        level: "senior",
+      },
+      {
+        question: "How do you roll out ALTER TABLE ADD COLUMN, and later a rename or type change, without breaking consumers?",
+        answer:
+          "PostgreSQL logical decoding does not emit generic DDL events, so Debezium refreshes the table schema when the next change arrives, and the registry validates the new Avro schema against the compatibility mode. For an added column the order is four steps. First, add it as nullable in the source. Second, deploy consumers that tolerate it being present or absent. Third, deploy writers that populate it. Fourth, backfill and then apply NOT NULL. In Avro the new field needs a default so old data stays readable. A rename or a type change is not compatible, so we add a new column, dual-populate, move consumers across, and drop the old column later. A compatibility check does not replace rollout testing.",
+        level: "staff",
+      },
+      {
+        question: "How do you get effectively-once results per sink when Debezium delivers at least once?",
+        answer:
+          "Every event carries a stable identity (table, primary key) and a monotonic position (source LSN plus transaction id). Sinks write idempotently and are guarded by that position. Elasticsearch upserts the document by primary key with an external version equal to the LSN, so an older replay is rejected. PostgreSQL uses INSERT ... ON CONFLICT DO UPDATE ... WHERE excluded.lsn > target.lsn. Redis SET of a versioned value is safe, but counters need a dedupe key. S3 and Parquet writers need deterministic file names or a commit protocol, otherwise a replay creates duplicate rows. The trade-off is that each sink owns this logic. Kafka transactions help only inside a Kafka-to-Kafka topology, and they do not extend to external systems like email or payments.",
+        level: "staff",
+      },
+      {
+        question: "The source database fails over to a standby. How do you avoid losing or duplicating changes?",
+        answer:
+          "A logical slot lives on the primary, so after promotion the new primary has no slot unless it was synchronized. On PostgreSQL 17 and later, slots created with the failover option are synchronized to a standby, and we restart the connector against the promoted primary once the slot is verified. On older versions, or if the standby lagged past the confirmed position, the required WAL is not available. Then we take a fresh consistent snapshot, which for a 100M row table is hours, and reconcile sinks. Because delivery is at least once and sinks are idempotent and LSN-guarded, the overlap produces repeated upserts, not wrong state. Hard rule: never reset the slot to the current LSN, since that silently drops every change in the gap.",
+        level: "staff",
+      },
+      {
+        question: "Consumers need business events like OrderShipped, not row diffs. Why not just derive them from the CDC stream?",
+        answer:
+          "A row diff exposes the table schema, so every refactor of the table breaks every consumer, and it hides intent (a status change could mean shipped, corrected, or backfilled). The transactional outbox writes a domain event row in the same transaction as the business change, so the event exists if and only if the transaction commits. Debezium captures only the outbox table and routes each row to a topic by aggregate type, keyed by aggregate id so events for one order stay ordered. Cleanup deletes outbox rows only after the connector has advanced past them, plus a safety window. Delivery is at least once, so consumers dedupe on the event id. The cost is an extra table and write per business change.",
+        level: "staff",
+      },
+      {
+        question: "A new search index needs the full history of orders. Why not just replay Kafka?",
+        answer:
+          "Kafka keeps 7 days, which is about 150 TB across all topics, so older history is simply not there. Compaction would keep the latest value per key, but we do not compact audit or event topics. So the backfill starts from a snapshot boundary. We record the LSN, run an incremental snapshot into an isolated topic or consumer group, rebuild the index with idempotent upserts, then replay the live delta from that LSN onward. Before cutover we compare counts and checksums against the source. The isolated consumer group is what keeps live groups from lagging. The cost is extra read load on the source, so we throttle it.",
+        level: "staff",
+      },
     ],
-    "evolution": [
-      { "phase": "Phase 1: Polling-based CDC", "description": "Timestamp-based polling every 5 min. Misses deletes. Single Kafka cluster.", "components": ["Polling workers", "Kafka cluster", "Basic consumers"], "trigger": "5-min lag is unacceptable and deletes are not captured" },
-      { "phase": "Phase 2: Log based CDC at scale", "description": "Debezium connectors for 100 DBs, 5K topics, 500K changes/sec. Schema registry.", "components": ["Debezium connectors", "Kafka (5K topics)", "Avro schema registry", "Consumer groups"], "trigger": "Consumer lag exceeds 60s or logical retained event data exceeds 150 TB" },
-      { "phase": "Phase 3: Enterprise CDC platform", "description": "Replay safe sinks, cross region replication, automated schema migration, self service connector provisioning, and source lineage tracking.", "components": ["Replay safe sink framework", "Cross-region Kafka mirroring", "Self-service connector API", "Data lineage tracking"], "trigger": "Downstream consumers require stronger replay guarantees, cross region recovery, or platform self service" }
+    evolution: [
+      {
+        phase: "Phase 1: Polling-based CDC",
+        description:
+          "A worker polls changed rows by an updated_at column every 5 minutes into a single Kafka cluster. It is simple and needs no source privileges, but it misses deletes and rows updated twice within one interval.",
+        components: ["Polling workers", "Kafka cluster", "Basic consumers"],
+        trigger: "5 minute latency is unacceptable, or deletes must be captured.",
+      },
+      {
+        phase: "Phase 2: Log-based CDC at scale",
+        description:
+          "Debezium connectors on a distributed Kafka Connect cluster for 100 databases, one topic per table (5,000 topics), Avro with a schema registry, DLQ topics, and slot lag monitoring with max_slot_wal_keep_size.",
+        components: ["Debezium connectors", "Kafka (5K topics, ~60 brokers)", "Avro schema registry", "Consumer groups", "Slot lag alerts"],
+        trigger: "Consumer lag stays above 60 seconds, or retention growth makes disk the constraint at about 150 TB logical.",
+      },
+      {
+        phase: "Phase 3: Enterprise CDC platform",
+        description:
+          "Replay-safe sink framework, incremental snapshot tooling with throttling, outbox adoption for domain events, tiered storage, cross-region mirroring, self-service connector provisioning with topic governance, and lineage tracking.",
+        components: ["Replay-safe sink framework", "Incremental snapshot service", "Cross-region Kafka mirroring", "Self-service connector API", "Data lineage tracking"],
+        trigger: "Many teams need self-service onboarding, backfills become routine, or a regional failure must be survivable.",
+      },
     ],
-    "operational": {
-      "slos": [
-        { "metric": "Ongoing CDC latency", "target": "< 5 seconds p99", "rationale": "500K changes/sec, with downstream analytics needing near real time data. Initial snapshots are tracked separately from steady state streaming." },
-        { "metric": "Consumer lag", "target": "< 60 seconds per topic", "rationale": "Lag above 60s triggers scale out. Lag above 120s pages on call." },
-        { "metric": "Event delivery", "target": "At-least-once under configured recovery assumptions", "rationale": "Kafka retention is 7 days, and replay is available after connector or consumer failure while the required source log and offsets remain recoverable" },
-        { "metric": "Connector uptime", "target": "99.9% per source database", "rationale": "100 connectors mean connector downtime can create downstream freshness gaps." }
+    operational: {
+      slos: [
+        {
+          metric: "Ongoing CDC latency",
+          target: "p99 < 5 seconds from source commit to a readable Kafka record",
+          rationale: "Downstream search and analytics need near real-time data at 500K changes/sec. Initial and incremental snapshots are tracked separately.",
+        },
+        {
+          metric: "Consumer lag",
+          target: "< 60 seconds per topic",
+          rationale: "Above 60 seconds we scale out consumers, and above 120 seconds we page on call.",
+        },
+        {
+          metric: "Source slot WAL retained",
+          target: "Under the configured cap, alert at 50% of max_slot_wal_keep_size",
+          rationale: "A stalled slot at about 10 MB/sec of WAL can eat 100 GB in about 2.8 hours, and a full disk stops production writes.",
+        },
+        {
+          metric: "Connector uptime",
+          target: "99.9% per source database",
+          rationale: "99.9% allows about 43 minutes of downtime a month per source, and each outage builds source WAL and downstream staleness.",
+        },
       ],
-      "incidents": [
-        { "scenario": "Debezium connector stalls after DB failover", "detection": "Connector status STALLED, lag growing, no events from the affected database, or replication slot or LSN continuity is broken", "mitigation": "Check whether the slot and required WAL remain valid. For PostgreSQL, use a synchronized failover slot when configured. If the old WAL position is unavailable on the new primary, perform a fresh consistent snapshot, reconcile downstream state, and alert on connector heartbeat miss" },
-        { "scenario": "Schema change breaks downstream consumer", "detection": "Consumer deserialization errors spike, the registry compatibility check fails, or a consumer cannot decode the evolved schema", "mitigation": "Stop further incompatible rollout, preserve the source change, deploy consumers that understand both versions, then revalidate the registry policy before continuing. Do not assume PostgreSQL logical decoding itself supplied a generic DDL event." },
-        { "scenario": "Kafka disk full from retention growth", "detection": "Broker disk > 90% and logical retention is approaching 150 TB", "mitigation": "Reduce retention for low-priority event topics, add brokers or storage, move eligible retained topics to configured tiered storage, and archive data before capacity becomes critical. Do not use compaction as a substitute for retention on append only event streams where every event matters." }
+      incidents: [
+        {
+          scenario: "Debezium stalls after a database failover",
+          detection: "Connector status is FAILED or lag grows with no events from that database, or the slot is missing on the new primary",
+          mitigation: "Check whether the slot and its WAL exist on the promoted primary. On PostgreSQL 17 or later use a synchronized failover slot. Otherwise take a fresh consistent snapshot and reconcile sinks, and never reset to the current LSN.",
+        },
+        {
+          scenario: "A schema change breaks a downstream consumer",
+          detection: "Deserialization errors spike, or the registry rejects the new schema",
+          mitigation: "Halt the rollout, keep the source change, ship consumers that read both versions, then revalidate the registry policy. Failed records go to the quarantine topic and are replayed after the fix.",
+        },
+        {
+          scenario: "Kafka disks fill from retention growth",
+          detection: "Broker disk above 85% or retained size heading past 150 TB logical",
+          mitigation: "Shorten retention on low-priority topics, add brokers or move eligible topics to tiered storage, and archive before capacity is critical. Do not use compaction on append-only event streams.",
+        },
+        {
+          scenario: "A slot stalls and source WAL approaches the disk limit",
+          detection: "restart_lsn lag climbs, or slot WAL retained passes 50% of max_slot_wal_keep_size",
+          mitigation: "Fix or restart the connector first. If it cannot catch up before the cap, accept slot invalidation, drop it, and re-snapshot, which is safer than a full source disk.",
+        },
       ],
-      "costDrivers": ["Kafka logical retention (150 TB for 7 days, ~450 TB raw replica storage at RF=3)", "Debezium connector compute (100 connectors)", "Schema registry infrastructure", "Cross-region replication bandwidth"],
-      "multiRegion": "CDC connectors run near the source DB and read the local change log. Kafka topics replicate cross region for global consumers. Replication is asynchronous, so regional consumer checkpoints and failover offsets must be reconciled before recovery workloads resume. Schema registry can be centralized with caching at regional consumers."
-    }
+      costDrivers: [
+        "Kafka storage: about 150 TB logical and about 450 TB at RF=3 for 7 days on about 60 brokers",
+        "Broker network: about 750 MB/sec of replicated writes plus about 1 GB/sec of consumer egress",
+        "Debezium and Connect compute: 100 connectors on about 10 workers",
+        "Snapshot reads on source databases, schema registry infrastructure, and cross-region mirroring bandwidth",
+      ],
+      multiRegion:
+        "Connectors run next to their source database and read its local log. Kafka topics replicate to other regions with MirrorMaker 2 for global consumers. Replication is asynchronous, so there is a lag of seconds, and consumer offsets must be translated with MirrorMaker 2 checkpoints before consumers resume in the recovery region. The schema registry is centralized with regional caches. Fail over connectors only after source log and offset continuity are verified.",
+    },
   },
   title: "Design a Change Data Capture (CDC) Pipeline",
   order: 102,
@@ -325,7 +472,7 @@ export const content: ProblemContent = {
           <p>Your interviewer will stress test source impact, per key ordering, transaction boundaries, replication slot WAL accumulation, snapshot recovery, and duplicate handling. Be explicit that ongoing CDC avoids polling while snapshots still read source tables and a stalled slot can consume source disk space.</p>
           <ul>
             <li><strong>Low Latency</strong>: Database change reaches the downstream consumer in under 5 seconds (p99). Initial snapshots are tracked separately from steady state streaming latency.</li>
-            <li><strong>High Throughput</strong>: 100K+ changes/sec from a single source. A source that exceeds the throughput of one connector may require connector capable table splitting, source sharding, or a connector specific parallel capture strategy. This is connector and source engine dependent rather than a universal Debezium scaling rule.</li>
+            <li><strong>High Throughput</strong>: 500K changes/sec in total, which is about 5K per source on average. Plan a hot source at about 10x that average (about 50K changes/sec). The PostgreSQL and MySQL connectors run one task per connector, so a source that outgrows one task needs its tables split across several connectors or its database sharded. This depends on the connector and source engine and is not a universal Debezium scaling rule.</li>
             <li><strong>Low Source Impact</strong>: Ongoing CDC reads the transaction log instead of polling source rows. Initial and incremental snapshots still add source read load and must be scheduled and throttled appropriately.</li>
             <li><strong>Effectively Once</strong>: At least once CDC combined with idempotent sink writes and replay safe versioning gives effectively once behavior per sink. External side effects such as payments or email still require destination specific idempotency or transactional controls.</li>
             <li><strong>Durability</strong>: Capture every committed change while the replication mechanism remains valid and the required source log is retained. A source failure beyond the documented recovery assumptions is a separate failure domain.</li>
@@ -340,9 +487,9 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Partition Kafka by primary key so per key ordering holds while the key mapping is stable. The baseline is 500K changes/sec across 100 source databases, so retention, topic metadata, hot tables, source log capacity, and connector CPU all matter to capacity planning.</p>
+          <p>The baseline is 500K changes/sec across 100 source databases at about 500 bytes each, which is 250 MB/sec. Retention drives the Kafka fleet, since 7 days is about 150 TB logical and about 450 TB at RF=3, or roughly 60 brokers. The source side matters just as much. An average source writes about 10 MB/sec of WAL, which is what makes a stalled replication slot dangerous.</p>
           <CapacityTable rows={capacityRows} />
-          <p className="text-sm text-muted">The ~150 TB figure is raw retained payload for the stated 250 MB/sec stream over 7 days. Production sizing also needs replication, indexes and segment overhead, compression variance, recovery headroom, and the configured disk utilization limit.</p>
+          <p className="text-sm text-muted">The ~150 TB figure is retained payload for the stated 250 MB/sec stream if every topic keeps 7 days, so it is an upper bound. Retention tiers for low-priority topics and producer compression bring it down, while segment overhead and recovery headroom push it up. The 2 KB of WAL per change is an assumption that depends on row width and full page writes.</p>
         </>
       ),
     },
@@ -372,7 +519,7 @@ export const content: ProblemContent = {
           <section>
             <h3>How Log Based CDC Works</h3>
             <p>I start with log based CDC mechanics because the core design depends on reading the database transaction log without polling source rows. From there, the design moves through source connector differences, snapshot handoff, schema evolution, filtering, transaction boundaries, and the outbox pattern for domain events.</p>
-            <p>Log based CDC captures INSERT, UPDATE, and DELETE changes from the database transaction log without recurring source table polling. Lead with WAL and binlog reading before comparing it with polling or dual writes.</p>
+            <p>Log based CDC captures INSERT, UPDATE, and DELETE changes from the database transaction log without recurring source table polling. Compare it with polling and dual writes once the mechanics are clear.</p>
             <CodeBlock language="text" code={logBasedCdc} />
           </section>
 
@@ -472,7 +619,7 @@ Rule:
 
           <section>
             <h3>Change Event Format (Debezium Envelope)</h3>
-            <p>The Debezium envelope is what every downstream consumer deserializes, so walk through before, after, op, and source metadata to demonstrate a firm grasp of the event contract.</p>
+            <p>The Debezium envelope is what every downstream consumer deserializes, so walk through before, after, op, and source metadata to demonstrate a firm grasp of the event contract. The full <code>before</code> row on this update appears only when the PostgreSQL table uses <code>REPLICA IDENTITY FULL</code>. With the default identity, <code>before</code> holds just the old key values or is absent for updates that leave the key unchanged.</p>
             <CodeBlock language="json" code={cdcEvent} />
           </section>
 
@@ -536,7 +683,7 @@ Design rule:
             <p>
               One Kafka topic per table across 100 databases yields approximately 5,000 topics, which is manageable but metadata heavy.
               Governance rules enforce the naming convention <code>cdc.{'{db}'}.{'{schema}'}.{'{table}'}</code>, ensure automatic registration in the schema registry, and categorize topics by priority tier, such as P0 for orders and P3 for audit logs.
-              Retention tiers range from 7 days of hot storage with cold S3 archival for P0 event topics down to 24 hours for lower priority event topics. Compaction is reserved for reconstructable state topics rather than historical audit streams. Access control lists isolate consumer teams so that service teams cannot inspect sensitive tables outside their domain.
+              Retention tiers range from 7 days for P0 event topics, with older data archived to S3, down to 24 hours for lower priority event topics. The 150 TB sizing assumes every topic keeps 7 days, so these tiers reduce it. Compaction is reserved for reconstructable state topics rather than historical audit streams. Access control lists isolate consumer teams so that service teams cannot inspect sensitive tables outside their domain.
               Monitor topic count growth, broker metadata size, and under replicated partitions. Cap new topics using a Debezium allowlist to prevent uncontrolled <code>CREATE TABLE</code> statements from spawning topics without review.
             </p>
           </section>
@@ -570,8 +717,9 @@ Design rule:
           <section>
             <h3>Kafka Topic Layout</h3>
             <CodeBlock language="text" code={`Baseline: one topic per captured table:
-  pg-server1.public.orders     -> partitioned by PK hash
-  pg-server1.public.users      -> partitioned by PK hash
+  cdc.ecommerce.public.orders     -> partitioned by PK hash
+  cdc.ecommerce.public.users      -> partitioned by PK hash
+  (topic.prefix = cdc.ecommerce, so names follow cdc.<db>.<schema>.<table>)
 
 Key: serialized primary key, so the same row routes to the same partition while the key remains stable
 Value: Debezium change event envelope containing before, after, source, op, and optional transaction metadata
@@ -588,7 +736,7 @@ Important edge case:
   connect-status: compacted, replicated topic holding connector and task status
 
 Example offset value:
-  Key: ["pg-ecommerce-connector", {"server": "pg-server1"}]
+  Key: ["pg-ecommerce-connector", {"server": "cdc.ecommerce"}]
   Value: {"lsn": 987654321, "txId": 12345678}
 
 On restart: reads the saved connector offset and resumes from the corresponding WAL position when that WAL remains available`} />
@@ -649,7 +797,8 @@ On restart: reads the saved connector offset and resumes from the corresponding 
           <section>
             <h3>Multi Region CDC</h3>
             <CodeBlock language="text" code={`Primary DB (us-east) -> Debezium -> Kafka -> MirrorMaker 2 -> Kafka (eu-west)
-Illustrative latency target: DB change to EU consumer ≈ 200ms under favorable network conditions
+Cross-region lag is typically seconds, depending on the link and MirrorMaker 2 batching, so size regional consumers for that
+Consumer offsets are translated with MirrorMaker 2 checkpoints before consumers resume in the recovery region
 Failover: promote the recovery region and redirect connectors/consumers only after source log and offset continuity is verified`} />
           </section>
 

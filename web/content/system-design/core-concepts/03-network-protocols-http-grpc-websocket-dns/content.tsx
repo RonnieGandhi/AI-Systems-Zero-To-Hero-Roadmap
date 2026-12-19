@@ -33,7 +33,7 @@ const tableSseVsWebsocket = [
 const tableDnsUse = [
   {
     "use": "**Public REST API**",
-    "problem": "HTTP/JSON at the edge for browser and third-party clients; cache GETs at CDN"
+    "problem": "HTTP/JSON at the edge for browser and third-party clients, with cacheable GETs at the CDN"
   },
   {
     "use": "**Internal gRPC mesh**",
@@ -55,12 +55,12 @@ const tableDnsUse = [
 
 const tableTradeoffs = [
   {
-    "benefit": "**gRPC Binary Serialization** (Protocol Buffers over durable HTTP/2 streams reduce payload size by up to 90%)",
+    "benefit": "**gRPC Binary Serialization** (Protocol Buffers over HTTP/2 streams are typically much smaller and cheaper to parse than the same data as JSON)",
     "cost": "**No Native Browser Access** (requires Envoy or gRPC-Web gateway proxy integration)"
   },
   {
-    "benefit": "**WebSocket Persistent Push** (sub-millisecond full-duplex delivery without client polling overhead)",
-    "cost": "**Memory-Heavy State** (holding 1M open TCP sockets consumes gigabytes of server RAM)"
+    "benefit": "**WebSocket Persistent Push** (full-duplex delivery over one open connection, with no per-message request and header overhead or polling)",
+    "cost": "**Memory-Heavy State** (holding 1M open TCP sockets consumes many gigabytes of server RAM across kernel and application buffers)"
   }
 ];
 
@@ -202,13 +202,13 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Connection-heavy designs fail in predictable ways, so we name these before the interviewer probes WebSocket scale:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🔌 WebSocket TCP Connection Leak (RAM Exhaustion)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Each open WebSocket connection locks server RAM (~10-20KB). Failing to implement dead connection cleanup lets stale inactive sockets consume gigabytes of heap memory.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Each open WebSocket connection locks server RAM (often tens of KB once kernel and application buffers are counted, so 1M sockets means tens of GB). Failing to implement dead connection cleanup lets stale inactive sockets consume gigabytes of heap memory.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Enforce strict application heartbeats (ping/pong commands) and deploy rate limiters on concurrent open sockets per user.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 DNS Failover Staleness (TTL Pitfalls)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Using DNS routing to failover to backup datacenters is restricted by client, ISP, and OS caching. Mismatched TTL policies mean traffic continues routing to offline servers for hours.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Using DNS routing to failover to backup datacenters is restricted by client, ISP, and OS caching. Mismatched TTL policies mean traffic continues routing to offline servers well past the TTL, because some resolvers and clients ignore or extend it.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Configure short TTL values (~30s) or utilize Anycast routing to handle IP failovers transparently behind the same DNS address.</p>
           </div>
         </div>
@@ -262,13 +262,13 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Geography and RTT</h3>
-          <p className="text-sm">Light in fiber sets a floor on latency, so NYC to London is about 80 ms before your code even runs. If users are global and you need low latency, you need regional deployments or edge caching with a CDN, not just a faster algorithm on one server.</p>
+          <p className="text-sm">Light in fiber sets a floor on latency, so a New York to London round trip is at least roughly 55 ms and about 70 to 80 ms in practice before your code even runs. If users are global and you need low latency, you need regional deployments or edge caching with a CDN, not just a faster algorithm on one server.</p>
 
           <h3>HTTP/2 Multiplexing Mechanics</h3>
-          <p className="text-sm">Under standard HTTP/1.1, browsers are limited to a maximum of 6 concurrent TCP connections per domain. To download additional assets, requests must block in a queue (Head-of-Line Blocking at the connection level). gRPC leverages **HTTP/2** to establish a single persistent TCP connection per server, breaking data down into interleaved binary frames over multiple independent logical streams. This eliminates connection reuse latency entirely.</p>
+          <p className="text-sm">Under standard HTTP/1.1, browsers typically open about 6 concurrent TCP connections per host, and each connection handles one request at a time. Additional requests wait in a queue (head-of-line blocking at the request level). gRPC runs on <strong>HTTP/2</strong>, which uses a single persistent TCP connection per server and splits data into interleaved binary frames over many independent logical streams. This removes request-level head-of-line blocking and the cost of opening many connections, although a lost TCP packet still stalls every stream on that connection (HTTP/3 over QUIC addresses that).</p>
           
           <h3>DNS Anycast Routing Internals</h3>
-          <p className="text-sm">For public, high-volume entryways, systems deploy **Anycast Routing**. Instead of DNS returning different IPs depending on geographic locations, a single Anycast IP address is advertised globally via BGP (Border Gateway Protocol) routers. The global network automatically routes the client's TCP packets to the geographically closest datacenter announcing that IP, reducing connection setup times (RTT) by up to 90%.</p>
+          <p className="text-sm">For public, high-volume entryways, systems deploy <strong>Anycast routing</strong>. Instead of DNS returning different IPs depending on geographic locations, a single Anycast IP address is advertised globally via BGP (Border Gateway Protocol) routers. The global network automatically routes the client's TCP packets to the geographically closest datacenter announcing that IP (closest in BGP terms, which usually but not always means lowest latency). This cuts the round trips of connection setup because the TCP and TLS handshakes terminate at a nearby edge.</p>
 
           <h3>API Design for Interviews</h3>
           <p className="text-sm">Protocol choice at the wire layer (HTTP vs gRPC vs WebSocket) is only half the story. Interviewers also probe how you shape the API contract itself, and how a <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy</Link> gateway sits in front to terminate TLS, route versioned paths, and translate public REST into internal gRPC.</p>
@@ -282,16 +282,16 @@ export const content: ConceptContent = {
           <p className="text-sm">Interview signal: the public edge runs REST or GraphQL behind an API gateway proxy, while internal service-to-service traffic runs gRPC over a private mesh.</p>
 
           <h4>Cursor Pagination vs Offset</h4>
-          <p className="text-sm">Offset pagination (<strong>?offset=10000&amp;limit=20</strong>) degrades on large tables because the database must scan and discard 10,000 rows before returning the next page. **Cursor pagination** encodes the last seen sort key into an opaque token and queries with an indexed predicate like <strong>WHERE id &gt; :cursor LIMIT 20</strong>, which stays constant-time regardless of page depth. The trade-off is that cursors cannot jump to an arbitrary page number such as page 47 of search results.</p>
+          <p className="text-sm">Offset pagination (<strong>?offset=10000&amp;limit=20</strong>) degrades on large tables because the database must scan and discard 10,000 rows before returning the next page. <strong>Cursor pagination</strong> encodes the last seen sort key into an opaque token and queries with an indexed predicate like <strong>WHERE id &gt; :cursor ORDER BY id LIMIT 20</strong>, which seeks straight into the index so the cost stays roughly flat regardless of page depth. The trade-off is that cursors cannot jump to an arbitrary page number such as page 47 of search results.</p>
           <CodeBlock language="text" code={"# Offset (slow at depth)\nGET /posts?offset=10000&limit=20\n\n# Cursor (stable cost)\nGET /posts?cursor=eyJpZCI6MTIzfQ&limit=20\n# resolves to: SELECT * FROM posts WHERE id > 123 ORDER BY id LIMIT 20"} />
 
           <h4>Idempotency Keys</h4>
-          <p className="text-sm">Network retries make duplicate POST requests inevitable. Clients send a unique <strong>Idempotency-Key</strong> header; the API gateway or service stores the key-to-response mapping in Redis for 24 hours. A retry with the same key returns the cached response instead of creating a second payment or order. Critical for payment and booking APIs where exactly-once semantics matter at the business layer.</p>
+          <p className="text-sm">Network retries make duplicate POST requests inevitable. Clients send a unique <strong>Idempotency-Key</strong> header, and the API gateway or service stores the key-to-response mapping in Redis for a bounded window such as 24 hours. A retry with the same key returns the cached response instead of creating a second payment or order. Critical for payment and booking APIs where exactly-once semantics matter at the business layer.</p>
 
           <h4>API Versioning: URL vs Header</h4>
           <ul className="list-disc pl-4 text-xs space-y-1">
             <li><strong>URL path</strong> (<strong>/v2/users</strong>): Explicit, easy to route at the reverse proxy layer, visible in access logs. Most common in public REST APIs.</li>
-            <li><strong>Header</strong> (<strong>Accept: application/vnd.myapp.v2+json</strong>): Keeps URLs stable; useful when the resource path stays the same but the response shape evolves. Harder to debug from logs alone.</li>
+            <li><strong>Header</strong> (<strong>Accept: application/vnd.myapp.v2+json</strong>): Keeps URLs stable and is useful when the resource path stays the same but the response shape evolves. Harder to debug from logs alone.</li>
           </ul>
           <p className="text-sm">Either approach works. State your choice and note that the reverse proxy can route <strong>/v1/*</strong> to legacy pods and <strong>/v2/*</strong> to new deployments, which lets you run both versions side by side during migration (see <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy Patterns</Link>).</p>
 

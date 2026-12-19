@@ -239,7 +239,7 @@ public class Main {
         // Register HR alert for User-101 (Heart Rate > 120 BPM)
         service.addAlertRule(new AlertRule("rule-1", "user-101", VitalType.HEART_RATE, 120.0, "GREATER_THAN", "Abnormally high heart rate detected!"));
 
-        long baseTime = System.currentTimeMillis();
+        long baseTime = 1_700_000_000_000L; // fixed so the demo output is deterministic
 
         // 1. Record healthy HR measurements
         System.out.println("Ingesting healthy vital telemetry...");
@@ -258,7 +258,7 @@ public class Main {
         // 4. Query Range Stats Aggregator
         System.out.println("\\n--- Aggregated Stats Report ---");
         AggregatedStats stats = service.getStatsForRange("user-101", VitalType.HEART_RATE, baseTime - 20000, baseTime + 1000);
-        System.out.println("Aggregate HR statistics: " + stats); // Expecting count=3 (72, 80, 135) since duplicate was discarded.
+        System.out.println("Aggregate HR statistics: " + stats); // Expecting count=3 (72, 80, 135) since the duplicate was discarded.
         System.out.println("=== HEALTH TRACKER SIMULATION COMPLETE ===");
     }
 }
@@ -605,15 +605,54 @@ export const content: ProblemContent = {
       "VitalType",
     ],
     patterns: [
-      { pattern: "Observer", where: "`AlertCallback` decouples ingestion from paging and notification when a rule breaches." },
-      { pattern: "Strategy", where: "`AlertRule` swaps the threshold comparison, such as greater than or less than." },
+      { pattern: "Observer", where: "`UserTracker` calls the single `AlertCallback` listener when a rule breaches, so ingestion does not know how alerts are delivered." },
+      { pattern: "Facade", where: "`HealthTrackerService` hides per-user `UserTracker` lookup and creation behind three simple methods." },
     ],
-    keyIdea: "Shard state per user in `UserTracker` and pay a small cost at write time. Dedupe on `deviceId` plus `timestamp`, and binary-search the insertion point so each series stays sorted. A range query is then a contiguous slice folded into min, max, sum and count in one pass.",
-    hazard: "Retried wearable packets double-counting steps. Under the per-user write lock, `recordMeasurement()` checks for an existing `deviceId` and `timestamp` before the array write, so simultaneous duplicate uploads cannot both insert.",
+    keyIdea: "Shard state per user in `UserTracker`. Dedupe on `deviceId` plus `timestamp`, and insert at the position that keeps each series sorted. A range query then folds the matching window into min, max, sum and count in one pass.",
+    hazard: "Duplicate wearable uploads arriving together. The per-user lock spans the `deviceId` and `timestamp` check and the insert, so only one copy lands.",
     extensions: [
-      "Add rolling-average rules evaluated over a window sliced from the sorted series.",
+      "Find insertion points and window bounds by binary search so ingest and range queries stop scanning the whole series.",
       "Downsample measurements past a retention horizon into hourly `AggregatedStats`.",
       "Add a `BETWEEN` comparison to `AlertRule` for safe-range checks.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A wearable retries the same sync packet three times at once. How do you know only one copy is stored?",
+        answer: "UserTracker.recordMeasurement takes the write lock, then scans the list for a measurement with the same timestamp and deviceId, and only inserts if none exists. Because the check and the insert share one lock, two simultaneous copies cannot both pass. The dedup key is deviceId plus timestamp, not measurementId, so a retry with a fresh measurementId is still dropped. The cost is a linear scan of the series on every write.",
+        level: "senior",
+      },
+      {
+        question: "The heart rate alert fires on every reading above 120. How do you stop alert storms?",
+        answer: "recordMeasurement loops over alertRules and calls the AlertCallback for each breach, with no memory of earlier alerts. I would add a lastFiredAt or an active flag to AlertRule, guarded by the user write lock the method already holds, and only call the callback on a transition from normal to breached or after a cooldown. The cost is extra state per rule and a decision about when a rule resets.",
+        level: "senior",
+      },
+      {
+        question: "The callback sends a push notification and takes two seconds. What does that do to the tracker?",
+        answer: "The callback runs inside recordMeasurement while the user write lock is held, so every other write and getStats for that user waits, and one slow call stalls the wearable sync stream. I would collect the breached rule and measurement pairs in a local list and invoke AlertCallback after the lock is released, or hand them to an executor. The cost is that an alert can arrive after a later reading was already stored.",
+        level: "staff",
+      },
+      {
+        question: "Late data arrives from a watch that was offline for a day. What happens to ordering and stats?",
+        answer: "Insertion walks from index 0 until it finds a timestamp greater than the new one, so old readings land in the correct sorted position and getStats sees them. That scan is linear, so a big backfill costs quadratic time overall. I would binary search the insertion point and bulk merge a sorted batch. Alerts also fire for old values, which may be wrong, so the rule should ignore readings older than a freshness window.",
+        level: "staff",
+      },
+      {
+        question: "Each user has 5 years of heart rate every second. What breaks?",
+        answer: "The timeSeries list holds raw Measurement objects in memory, getStats filters the whole list into a new collection, and dedup scans it too. That is gigabytes per user and slow queries under a read lock. I would find window bounds with binary search, stream the fold without the filtered copy, and downsample old data into hourly AggregatedStats. Raw data moves to a time series store keyed by user and type, at the cost of approximate old stats.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the dedup and alert rules deterministically?",
+        answer: "Timestamps are passed in on each Measurement, so there is no clock to fake. Use the fixed baseTime from Main, record m2 and then m2-dup with the same deviceId and timestamp, and assert getStatsForRange returns count 3. Use a recording AlertCallback to assert exactly one call for the 135 reading. For the race, release two threads with a CountDownLatch, send the same packet from both, and assert count is 1.",
+        level: "senior",
+      },
+      {
+        question: "Why shard state in a UserTracker per user instead of one global lock over all measurements?",
+        answer: "A global lock would make thousands of unrelated wearables queue behind each other. With one UserTracker per userId, found through ConcurrentHashMap.computeIfAbsent, only writes for the same user contend, and getStats takes a shared read lock. The tradeoff is that a cross user query, such as all users with high heart rate, has no single guarded structure and would need a separate index or a scan across trackers.",
+        level: "senior",
+      },
     ],
   },
   title: "Health Tracker",
@@ -629,7 +668,7 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Time-Series Storage Engine</strong>: Structuring in-memory measurements sorted dynamically by timestamps for fast sliding-window analytics.</li>
-              <li><strong>Wearable Duplication Filtering</strong>: Deduplicates identical sensor records by combining <code>deviceId</code> + <code>timestamp</code> values to prevent sync retry overhead.</li>
+              <li><strong>Wearable Duplication Filtering</strong>: Deduplicates identical sensor records by combining the <code>deviceId</code> and <code>timestamp</code> values to prevent sync retry overhead.</li>
               <li><strong>Dynamic Alerting Rules Evaluator</strong>: Inspects incoming user measurements dynamically to immediately trigger notifications on rule breaks.</li>
               <li><strong>Sliding Statistics Aggregation</strong>: Computes min, max, sum, count, and average vitals across custom query ranges.</li>
             </ul>
@@ -701,16 +740,16 @@ Health Tracker  ·  UML Class Diagram
                                         │ + onThresholdBreached(rule, m)  │
                                         └─────────────────────────────────┘
 
-  AHA: late, bursty packets are inserted by BINARY SEARCH to keep the series sorted, so a range query
-  is a contiguous slice folded in ONE pass. A (deviceId, timestamp) compound key drops retried packets
-  (idempotent ingest). Thresholds fire at the edge via callback, keeping the write path non-blocking.
+  AHA: late, bursty packets are inserted at their sorted position, so a range query is one filter
+  pass over an ordered series. A (deviceId, timestamp) compound key drops retried packets (idempotent
+  ingest). Thresholds are checked as each packet lands and reported through the callback.
 
   Legend:   ──▶ stores/evaluates/fires/produces    rwLock guards each user's series
 `} />
           <ul>
             <li><strong>Measurement</strong>: Models the primary vital payload, keeping type, device identifier, timestamp, and raw value.</li>
             <li><strong>Per-user sharding</strong>: Each <code>UserTracker</code> owns its series and rules so one user&rsquo;s write never blocks another&rsquo;s.</li>
-            <li><strong>Decoupled alerting</strong>: <code>AlertRule</code> evaluates a threshold and fires through <code>AlertCallback</code>, keeping ingestion separate from notification.</li>
+            <li><strong>Decoupled alerting</strong>: <code>AlertRule</code> evaluates a threshold and <code>UserTracker</code> reports a breach through <code>AlertCallback</code>, keeping ingestion separate from notification.</li>
           </ul>
         </div>
       ),
@@ -722,9 +761,9 @@ Health Tracker  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Observer Pattern</strong>: Uses <code>AlertCallback</code> structures to decouple vitals state ingestion from downstream notification and paging subsystems.</li>
-            <li><strong>Strategy Pattern</strong>: Enables swappable comparator algorithms for threshold calculations within <code>AlertRule</code>.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples vital records collection (<code>HealthTrackerService</code>) from report generation (<code>AggregatedStats</code>).</li>
+            <li><strong>Observer Pattern</strong>: <code>UserTracker</code> notifies the <code>AlertCallback</code> listener whenever a rule breaches, which decouples ingestion from notification and paging. The service holds exactly one listener, so this is a lightweight form of the pattern.</li>
+            <li><strong>Facade Pattern</strong>: <code>HealthTrackerService</code> gives callers three simple methods and hides the per-user <code>UserTracker</code> lookup and creation behind them.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>Measurement</code>, <code>AlertRule</code> and <code>AggregatedStats</code> are plain data and rule holders. <code>UserTracker</code> owns storage, dedup, alert checks and aggregation for one user, while <code>HealthTrackerService</code> only routes by user.</li>
           </ul>
         </div>
       ),
@@ -737,18 +776,18 @@ Health Tracker  ·  UML Class Diagram
         <div className="stack-md">
           <p>A health tracker ingests noisy, out-of-order, sometimes duplicated sensor packets and must still answer fast range queries. Three small decisions at write time make reads cheap.</p>
           <h3>Keep The Series Sorted On Write</h3>
-          <p>Wearables sync in bursts and can deliver packets late, so the stream is not naturally ordered. Rather than sorting on every query, the tracker inserts each measurement at its correct position using a binary search over timestamps. The aha moment is paying a small cost once at write time so that every range query becomes a contiguous slice instead of a full scan.</p>
+          <p>Wearables sync in bursts and can deliver packets late, so the stream is not naturally ordered. Rather than sorting on every query, the tracker inserts each measurement at its correct position by timestamp, scanning from the front past every entry that is not later (Python uses <code>bisect</code> on the timestamps). Equal timestamps keep their arrival order. The aha moment is paying a small cost once at write time so that every series stays ordered and a range query is a single filter-and-fold pass with no sorting. A binary search would cut the insertion scan to O(log N) comparisons and is listed as an extension.</p>
           <h3>Idempotent Ingestion Through Compound Keys</h3>
-          <p>A flaky connection makes a device retry the same packet, which would double-count steps or skew an average. Before inserting, the tracker checks whether a measurement with the same device id and timestamp already exists and silently drops the retry. This compound-key dedup makes ingestion idempotent, so replays are harmless.</p>
+          <p>A flaky connection makes a device retry the same packet, which would double-count steps or skew an average. Before inserting, the tracker checks whether a measurement with the same device id and timestamp already exists and drops the retry (the Java demo logs it). This compound-key dedup makes ingestion idempotent, so replays are harmless.</p>
           <h3>Fold A Window Into One Pass</h3>
-          <p>A range query locates the measurements inside the window and folds them into min, max, sum, and count in a single pass, deriving the average from sum over count. Because the series is already sorted, the window is a bounded contiguous region, so aggregation touches only the points the user asked about.</p>
+          <p>A range query filters the series for measurements inside the window and folds them into min, max, sum, and count in a single pass, deriving the average from sum over count. An empty window returns all zeros instead of failing.</p>
           <h3>Evaluate Alerts At The Edge</h3>
-          <p>Threshold checks run on the measurement as it lands, not on a later batch, so a dangerous spike fires immediately. Each rule is a simple operator comparison that dispatches through a callback, keeping the hot ingestion path non-blocking.</p>
+          <p>Threshold checks run on the measurement as it lands, not on a later batch, so a dangerous spike fires immediately. Each rule is a simple operator comparison, and a breach calls the registered callback synchronously while the user&apos;s lock is held, so the callback should stay fast.</p>
           <ol>
             <li>Reject the packet if its device id and timestamp already exist.</li>
-            <li>Binary-search the insertion index and splice to keep the series sorted.</li>
+            <li>Find the sorted insertion index and splice the measurement in.</li>
             <li>Evaluate matching rules and fire callbacks on breach.</li>
-            <li>For a query, slice the window and fold it into stats in one pass.</li>
+            <li>For a query, filter the window and fold it into stats in one pass.</li>
           </ol>
         </div>
       ),
@@ -763,16 +802,16 @@ Health Tracker  ·  UML Class Diagram
           <ol>
             <li><strong>Sensor Ingestion</strong>:
               <ol type="a">
-                <li>Identify target vital types (e.g. Heart Rate, steps, blood pressure) and append to storage array.</li>
-                <li>Compare <code>deviceId</code> + <code>timestamp</code> to avoid storing duplicated records.</li>
-                <li>Find the sorted placement index using binary-search (to keep time sequence sorted at O(log N)).</li>
+                <li>Identify target vital types (e.g. Heart Rate, steps, blood pressure) and use that type&apos;s series in the user&apos;s storage.</li>
+                <li>Compare <code>deviceId</code> and <code>timestamp</code> to avoid storing duplicated records.</li>
+                <li>Find the sorted placement index so the time sequence stays ordered, then insert there.</li>
               </ol>
             </li>
             <li><strong>Alerting Hook</strong>:
               <ol type="a">
                 <li>Acquire the active rules list registered for the specific user.</li>
                 <li>Verify if the new vital value crosses the defined threshold operator.</li>
-                <li>Dispatch non-blocking callback warning the downstream client instantly.</li>
+                <li>Call the registered callback so the downstream client is warned immediately.</li>
               </ol>
             </li>
           </ol>
@@ -786,11 +825,14 @@ Health Tracker  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Ensuring high-frequency, thread-safe ingestion under continuous wearable sync:
+            Wearables sync continuously, so many users write at once and retried packets can arrive at the same moment. State is sharded per user, which keeps unrelated users from ever contending.
           </p>
           <ul>
-            <li><strong>Coarse-Grained Synchronization</strong>: Utilizes synchronizing mutex locks during sensor writes to prevent dirty read states while evaluating range queries.</li>
-            <li><strong>Deduplication Invariant</strong>: Filters duplicates under simultaneous uploads by verifying compound keys before doing array writes.</li>
+            <li><strong>Java</strong>: The service keeps trackers in a <code>ConcurrentHashMap</code>. Each <code>UserTracker</code> takes its own <code>ReentrantReadWriteLock</code>, with the write lock around dedup, insert and alert checks and the read lock around <code>getStats()</code>. Alert rules live in a <code>CopyOnWriteArrayList</code>, so adding a rule needs no lock.</li>
+            <li><strong>Python</strong>: A service lock guards the tracker map, and each tracker uses one <code>RLock</code> for rules, writes and reads, so readers are exclusive too.</li>
+            <li><strong>TypeScript</strong>: There is no lock because the runtime is single threaded and the methods never await.</li>
+            <li><strong>Deduplication invariant</strong>: The compound-key check and the insert happen under the same lock, so two simultaneous copies of one packet cannot both pass the check.</li>
+            <li><strong>Known limitation</strong>: The alert callback runs while the user&apos;s write lock is held, so a slow callback delays that user&apos;s other writes and reads.</li>
           </ul>
         </div>
       ),
@@ -825,8 +867,8 @@ Health Tracker  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> dispatches breach alerts through a callback.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the threshold comparison operator.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> reports breach alerts through a callback.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade</Link> hides per-user tracker routing behind the service.</li>
           </ul>
         </div>
       ),

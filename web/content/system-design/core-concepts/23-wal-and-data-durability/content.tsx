@@ -11,19 +11,19 @@ const tableFsyncPolicies = [
   {
     "policy": "`fsync` every commit",
     "durability": "Max (Zero data loss)",
-    "latency": "High (~5-15ms per write)",
+    "latency": "Highest (about 5-15 ms on spinning disks, often under 1 ms on SSDs with power-loss protection, and group commit amortizes it across concurrent commits)",
     "throughput": "Low"
   },
   {
-    "policy": "`fsync` every N seconds (group commit)",
-    "durability": "Medium (Lose up to N sec)",
-    "latency": "Low",
+    "policy": "Periodic `fsync` (async commit, e.g. Redis `everysec`)",
+    "durability": "Medium (can lose the last interval of acknowledged writes, about 1 s for Redis everysec)",
+    "latency": "Low (commit returns before the flush)",
     "throughput": "High (batched sequential writes)"
   },
   {
     "policy": "No `fsync` (OS buffered)",
     "durability": "Low (All dirty buffer at risk)",
-    "latency": "Lowest (sub-millisecond)",
+    "latency": "Lowest (no flush wait)",
     "throughput": "Highest"
   }
 ];
@@ -46,11 +46,11 @@ const tableTradeoffs = [
 const tableUsage = [
   {
     "problem": "Payment Transaction Ledger",
-    "usage": "WAL with synchronous `fsync` on every commit to prevent double-spending"
+    "usage": "WAL with synchronous `fsync` on every commit so no acknowledged payment is lost"
   },
   {
     "problem": "Redis Append-Only File (AOF)",
-    "usage": "WAL layer written asynchronously to disk to reconstruct Redis cache on reboot"
+    "usage": "Command log replayed to rebuild Redis state on reboot, with a configurable fsync policy (<code>always</code>, <code>everysec</code> as the default, or <code>no</code>)"
   },
   {
     "problem": "LSM-Tree Storage Engine (RocksDB)",
@@ -86,7 +86,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Providing ACID transaction durability and crash recovery at sub-millisecond latencies.</p>
+              <p className="text-sm mt-1">Providing ACID transaction durability and crash recovery with cheap sequential writes on the commit path.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -119,7 +119,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">WAL connects replication and durability. Async replicas trail the primary's WAL, while sync replication waits for the WAL flush on replicas. If they ask "what happens on crash," say uncommitted WAL entries are replayed on restart.</p>
+            <p className="text-sm mt-1">WAL connects replication and durability. Async replicas trail the primary's WAL, while sync replication waits for the WAL flush on replicas. If they ask "what happens on crash," say committed changes are redone from the WAL on restart and uncommitted ones are rolled back (or, in PostgreSQL, simply left invisible).</p>
           </div>
         </div>
       )
@@ -177,7 +177,7 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Write-ahead ordering, checkpoint frequency, and group commit are the key characteristics we cite:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Log Sequence Number (LSN)</strong>: An ever-increasing unique integer assigned to every WAL transaction to verify precise sync order.</li>
-            <li><strong>Sequential Disk I/O</strong>: Eliminates mechanical head latency by only appending records to the end of the log file.</li>
+            <li><strong>Sequential Disk I/O</strong>: Avoids most seek time by only appending records to the end of the log file.</li>
             <li><strong>Checkpointing</strong>: Background sweep flushes all dirty memory pages to disk, letting the engine safely truncate old WAL segments.</li>
             <li><strong>Fsync policy trade-offs</strong>: how durability, latency, and throughput balance against each other, shown below.</li>
           </ul>
@@ -206,8 +206,8 @@ export const content: ConceptContent = {
           <div className="stack-md">
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">⚡ Synchronous Fsync Saturation</span>
-              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Running high-concurrency database queries with <code>fsync every commit</code> forces the physical storage controller to sync disk operations repeatedly, choking throughput and pushing latency to ~15ms.</p>
-              <p className="text-xs"><strong>Mitigation:</strong> Implement Group Commits (batching multiple concurrent transactions into a single physical WAL sync) or utilize high-speed NVMe storage with battery-backed write caches.</p>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Running high-concurrency database queries with <code>fsync every commit</code> forces the physical storage controller to sync disk operations repeatedly, choking throughput and pushing commit latency into the tens of milliseconds on slow disks.</p>
+              <p className="text-xs"><strong>Mitigation:</strong> Implement Group Commits (batching multiple concurrent transactions into a single physical WAL sync) or utilize fast NVMe storage with power-loss protection (or battery-backed write caches).</p>
             </div>
 
             <div className="p-4 rounded-xl border border-line bg-panel">
@@ -219,7 +219,7 @@ export const content: ConceptContent = {
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🛑 Unbounded Log Growth (Disk Full)</span>
               <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Long-running transaction or broken replication listener prevents database engine from advancing checkpoints, letting WAL files accumulate indefinitely until disk space is fully exhausted.</p>
-              <p className="text-xs"><strong>Mitigation:</strong> Deploy disk alert monitors and configure strict max WAL segment storage limits (e.g., PostgreSQL's <code>max_wal_size</code> or active replica limits).</p>
+              <p className="text-xs"><strong>Mitigation:</strong> Deploy disk alert monitors and bound retention (e.g., PostgreSQL's <code>max_wal_size</code> is a soft target for checkpoint pacing, while <code>max_slot_wal_keep_size</code> caps WAL retained for lagging replication slots).</p>
             </div>
           </div>
         </div>
@@ -279,14 +279,14 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Fsync Group Commit Internals</h3>
-          <p className="text-sm">Under heavy write concurrency, engines batch commits into a single <code>fsync</code> via group commit instead of flushing after every transaction, trading a few milliseconds of latency for much higher throughput.</p>
+          <p className="text-sm">Under heavy write concurrency, engines batch commits into a single <code>fsync</code> via group commit instead of flushing after every transaction, trading a little latency for much higher throughput. Unlike periodic fsync, group commit loses nothing: every transaction is still acknowledged only after its WAL record is flushed.</p>
 
           <h3>ARIES Recovery Algorithm Internals</h3>
           <p className="text-sm">Most recovery implementations follow the <strong>ARIES</strong> model in three phases on boot:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li><strong>Analysis Phase</strong>: Scan the WAL forward starting from the last checkpoint to identify active transactions (loser list) and dirty pages in memory at the moment of the crash.</li>
-            <li><strong>REDO Phase</strong>: Replay all logged operations forward (both committed and uncommitted) to return the database state to the exact point of crash.</li>
-            <li><strong>UNDO Phase</strong>: Scan the log backward to rollback (reverse) all transactions that were active but uncommitted (loser list) during the crash, ensuring database atomicity.</li>
+            <li><strong>REDO Phase</strong>: Repeat history by replaying all logged operations forward (both committed and uncommitted) to return the database state to the exact point of crash.</li>
+            <li><strong>UNDO Phase</strong>: Scan the log backward to rollback (reverse) all transactions that were active but uncommitted (loser list) during the crash, ensuring database atomicity. PostgreSQL does redo only, since uncommitted row versions stay invisible under MVCC rather than being physically undone.</li>
           </ol>
 
           <h3>Streaming Replication & Log Shipping</h3>
@@ -294,11 +294,11 @@ export const content: ConceptContent = {
           <AsciiDiagram diagram={diagram3} />
           <ul className="list-disc pl-4 text-xs space-y-1">
             <li><strong>File-Based Log Shipping</strong>: The primary database writes complete WAL segment files (typically 16MB) and sends them to replicas on completion. This introduces data lag up to the segment write time.</li>
-            <li><strong>Streaming Replication</strong>: Replicas connect directly to the primary's WAL stream, receiving real-time byte updates down to the Log Sequence Number (LSN) level, reducing latency to near zero.</li>
+            <li><strong>Streaming Replication</strong>: Replicas connect directly to the primary's WAL stream, receiving real-time byte updates down to the Log Sequence Number (LSN) level, so replica lag is typically small, and synchronous mode can wait for the replica flush before ACK.</li>
           </ul>
 
           <h3>Redis Append-Only File (AOF) Compaction</h3>
-          <p className="text-sm">In Redis, WAL is represented by the AOF file. Because Redis records every mutate command sequentially, AOF file sizes grow rapidly over time. To prevent disk overflow, Redis executes **AOF Rewrite** in the background: a child process forks, scans the current memory database state, and writes the minimum required commands to represent the final state (e.g., compaction of 100 increments into a single set command), cleanly replacing the historic WAL log.</p>
+          <p className="text-sm">In Redis, WAL is represented by the AOF file. Because Redis records every mutate command sequentially, AOF file sizes grow rapidly over time. To prevent disk overflow, Redis executes <strong>AOF Rewrite</strong> in the background: a child process forks, scans the current memory database state, and writes the minimum required commands to represent the final state (e.g., compaction of 100 increments into a single set command), cleanly replacing the historic WAL log.</p>
         </div>
       )
     }

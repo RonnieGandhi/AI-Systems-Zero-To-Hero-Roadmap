@@ -252,11 +252,11 @@ export interface CreateNamespaceRequest {
 }
 
 export interface VectorDatabaseService {
-  upsert(namespaceId: NamespaceId, vectors: VectorInput[], idempotencyKey: string): Promise<VectorUpsertResult>;
-  query(request: VectorQueryRequest): Promise<VectorQueryResponse>;
-  queryHybrid(request: HybridQueryRequest): Promise<HybridQueryResponse>;
-  deleteVectors(namespaceId: NamespaceId, filter: MetadataFilter): Promise<VectorDeleteResult>;
-  createNamespace(request: CreateNamespaceRequest): Promise<void>;
+  upsert(namespaceId: NamespaceId, vectors: VectorInput[], idempotencyKey: string): Promise<VectorUpsertResult>,
+  query(request: VectorQueryRequest): Promise<VectorQueryResponse>,
+  queryHybrid(request: HybridQueryRequest): Promise<HybridQueryResponse>,
+  deleteVectors(namespaceId: NamespaceId, filter: MetadataFilter): Promise<VectorDeleteResult>,
+  createNamespace(request: CreateNamespaceRequest): Promise<void>,
   deleteNamespace(namespaceId: NamespaceId): Promise<{ accepted: boolean; jobId: string }>;
 }
 

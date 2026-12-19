@@ -393,7 +393,7 @@ export const content: ProblemContent = {
               Consistent hashing maps keys and physical nodes onto a shared 128-bit ring, ensuring that cluster resizing operations only migrate a minimal fraction of token ranges.
             </p>
             <ul>
-              <li><strong>Ring Layout</strong>: The keyspace spans from 0 to 2<sup>128</sup> - 1 using cryptographic hashing (such as MD5 or MurmurHash3) applied to the partition key.</li>
+              <li><strong>Ring Layout</strong>: The keyspace spans from 0 to 2<sup>128</sup> minus 1 using cryptographic hashing (such as MD5 or MurmurHash3) applied to the partition key.</li>
               <li><strong>Virtual Nodes (vnodes)</strong>: Each physical node is assigned multiple virtual tokens (typically 128 to 256 vnodes) spread across the ring. This balances token distribution, handles heterogeneous hardware capacities, and ensures smooth load redistribution when nodes join or leave.</li>
               <li><strong>Replica Selection</strong>: A key maps to a point on the ring, and the first physical node encountered clockwise serves as the primary replica. The next N-1 distinct physical nodes clockwise form the replica set.</li>
               <li><strong>Rack Awareness</strong>: The ring topology maps replica assignments across distinct server racks and availability zones to prevent concurrent outages from single-switch or power failures.</li>
@@ -828,8 +828,8 @@ export const content: ProblemContent = {
               rows={[
                 {
                   approach: "Vector Clocks (Amazon Dynamo)",
-                  how: "Preserves concurrent sibling versions without silent overwrites; supports domain-specific application merges",
-                  pros: "Vector clock sizes grow with writer count; requires client merge logic",
+                  how: "Preserves concurrent sibling versions without silent overwrites, and supports domain-specific application merges",
+                  pros: "Vector clock sizes grow with writer count, and requires client merge logic",
                   cons: "Prune oldest vector clock entries when size exceeds a threshold (such as 10 entries)",
                 },
                 {

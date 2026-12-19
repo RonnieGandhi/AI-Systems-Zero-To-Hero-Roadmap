@@ -121,6 +121,29 @@ class ShipmentStep extends Step {
     }
 }
 
+// A step that takes a while, so it can finish after a sibling has already failed
+class DelayedStep extends Step {
+    private final long delayMs;
+
+    public DelayedStep(String id, int maxRetries, long delayMs) {
+        super(id, maxRetries);
+        this.delayMs = delayMs;
+    }
+
+    @Override
+    public boolean execute(Map<String, Object> context) throws Exception {
+        System.out.println("[STEP] Executing DelayedStep: " + getId() + " (" + delayMs + " ms)");
+        Thread.sleep(delayMs);
+        context.put("delayed." + getId(), true);
+        return true;
+    }
+
+    @Override
+    public void compensate(Map<String, Object> context) {
+        System.out.println("[COMPENSATION] Undoing slow work from DelayedStep: " + getId());
+    }
+}
+
 // Global parallel execution manager
 class DAGScheduler {
     private final Map<String, Step> steps = new ConcurrentHashMap<>();
@@ -172,9 +195,19 @@ class DAGScheduler {
             workflowFailed = true;
         }
 
+        // Let in-flight steps settle first. A step that finishes after the failure is still
+        // recorded in completedSteps, so it is compensated with the rest.
+        executor.shutdown();
+        try {
+            executor.awaitTermination(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            workflowFailed = true;
+            Thread.currentThread().interrupt();
+        }
+
         if (workflowFailed) {
             System.out.println("\\n[SAGA TRIGGERED] Workflow failed. Executing Compensation rollback...");
-            // Execute compensation in reverse order of completion
+            // Every step that completed successfully, late ones included, in reverse completion order
             for (int i = completedSteps.size() - 1; i >= 0; i--) {
                 String stepId = completedSteps.get(i);
                 Step step = steps.get(stepId);
@@ -185,11 +218,9 @@ class DAGScheduler {
                     System.out.println("Compensation failed for step: " + stepId);
                 }
             }
-            executor.shutdown();
             return false;
         } else {
             System.out.println("\\n[SUCCESS] Workflow execution succeeded perfectly!");
-            executor.shutdown();
             return true;
         }
     }
@@ -212,38 +243,38 @@ class DAGScheduler {
                 }
             }
 
-            if (success && !workflowFailed) {
-                stepStatus.put(stepId, StepStatus.COMPLETED);
-                completedSteps.add(stepId);
-                latch.countDown();
-
-                // Process downstream steps
-                List<String> children = adjList.get(stepId);
-                if (children != null) {
-                    for (String child : children) {
-                        int remainingDependencies = inDegree.get(child).decrementAndGet();
-                        if (remainingDependencies == 0) {
-                            submitStep(child, context, latch);
+            schedulerLock.lock();
+            try {
+                if (success) {
+                    // A successful step is always recorded, even if the workflow failed meanwhile
+                    stepStatus.put(stepId, StepStatus.COMPLETED);
+                    completedSteps.add(stepId);
+                    if (workflowFailed) {
+                        System.out.println("  [LATE] Step " + stepId + " finished after the failure and will be compensated.");
+                    } else {
+                        latch.countDown();
+                        // Downstream steps are released only while the workflow is healthy
+                        List<String> children = adjList.get(stepId);
+                        if (children != null) {
+                            for (String child : children) {
+                                if (inDegree.get(child).decrementAndGet() == 0) {
+                                    submitStep(child, context, latch);
+                                }
+                            }
                         }
                     }
-                }
-            } else {
-                schedulerLock.lock();
-                try {
-                    if (!workflowFailed) {
-                        workflowFailed = true;
-                        stepStatus.put(stepId, StepStatus.FAILED);
-                        System.out.println("[FAILED] Step " + stepId + " permanently failed. Canceling running branches.");
+                } else if (!workflowFailed) {
+                    workflowFailed = true;
+                    stepStatus.put(stepId, StepStatus.FAILED);
+                    System.out.println("[FAILED] Step " + stepId + " permanently failed. Canceling running branches.");
+                    // Force latch reduction to unblock main thread
+                    long remainingCount = latch.getCount();
+                    for (int i = 0; i < remainingCount; i++) {
+                        latch.countDown();
                     }
-                } finally {
-                    schedulerLock.unlock();
                 }
-                
-                // Force latch reduction to unblock main thread
-                long remainingCount = latch.getCount();
-                for (int i = 0; i < remainingCount; i++) {
-                    latch.countDown();
-                }
+            } finally {
+                schedulerLock.unlock();
             }
         });
     }
@@ -292,6 +323,16 @@ public class Main {
         failureScheduler.addDependency("inventory", "shipment");
 
         failureScheduler.executeWorkflow();
+
+        System.out.println("\\n--- Scenario 3: A slow step finishes after a sibling failed and is still compensated ---");
+        DAGScheduler lateScheduler = new DAGScheduler();
+        lateScheduler.addStep(new OrderStep("order", 1));
+        lateScheduler.addStep(new DelayedStep("slow-label", 0, 400));
+        lateScheduler.addStep(new InventoryStep("inventory", 0, true));
+        lateScheduler.addDependency("order", "slow-label");
+        lateScheduler.addDependency("order", "inventory");
+        boolean lateResult = lateScheduler.executeWorkflow();
+        System.out.println("Scenario 3 workflow result: " + lateResult);
     }
 }
 `;
@@ -367,6 +408,23 @@ export class ShipmentStep extends Step {
   }
 }
 
+// A step that takes a while, so it can finish after a sibling has already failed
+export class DelayedStep extends Step {
+  constructor(id: string, maxRetries: number, private readonly delayMs: number) {
+    super(id, maxRetries);
+  }
+
+  public async execute(context: Map<string, any>): Promise<boolean> {
+    console.log(\`[STEP] Executing DelayedStep: \${this.id} (\${this.delayMs} ms)\`);
+    await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+    context.set("delayed." + this.id, true);
+    return true;
+  }
+  public async compensate(context: Map<string, any>): Promise<void> {
+    console.log(\`[COMPENSATION] Undoing slow work from DelayedStep: \${this.id}\`);
+  }
+}
+
 export class DAGScheduler {
   private readonly steps = new Map<string, Step>();
   private readonly adjList = new Map<string, string[]>();
@@ -404,6 +462,7 @@ export class DAGScheduler {
 
     if (this.workflowFailed) {
       console.log("\\n[SAGA TRIGGERED] Workflow failed. Executing compensation rollback...");
+      // Every step that completed successfully, late ones included, in reverse completion order
       for (let i = this.completedSteps.length - 1; i >= 0; i--) {
         const stepId = this.completedSteps[i];
         const step = this.steps.get(stepId)!;
@@ -436,9 +495,14 @@ export class DAGScheduler {
       }
     }
 
-    if (success && !this.workflowFailed) {
+    if (success) {
+      // A successful step is always recorded, even if the workflow failed meanwhile
       this.stepStatus.set(stepId, StepStatus.COMPLETED);
       this.completedSteps.push(stepId);
+      if (this.workflowFailed) {
+        console.log(\`  [LATE] Step \${stepId} finished after the failure and will be compensated.\`);
+        return;
+      }
 
       const children = this.adjList.get(stepId) || [];
       const childPromises: Promise<void>[] = [];
@@ -451,7 +515,7 @@ export class DAGScheduler {
         }
       }
       await Promise.all(childPromises);
-    } else {
+    } else if (!this.workflowFailed) {
       this.workflowFailed = true;
       this.stepStatus.set(stepId, StepStatus.FAILED);
       console.log(\`[FAILED] Step \${stepId} failed permanently.\`);
@@ -480,6 +544,16 @@ export async function runDriver(): Promise<void> {
 
   console.log("\\n--- Scenario 2: Failed DAG execution with Saga compensation rollback ---");
   await buildScheduler(true).executeWorkflow();
+
+  console.log("\\n--- Scenario 3: A slow step finishes after a sibling failed and is still compensated ---");
+  const late = new DAGScheduler();
+  late.addStep(new OrderStep("order", 1));
+  late.addStep(new DelayedStep("slow-label", 0, 400));
+  late.addStep(new InventoryStep("inventory", 0, true));
+  late.addDependency("order", "slow-label");
+  late.addDependency("order", "inventory");
+  const lateResult = await late.executeWorkflow();
+  console.log("Scenario 3 workflow result:", lateResult);
 }
 
 runDriver();
@@ -557,6 +631,21 @@ class ShipmentStep(Step):
     def compensate(self, context: dict):
         print(f"[COMPENSATION] Canceling shipment request via ShipmentStep: {self.id}")
 
+class DelayedStep(Step):
+    """A step that takes a while, so it can finish after a sibling has already failed."""
+    def __init__(self, step_id: str, max_retries: int, delay_ms: int):
+        super().__init__(step_id, max_retries)
+        self.delay_ms = delay_ms
+
+    def execute(self, context: dict) -> bool:
+        print(f"[STEP] Executing DelayedStep: {self.id} ({self.delay_ms} ms)")
+        time.sleep(self.delay_ms / 1000)
+        context["delayed." + self.id] = True
+        return True
+
+    def compensate(self, context: dict):
+        print(f"[COMPENSATION] Undoing slow work from DelayedStep: {self.id}")
+
 class DAGScheduler:
     def __init__(self):
         self.steps: Dict[str, Step] = {}
@@ -596,17 +685,20 @@ class DAGScheduler:
         # by worker threads, so waiting on the root futures alone would return early.
         self.done.wait(timeout=10)
 
+        # Let in-flight steps settle first. A step that finishes after the failure is still
+        # recorded in completed_steps, so it is compensated with the rest.
+        self.executor.shutdown(wait=True)
+
         if self.workflow_failed:
             print("\\n[SAGA TRIGGERED] Workflow failed. Executing compensation rollback...")
+            # Every step that completed successfully, late ones included, in reverse completion order
             for step_id in reversed(self.completed_steps):
                 step = self.steps[step_id]
                 step.compensate(context)
                 self.step_status[step_id] = StepStatus.COMPENSATED
-            self.executor.shutdown(wait=True)
             return False
         else:
             print("\\n[SUCCESS] Workflow completed successfully!")
-            self.executor.shutdown(wait=True)
             return True
 
     def _execute_node(self, step_id: str, context: dict):
@@ -630,19 +722,24 @@ class DAGScheduler:
                 print(f"  [RETRY] Step {step_id} failed attempt {attempts}: {e}")
 
         with self.lock:
-            if success and not self.workflow_failed:
+            if success:
+                # A successful step is always recorded, even if the workflow failed meanwhile
                 self.step_status[step_id] = StepStatus.COMPLETED
                 self.completed_steps.append(step_id)
+                if self.workflow_failed:
+                    print(f"  [LATE] Step {step_id} finished after the failure and will be compensated.")
+                    return
                 self.remaining -= 1
                 if self.remaining == 0:
                     self.done.set()
 
+                # Downstream steps are released only while the workflow is healthy
                 children = self.adj_list.get(step_id, [])
                 for child in children:
                     self.in_degree[child] -= 1
                     if self.in_degree[child] == 0:
                         self.executor.submit(self._execute_node, child, context)
-            else:
+            elif not self.workflow_failed:
                 self.workflow_failed = True
                 self.step_status[step_id] = StepStatus.FAILED
                 print(f"[FAILED] Step {step_id} failed permanently.")
@@ -688,6 +785,16 @@ if __name__ == "__main__":
     failure_scheduler.add_dependency("inventory", "shipment")
 
     failure_scheduler.execute_workflow()
+
+    print("\\n--- Scenario 3: A slow step finishes after a sibling failed and is still compensated ---")
+    late_scheduler = DAGScheduler()
+    late_scheduler.add_step(OrderStep("order", 1))
+    late_scheduler.add_step(DelayedStep("slow-label", 0, 400))
+    late_scheduler.add_step(InventoryStep("inventory", 0, True))
+    late_scheduler.add_dependency("order", "slow-label")
+    late_scheduler.add_dependency("order", "inventory")
+    late_result = late_scheduler.execute_workflow()
+    print(f"Scenario 3 workflow result: {late_result}")
 `;
 
 export const content: ProblemContent = {
@@ -702,17 +809,57 @@ export const content: ProblemContent = {
       "PaymentStep",
       "InventoryStep",
       "ShipmentStep",
+      "DelayedStep",
     ],
     patterns: [
       { pattern: "Saga", where: "Every `Step` pairs `execute()` with `compensate()`, and on failure the scheduler undoes completed steps in reverse completion order." },
       { pattern: "Command", where: "A `Step` packages its forward and undo actions as an object the scheduler can run on a thread pool and retry up to `maxRetries`." },
     ],
     keyIdea: "Lazy topological sort. Each step tracks its in-degree, roots go to the pool first, and a finishing step decrements its children and submits any that reach zero. Parallelism emerges with no precomputed order.",
-    hazard: "Parents finishing together could submit a child twice or roll back twice. In-degrees are `AtomicInteger`s so only the thread that hits zero submits, and `schedulerLock` lets only the first failure set `workflowFailed`.",
+    hazard: "A child submitted twice, or a step finishing after the failure and escaping rollback. In-degrees are atomic, `schedulerLock` guards the first failure, and late successes are recorded then compensated after in-flight steps settle.",
     extensions: [
       "Persist `StepStatus` per run so a crashed engine resumes after the last completed step instead of restarting.",
       "Add exponential backoff between retries and a per-step timeout alongside `maxRetries`.",
       "Reject cycles in `addDependency()` by running Kahn's algorithm before execution starts.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Shipment depends on both payment and inventory, which finish at the same time. How is shipment started exactly once?",
+        answer: "Each parent finishing takes schedulerLock, then calls inDegree.get(child).decrementAndGet for each child. Shipment starts with an in degree of 2, so only the call that sees the counter reach 0 calls submitStep. The other sees 1 and does nothing. The atomic counter makes the decision, and the lock keeps recording the success and releasing children from interleaving with a failure being recorded.",
+        level: "senior",
+      },
+      {
+        question: "Inventory fails while a slow sibling is still running. What happens to the slow step's work?",
+        answer: "The failing worker sets workflowFailed under schedulerLock and force counts down the latch. executeWorkflow then calls shutdown and awaitTermination, so the slow DelayedStep is allowed to finish. Its worker still adds it to completedSteps but releases no children, so the compensation loop undoes it with the rest in reverse completion order. The cost is that you wait for slow work you will then throw away, and a hung step stalls the rollback.",
+        level: "staff",
+      },
+      {
+        question: "A caller adds a dependency that forms a cycle. What does executeWorkflow do today?",
+        answer: "Nothing detects it. Steps in the cycle never reach in degree zero, so they are never submitted. The latch never reaches zero, latch.await times out after 10 seconds, and the return value is ignored. If no step flagged failure, the method prints success and returns true even though steps never ran. That is a defect. I would run Kahn's algorithm before starting, and treat a false latch.await as a failure.",
+        level: "staff",
+      },
+      {
+        question: "Compensation itself fails for the payment step. What does the current design do and what should change?",
+        answer: "The loop over completedSteps catches the exception, prints Compensation failed, and moves on, leaving that step with COMPLETED status instead of COMPENSATED. Nothing retries or records it for follow up, so money could stay charged. I would give compensate its own retry count, store the failure in StepStatus, and push stuck compensations to a dead letter list for an operator. The cost is a new status and a durable record.",
+        level: "senior",
+      },
+      {
+        question: "The engine crashes halfway through a run. How do you resume instead of restarting from scratch?",
+        answer: "All state is in memory: stepStatus, completedSteps, inDegree counters and the context map. To resume, I would persist a StepStatus and the context after every transition inside the same schedulerLock section. On restart, rebuild inDegree from completed parents and resubmit steps that are PENDING or RUNNING. RUNNING steps may have run already, so execute must be idempotent. The cost is a write on every step and a storage dependency.",
+        level: "staff",
+      },
+      {
+        question: "How do you test retries and the late completion rollback deterministically?",
+        answer: "Use fake Step subclasses with counters. A step that throws twice then succeeds with maxRetries 2 proves the retry loop. For the late path, use a latch inside a test step instead of DelayedStep's sleep, so the slow step finishes only after the failing step has set workflowFailed. Then assert completedSteps order and that compensate was called on the slow step before order. Assert executeWorkflow returns false and no child ran.",
+        level: "senior",
+      },
+      {
+        question: "Why does a finished step submit its ready children instead of each step waiting for its parents on the pool?",
+        answer: "The pool is fixed at 4 workers. If a child task blocked waiting for parents, a deep or wide graph could fill all 4 threads with waiting children and the parents would never get a thread, so it would deadlock. Submitting a child only when its in degree hits zero means no task ever blocks on another. The cost is that scheduling logic lives in the completion callback, so it runs inside schedulerLock and must stay short.",
+        level: "senior",
+      },
     ],
   },
   title: "Workflow Engine",
@@ -788,6 +935,7 @@ Workflow Engine  ·  UML Class Diagram
   ┌─────────────────┴───────────────────────────┐
   │              «concrete steps»               │
   │ Order / Payment / Inventory / Shipment Step │
+  │ and DelayedStep                             │
   ├─────────────────────────────────────────────┤
   │ + execute(ctx)                              │
   │ + compensate(ctx)                           │
@@ -839,8 +987,10 @@ Workflow Engine  ·  UML Class Diagram
             <li>Compute in-degrees and submit all zero-in-degree roots.</li>
             <li>On success, decrement children&rsquo;s in-degrees and submit those that reach zero.</li>
             <li>Retry a failing step up to its limit before marking the workflow failed.</li>
-            <li>On failure, compensate completed steps in reverse completion order.</li>
+            <li>On failure, stop releasing children, wait for in-flight steps to settle, and compensate every completed step in reverse completion order.</li>
           </ol>
+          <h3>Steps That Finish After the Failure</h3>
+          <p>The rule is that every step that completed successfully is compensated, in reverse completion order, once the workflow has failed, including steps that completed after the failure was recorded. A worker records its success under the scheduler lock even when the failure flag is already set, but it releases no children in that case. The engine then waits for all in-flight workers to finish before it starts the rollback, so a slow sibling cannot slip past compensation, and it is undone first because it completed last.</p>
           <h3>Correctness Under Parallel Branches</h3>
           <p>Because several threads decrement in-degrees and mutate shared state at once, the decrement-and-check and the failure flag are guarded so a child is submitted exactly once and only the first failure triggers rollback. The shared context is a concurrent map so parallel steps can publish outputs for downstream consumers safely.</p>
         </div>
@@ -860,10 +1010,10 @@ Workflow Engine  ·  UML Class Diagram
             <li>Execute queued steps:
               <ol type="a">
                 <li>On success: save outputs to <code>ExecutionContext</code>, decrement child step in-degrees, and queue child steps whose in-degree drops to 0.</li>
-                <li>On failure: stop the execution and trigger compensation.</li>
+                <li>On failure: stop releasing new steps, let running steps finish and still record any that succeed, then trigger compensation.</li>
               </ol>
             </li>
-            <li>If a step fails, loop through the list of completed steps in reverse order and execute their compensating actions.</li>
+            <li>If a step fails, wait for in-flight steps to settle, then loop through the list of completed steps in reverse order, including those that completed after the failure, and execute their compensating actions.</li>
           </ol>
         </div>
       ),
@@ -880,6 +1030,7 @@ Workflow Engine  ·  UML Class Diagram
           <ul>
             <li><strong>Thread-Safe Context Maps</strong>: Use thread-safe maps (e.g., <code>ConcurrentHashMap</code>) to allow safe parallel writes and reads.</li>
             <li><strong>Atomic Step Transitions</strong>: Synchronize child decrement checks using atomic variables and thread locks to prevent duplicate execution triggers in parallel branches. The Java <code>workflowFailed</code> flag is <code>volatile</code> so retry loops on other workers see a failure promptly.</li>
+            <li><strong>Late Completions Are Compensated</strong>: A worker updates <code>completedSteps</code>, the step status and the child releases under <code>schedulerLock</code> in Java and under the scheduler lock in Python, so recording a success and recording a failure never interleave. A step that succeeds after the flag is set is still appended to <code>completedSteps</code> but releases no children. Before compensating, the Java engine calls <code>shutdown()</code> and <code>awaitTermination()</code> and the Python engine calls <code>shutdown(wait=True)</code>, and the TypeScript engine awaits every branch promise, so the rollback sees the final list. Scenario 3 in each driver prints a <code>[LATE]</code> line and then compensates the slow step before the order step.</li>
             <li><strong>Fixed Worker Pool</strong>: Independent steps run in parallel on a fixed pool of 4 workers in the style of the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>, which is <code>Executors.newFixedThreadPool(4)</code> in Java and <code>ThreadPoolExecutor(max_workers=4)</code> in Python. Steps never block on each other, because a finished step submits its ready children instead of waiting for them, so a small pool cannot deadlock on a deep graph. The caller waits on a <code>CountDownLatch</code> in Java and on a <code>threading.Event</code> in Python, and the TypeScript blueprint runs its parallel branches as promises on one thread.</li>
           </ul>
         </div>

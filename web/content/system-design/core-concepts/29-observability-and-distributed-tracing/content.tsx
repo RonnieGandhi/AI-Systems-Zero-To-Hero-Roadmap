@@ -156,8 +156,8 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Metrics, logs, and traces are three pillars with different cardinality and cost, which we compare as complementary views of system behavior:</p>
           <ContentTable headers={["Observability Pillar", "Data Model & Mechanic", "Architectural Role"]} rows={tablePillars} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>SLI, SLO, and error budget</strong>: An SLI is a measured signal (for example, p99 latency below 300ms), an SLO is the target (99.9% of requests meet it over 30 days), and the error budget is how much failure you can afford before a feature freeze. Burn-rate alerts fire when budget consumption accelerates.</li>
-            <li><strong>Cost order of magnitude</strong>: Metrics are roughly 2 bytes per sample compressed and cheap at millions per second. Logs are roughly 500 bytes to 2 KB per line, which is 100 to 1000 times more expensive than metrics at the same QPS. Traces are roughly 1 to 5 KB per span and the most expensive, so sample aggressively on success paths and retain all errors.</li>
+            <li><strong>SLI, SLO, and error budget</strong>: An SLI is a measured signal (for example, p99 latency below 300ms), an SLO is the target (99.9% of requests meet it over 30 days), and the error budget is how much failure you can afford before a feature freeze. A 99.9% target leaves 0.1% of 43,200 minutes, which is about 43 minutes of full downtime per 30 days. Burn-rate alerts fire when budget consumption accelerates.</li>
+            <li><strong>Cost order of magnitude</strong>: Metrics are roughly 1 to 2 bytes per sample compressed in a Prometheus-style TSDB and cheap at millions of samples per second. Logs are roughly 500 bytes to 2 KB per line, so hundreds of times more bytes than a metric sample at the same event rate. Traces are roughly 1 to 5 KB per span and the most expensive, so sample aggressively on success paths and retain all errors.</li>
           </ul>
         </div>
       )
@@ -182,7 +182,7 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Cardinality explosion, missing context propagation, and sampling bias are the usual pitfalls, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">Trace storage cost at scale</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> At 50k requests/sec, storing every span and debug log fills Elasticsearch quickly and can cost more than the services being monitored.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> At 50k requests/sec, storing every span and debug log fills Elasticsearch quickly and can cost more than the services being monitored. For example, 50k requests/sec with 5 spans per request at about 2 KB per span is 500 MB/sec, or about 43 TB per day. Sampling 1% of success paths cuts that to about 430 GB per day before adding the retained errors.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Sample traces (e.g., 1% of success paths) but always retain failures and slow requests (5xx, latency above SLO). Use tail-based sampling where the collector decides after the request completes.</p>
           </div>
 
@@ -244,14 +244,14 @@ export const content: ConceptContent = {
 
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li><strong>Context Object</strong>: An in-memory key-value map holding metadata, primarily:
-              <CodeBlock language="text" code="trace_id: a7e39f88b022e11a\nparent_span_id: c08f921b332d\nspan_id: e39b2b8c2d1c\ntrace_flags: 01 (Sampled)" />
+              <CodeBlock language="text" code="trace_id: a7e39f88b022e11a5c4d0e7b9f31a2c6 (32 hex chars)\nparent_span_id: c08f921b332d4a15 (16 hex chars)\nspan_id: e39b2b8c2d1c4f07 (16 hex chars)\ntrace_flags: 01 (Sampled)" />
             </li>
             <li><strong>Injection (Client Side)</strong>: When Service A calls Service B via HTTP/gRPC, the tracing library serializes this Context map into standardized headers (W3C Trace Context format):
-              <CodeBlock language="http" code="traceparent: 00-a7e39f88b022e11a-e39b2b8c2d1c-01" />
+              <CodeBlock language="http" code="traceparent: 00-a7e39f88b022e11a5c4d0e7b9f31a2c6-e39b2b8c2d1c4f07-01" />
             </li>
             <li><strong>Extraction (Server Side)</strong>: Upon receiving the request, Service B's tracing middleware extracts the `traceparent` header, instantiates B's parent context, and creates a child span linked to the caller.</li>
           </ol>
-          <p className="text-sm">This trace-correlation flow runs transparently inside application middlewares, enabling real-time trace mapping with zero manual developer coding.</p>
+          <p className="text-sm">This trace-correlation flow runs inside application middlewares, so common frameworks need little manual code once auto-instrumentation is enabled. The traceparent header has four dash-separated fields: version (00), the 128-bit trace id, the caller&apos;s 64-bit span id, and trace flags.</p>
         </div>
       )
     }

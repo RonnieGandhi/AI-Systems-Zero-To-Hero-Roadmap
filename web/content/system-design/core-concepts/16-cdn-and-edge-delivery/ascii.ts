@@ -18,7 +18,7 @@ export const diagram1 = `
 export const diagram2 = `
  User Request ──► Edge PoP (Cache-Key lookup)
                     │
-                    ├─► [ HIT ] ─────────────────────────────► Return (~20 ms TTFB)
+                    ├─► [ HIT ] ─────────────────────────────► Return (lowest TTFB)
                     │
                     └─► [ MISS ] ──► Origin Shield
                                        │

@@ -548,6 +548,45 @@ export const content: ProblemContent = {
       "Dead-letter list for jobs that exhaust `maxRetries`.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "A job is cancelled while it is running. What happens in the current code?",
+        answer: "cancel only adds the id to cancelledJobs. The running executeJob does not look at that set. So the task finishes, and a recurring job calls scheduleNextExecution and goes back into the queue. Only when the dispatcher polls it again does the check drop it and remove the id. The fix is to also check cancelledJobs before re-enqueueing in executeJob. The cost is one more set lookup per run.",
+        level: "senior",
+      },
+      {
+        question: "What goes wrong if someone cancels an id that is not in the queue, and later a job with that id is scheduled?",
+        answer: "The stale id stays in cancelledJobs because it is only removed when the dispatcher polls a matching ScheduledJob. A new Job with the same id would then be silently dropped on its first fire. Fixes are to have cancel check that the id is known, or to clear the id inside schedule. Using a per schedule token instead of the job id also removes the collision.",
+        level: "senior",
+      },
+      {
+        question: "A recurring job fails more than maxRetries times. What does the scheduler do?",
+        answer: "In executeJob the catch branch only re-enqueues when retryCount is below maxRetries. After that nothing is added back, so the recurring job silently stops forever, and only onJobFailed was fired. If you want it to keep running, scheduleNextExecution should also run after exhaustion, or a new onJobExhausted callback should send it to a dead letter list. Either way it is a product decision.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the backoff and the dispatcher wake up deterministically?",
+        answer: "The code calls System.currentTimeMillis directly inside ScheduledJob and dispatcherLoop, so tests need real sleeps. I would inject a Clock into ScheduledJob.delayForRetry and the dispatcher, and run tasks on a direct executor instead of workerPool. Then a test advances a fake clock, asserts onJobRetried reports nextFireMs of 2000 then 4000, and checks that scheduling an earlier job wakes the dispatcher.",
+        level: "senior",
+      },
+      {
+        question: "Why does the maximum pool size of 8 never matter, and what would you change?",
+        answer: "ThreadPoolExecutor only grows past the core size of 4 when its queue rejects an offer. The LinkedBlockingQueue is unbounded, so it never rejects, and the pool stays at 4 workers. A slow task can then delay every due job behind it. To scale, use a bounded queue plus a rejection policy such as CallerRunsPolicy, which would push back on the dispatcher thread itself. The cost is that the dispatcher can stall on lock held work.",
+        level: "staff",
+      },
+      {
+        question: "The scheduler must run on many nodes without firing a job twice. What breaks and what do you change?",
+        answer: "The PriorityQueue and cancelledJobs live in one process, so two nodes would both fire the same Job. Move the queue into a shared store and have the dispatcher claim a due ScheduledJob with a lease, an atomic update that sets an owner and expiry. If a node dies mid run, the lease expires and the job fires again, so tasks must be idempotent. JobObserver stays the same and ships events to a shared sink.",
+        level: "staff",
+      },
+      {
+        question: "Observers are called inside schedule while the lock is held. Why is that a risk and how would you fix it?",
+        answer: "schedule calls every onJobSubmitted callback under the ReentrantLock. A slow or blocking observer holds the lock, so the dispatcher cannot poll and due jobs fire late, and an observer that calls schedule back is re-entrant and could grow the queue unexpectedly. Collect the event, release the lock, then notify. Better still, hand events to a single threaded notifier queue so telemetry can never delay firing, at the cost of slightly delayed events.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Job Scheduler",
   order: 32,
   sections: [

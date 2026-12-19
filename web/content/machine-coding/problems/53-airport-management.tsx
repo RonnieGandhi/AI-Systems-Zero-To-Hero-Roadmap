@@ -177,8 +177,16 @@ class GateAssignmentService {
             } else {
                 System.out.println("[ATC] Delayed Flight " + flight.getFlightNumber() + " conflicted with Gate " + gate.getId() + ". Reassigning...");
                 flightToGateMap.remove(flight.getFlightNumber());
-                Gate newGate = assignGate(flight, turnaroundBuffer);
-                System.out.println("[ATC] Migrated Flight " + flight.getFlightNumber() + " to new Gate " + newGate.getId());
+                try {
+                    Gate newGate = assignGate(flight, turnaroundBuffer);
+                    System.out.println("[ATC] Migrated Flight " + flight.getFlightNumber() + " to new Gate " + newGate.getId());
+                } catch (IllegalStateException e) {
+                    // No gate fits the delayed window: undo the delay and restore the original booking
+                    flight.addDelay(-delayMillis);
+                    gate.bookInterval(flight.getActualStartTime(), flight.getActualEndTime() + turnaroundBuffer, flight.getFlightNumber());
+                    flightToGateMap.put(flight.getFlightNumber(), gate);
+                    throw e;
+                }
             }
         } finally {
             rwLock.writeLock().unlock();
@@ -224,8 +232,7 @@ public class Main {
 
         System.out.println("\\\\n=== 2. HANDLING CONFLICT WITH DELAY ===");
         // Flight AA101 (large, occupying G1 from now to now+2h) is delayed by 1 hour.
-        // It now occupies from now+1h to now+3h.
-        // This conflicts with G1 scheduling.
+        // It now occupies from now+1h to now+3h. UA202 sits on G2, so G1 stays free and AA101 keeps it.
         try {
             System.out.println("Adding 1 hour delay to Flight AA101...");
             gas.handleFlightDelay(f1, hour, buffer);
@@ -347,7 +354,15 @@ export class GateAssignmentService {
       return gate;
     } else {
       this.flightToGateMap.delete(flight.flightNumber);
-      return this.assignGate(flight, turnaroundBuffer);
+      try {
+        return this.assignGate(flight, turnaroundBuffer);
+      } catch (e) {
+        // No gate fits the delayed window: undo the delay and restore the original booking
+        flight.addDelay(-delayMillis);
+        gate.bookInterval(flight.getActualStartTime(), flight.getActualEndTime() + turnaroundBuffer, flight.flightNumber);
+        this.flightToGateMap.set(flight.flightNumber, gate);
+        throw e;
+      }
     }
   }
 
@@ -475,7 +490,14 @@ class GateAssignmentService:
                 return gate
             else:
                 del self.flight_to_gate_map[flight.flight_number]
-                return self.assign_gate(flight, turnaround_buffer)
+                try:
+                    return self.assign_gate(flight, turnaround_buffer)
+                except ValueError:
+                    # No gate fits the delayed window: undo the delay and restore the original booking
+                    flight.add_delay(-delay_millis)
+                    gate.book_interval(flight.get_actual_start_time(), flight.get_actual_end_time() + turnaround_buffer, flight.flight_number)
+                    self.flight_to_gate_map[flight.flight_number] = gate
+                    raise
 
     def get_assigned_gate(self, flight_number: str) -> Gate:
         with self.lock:
@@ -504,15 +526,54 @@ export const content: ProblemContent = {
       "AircraftType",
     ],
     patterns: [
-      { pattern: "Observer", where: "Delay events notify check-in kiosks, terminal monitors and ground crews without the gate service knowing about them." },
-      { pattern: "Strategy", where: "Turnaround policies such as VIP international cleaning versus budget airline buffers replace the plain `turnaroundBuffer` argument." },
+      { pattern: "Single Responsibility", where: "`GateAssignmentService` only finds conflict-free placements while `Gate` owns its interval list and overlap test." },
+      { pattern: "Read-Write Lock", where: "Each `Gate` guards its schedule with a read-write lock and the service serializes assignments with its write lock." },
     ],
     keyIdea: "Overlap is one test, `max(startA, startB) < min(endA, endB)`, run against each gate's booked `TimeInterval` list with a turnaround buffer added to the window. On a delay, keep the gate unless the shifted window conflicts, so only clashing flights migrate.",
-    hazard: "Two flights taking the same gate, or a delayed flight's old slot being grabbed mid-move. `assignGate()` and `handleFlightDelay()` run under one write lock so conflict check and booking are atomic. `Flight.addDelay()` is synchronized.",
+    hazard: "Two flights taking one gate, or a delayed flight losing its slot mid-move. `assignGate()` and `handleFlightDelay()` share one write lock, and a failed migration restores the original booking.",
     extensions: [
       "Allocate baggage belts and ground crews as more resources using the same `TimeInterval` booking.",
       "Cut the per-gate overlap scan with a sorted interval list and binary search or an interval tree.",
       "Prefer a gate by terminal or airline when several gates are free, instead of first fit.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "We now also need baggage belts. What do you reuse and what do you touch?",
+        answer: "The TimeInterval booking and the overlap test inside Gate.hasConflict are the reusable part. I would pull them into a small TimedResource base class, make Gate and a new BaggageBelt extend it, and add a second service next to GateAssignmentService. A belt has no AircraftType rule, so isCompatible stays on Gate only. The cost is two services and a question of whether a flight booking both must succeed together, which needs one outer lock or a rollback.",
+        level: "senior",
+      },
+      {
+        question: "Why does assignGate take a service level write lock when Gate already has its own read write lock?",
+        answer: "The gate lock only makes each call safe, but assignGate does a check then a book across two calls, hasConflict then bookInterval. Two threads could both pass the check and book the same window. The service write lock makes that pair atomic, and the gate lock then protects readers such as getSchedule. The cost is that all assignments serialize, even for different gates, which is fine for one airport but not for heavy contention.",
+        level: "senior",
+      },
+      {
+        question: "A flight is delayed and its old gate is now blocked. Walk through what handleFlightDelay does and where it can fail.",
+        answer: "Under the write lock it removes the old interval, calls flight.addDelay, then tests the same gate for the shifted window. If free, it rebooks there. If not, it clears flightToGateMap and calls assignGate, which re-enters the lock. When assignGate throws IllegalStateException, the catch undoes the delay with addDelay of the negative value and restores the old booking. The weak spot is that a different thread holding the Flight can read the delay mid-change, since only the service lock protects the sequence.",
+        level: "staff",
+      },
+      {
+        question: "A migrated flight lands on a gate and the old gate was fine for a later flight. What goes wrong with first fit?",
+        answer: "assignGate walks the gates list in insertion order and takes the first compatible, conflict free gate, so large flights can fill G1 and later force migrations that a smarter choice would avoid. First fit is simple but not optimal. I would add a scoring step, such as prefer the tightest compatible gate, behind a small GateSelectionPolicy that assignGate calls. It costs a scan of all gates instead of stopping at the first.",
+        level: "senior",
+      },
+      {
+        question: "The airport has 200 gates and thousands of intervals per day. What breaks first?",
+        answer: "Gate.hasConflict scans every TimeInterval in the schedule list, and assignGate tries each gate in turn, so one assignment is gates times intervals while holding the single write lock. Also nothing removes finished intervals, so the list only grows. I would keep each schedule sorted and binary search by start, drop intervals that ended, and shard the service lock per terminal. The cost is more complex insertion and a cross terminal flight rule.",
+        level: "staff",
+      },
+      {
+        question: "How would you test delay migration and the rollback deterministically?",
+        answer: "All times are plain long values passed into Flight, so no real clock is needed. Build G1 and G2 as in Main, pin scheduledTime to fixed numbers, and assert getAssignedGate after each call. For migration, book a blocker on the original gate that overlaps the delayed window and expect the new gate. For rollback, fill every compatible gate and assert handleFlightDelay throws, getDelay returns the old value, and the original interval is back.",
+        level: "senior",
+      },
+      {
+        question: "Why track intervals on each Gate instead of keeping one global booking table in the service?",
+        answer: "With the intervals inside Gate, the overlap rule and its lock live next to the data, and GateAssignmentService only chooses among gates. A global table would force every gate query through one structure and mix compatibility with time. The tradeoff is that Gate.bookInterval and hasConflict are public, so any caller can skip the service lock and break the check then book guarantee. Making them package private would close that gap.",
+        level: "staff",
+      },
     ],
   },
   title: "Airport Management System",
@@ -528,9 +589,8 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Interval-Scheduling Gate Allocation</strong>: Models gate allocations as scheduled non-overlapping intervals, accounting for turnaround buffers.</li>
-              <li><strong>Physical Aircraft Compatibility</strong>: Gate searches ensure gates match flight wingspans, jet bridge alignments, and boarding types.</li>
-              <li><strong>Reactive Delay Cascades</strong>: Handles incoming flight delay propagation, shifting intervals dynamically and triggering automatic gate reassignments.</li>
-              <li><strong>Resource Dispatch</strong>: Coordinates ground crew turnarounds and allocates baggage carousel belts.</li>
+              <li><strong>Aircraft Compatibility</strong>: Each gate lists the aircraft types (small, medium, large) it can serve, and a flight only considers gates that list its type.</li>
+              <li><strong>Reactive Delay Handling</strong>: A delayed flight shifts its interval, keeps its gate when still free, and otherwise migrates to another compatible gate. If none is free the delay is rolled back.</li>
             </ul>
           </section>
           <section>
@@ -538,6 +598,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Low-Level ATC Telemetry Sockets</strong>: Live radar socket connections or analog air-traffic communication structures are out-of-scope.</li>
               <li><strong>Global Reservation Inventory</strong>: Excludes live passenger booking, seating management, and ticket transaction processors.</li>
+              <li><strong>Ground Resources</strong>: Baggage belts and ground crew dispatch are not modelled, though they could reuse the same interval booking.</li>
             </ul>
           </section>
         </div>
@@ -549,7 +610,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The assignment service manages gates and a flight-to-gate map. Each gate keeps a list of booked time intervals behind a lock and knows which aircraft types it fits. Flights carry a schedule plus an accumulating delay. Field and method names mirror the code blueprint.</p>
+          <p>The assignment service manages gates and a flight-to-gate map. Each gate keeps a list of booked time intervals behind a lock and knows which aircraft types it fits. Flights carry a scheduled time, a duration and an accumulating delay. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Airport Management System  ·  UML Class Diagram
 ================================================================================================================
@@ -594,7 +655,7 @@ Airport Management System  ·  UML Class Diagram
   Booked window includes a turnaround buffer. On delay: shift window, try to KEEP the gate, migrate only if
   the shifted window now conflicts -> minimal reassignment, not a full reschedule.
 
-  Legend:   ◆── owns    ──▶ manages/assigns    ▼── books intervals
+  Legend:   ──▶ manages/assigns    ▼── books intervals
 `} />
           <ul>
             <li><strong>Interval booking</strong>: Each <code>Gate</code> stores occupied <code>TimeInterval</code> ranges and rejects any overlap, turning gate allocation into interval scheduling.</li>
@@ -611,9 +672,8 @@ Airport Management System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Observer Pattern</strong>: ATC delays trigger reactive notifications notifying check-in kiosks, visual terminal monitors, and ground teams.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: The gate service is dedicated exclusively to finding conflict-free temporal gate placements.</li>
-            <li><strong>Open-Closed Principle (OCP)</strong>: Turnaround strategies can be added dynamically (e.g. VIP international cleaning buffers vs budget airline buffers).</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>GateAssignmentService</code> is dedicated to finding conflict-free gate placements, while each <code>Gate</code> owns its interval list and overlap test.</li>
+            <li><strong>Read-Write Lock</strong>: Each <code>Gate</code> guards its schedule so overlap checks share a read lock and bookings take a write lock, and the service serializes assignment and delay handling with its own write lock.</li>
           </ul>
         </div>
       ),
@@ -652,7 +712,8 @@ Airport Management System  ·  UML Class Diagram
             <li>The system compiles flight timestamps and adds the aircraft turnaround buffer.</li>
             <li>The <code>GateAssignmentService</code> iterates through physical gates checking structural compatibility.</li>
             <li>For compatible gates, the system validates that the target interval has no overlap: <code>max(start1, start2) &lt; min(end1, end2)</code>.</li>
-            <li>Upon delay signals, old slots are removed, new intervals are evaluated, and conflict cascades trigger immediate gate reassignment algorithms.</li>
+            <li>On a delay, the old slot is removed and the new interval is checked against the same gate.</li>
+            <li>If the gate is still free it is rebooked. Otherwise the flight is assigned to the first other compatible free gate, and if none exists the delay is undone and the original booking restored.</li>
           </ol>
         </div>
       ),
@@ -663,12 +724,12 @@ Airport Management System  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            Operating safely under concurrent flight rescheduling events:
-          </p>
+          <p>The main risk is two flights taking the same gate window, or a delayed flight losing its slot to another thread mid-move.</p>
           <ul>
-            <li><strong>Locking Intervals</strong>: Methods adding or removing slots use monitor locks or read-write locks to prevent race conditions on double-bookings.</li>
-            <li><strong>Atomic Delay Updates</strong>: Delay tracking variables use synchronized modifications or volatile variables to maintain visibility across flight scheduling worker threads.</li>
+            <li><strong>Service lock</strong>: <code>assignGate()</code> and <code>handleFlightDelay()</code> run under one write lock, so the conflict check and the booking are a single atomic step. The lock is re-entrant, which lets a delay call <code>assignGate()</code> when it migrates a flight.</li>
+            <li><strong>Gate lock</strong>: Each <code>Gate</code> guards its schedule with its own read-write lock, so overlap checks share a read lock and bookings or removals take a write lock.</li>
+            <li><strong>Delay state</strong>: <code>Flight</code> methods that touch the delay are synchronized so every thread sees the latest value.</li>
+            <li><strong>Other languages</strong>: Python wraps every service method in one re-entrant lock and keeps no lock inside <code>Gate</code>. The TypeScript blueprint has no locks because a single event loop runs each method to completion.</li>
           </ul>
         </div>
       ),
@@ -703,8 +764,8 @@ Airport Management System  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps turnaround and reassignment policies.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> notifies terminals and crews on delays.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> splits placement logic from per-gate interval storage.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> guards each gate schedule.</li>
           </ul>
         </div>
       ),

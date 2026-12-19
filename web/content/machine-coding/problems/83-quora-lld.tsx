@@ -55,9 +55,9 @@ class Answer {
     private final String questionId;
     private final String authorId;
     private final String content;
-    private int upvotes;
-    private int downvotes;
-    private AnswerStatus status;
+    private volatile int upvotes;
+    private volatile int downvotes;
+    private volatile AnswerStatus status;
     private final long createdAt;
 
     public Answer(String answerId, String questionId, String authorId, String content) {
@@ -80,8 +80,8 @@ class Answer {
     public AnswerStatus getStatus() { return status; }
     public long getCreatedAt() { return createdAt; }
 
-    public void incrementUpvotes() { this.upvotes++; }
-    public void incrementDownvotes() { this.downvotes++; }
+    public synchronized void incrementUpvotes() { this.upvotes++; }
+    public synchronized void incrementDownvotes() { this.downvotes++; }
     public void setStatus(AnswerStatus status) { this.status = status; }
 }
 
@@ -91,11 +91,11 @@ class Question {
     private final String body;
     private final String authorId;
     private final List<String> topicIds;
-    private int views;
-    private int followerCount;
+    private volatile int views;
+    private volatile int followerCount;
     private final List<Answer> answers;
     private final long createdAt;
-    private String duplicateOfId; // Pointer to primary question if duplicate
+    private volatile String duplicateOfId; // Pointer to primary question if duplicate
 
     public Question(String questionId, String title, String body, String authorId, List<String> topicIds) {
         this.questionId = questionId;
@@ -121,8 +121,8 @@ class Question {
     public long getCreatedAt() { return createdAt; }
     public String getDuplicateOfId() { return duplicateOfId; }
 
-    public void incrementViews() { this.views++; }
-    public void incrementFollowers() { this.followerCount++; }
+    public synchronized void incrementViews() { this.views++; }
+    public synchronized void incrementFollowers() { this.followerCount++; }
     public void setDuplicateOf(String primaryId) { this.duplicateOfId = primaryId; }
     public void addAnswer(Answer answer) { this.answers.add(answer); }
 }
@@ -145,23 +145,6 @@ class TopicTaxonomy {
 
     public List<String> getChildren(String topicId) {
         return childTopics.getOrDefault(topicId, Collections.emptyList());
-    }
-
-    // Get all descendant topic IDs recursively
-    public Set<String> getDescendants(String topicId) {
-        Set<String> descendants = new HashSet<>();
-        collectDescendants(topicId, descendants);
-        return descendants;
-    }
-
-    private void collectDescendants(String topicId, Set<String> accumulator) {
-        List<String> children = childTopics.get(topicId);
-        if (children != null) {
-            for (String child : children) {
-                accumulator.add(child);
-                collectDescendants(child, accumulator);
-            }
-        }
     }
 }
 
@@ -894,16 +877,54 @@ export const content: ProblemContent = {
       "DuplicateQuestionDetector",
     ],
     patterns: [
-      { pattern: "Composite", where: "A topic and its whole subtree are treated alike when rolling up expertise and collecting descendants." },
-      { pattern: "Strategy", where: "Title similarity such as Jaccard or Cosine sits behind an interface used by `DuplicateQuestionDetector`." },
-      { pattern: "Single Responsibility", where: "Tokenizing, tree traversal, vote math and feed priority are separate modules." },
+      { pattern: "Dependency Injection", where: "`ExpertiseService` receives its `TopicTaxonomy` and `FeedService` receives its `ExpertiseService` through constructors." },
+      { pattern: "Single Responsibility", where: "Tokenizing, tree traversal, vote math and feed priority live in separate classes." },
     ],
     keyIdea: "Expertise flows up the topic tree. A parent adds each child's upvotes and answers times 0.5 per hop, then scores `upvotes / (answers + smoothing)` so one lucky answer cannot mint an expert. Feed rank is max expertise times 10 plus urgency.",
-    hazard: "Concurrent answers and upvotes on one question. `Question.answers` is a `CopyOnWriteArrayList` so the already-answered filter never throws mid-write, and vote counters use volatile and synchronized increments so no upvote is lost.",
+    hazard: "Concurrent answers and upvotes on one question. `Question.answers` is a `CopyOnWriteArrayList` so the already-answered filter never throws mid-write, and counters are `volatile` with `synchronized` increments so no upvote is lost.",
     extensions: [
       "Add a cosine similarity strategy over embeddings so duplicates are caught beyond word overlap.",
       "Pre-aggregate per-topic upvote stats so feed ranking skips the recursion for every question.",
       "Fold `Answer.downvotes` into the expertise numerator, since the field exists but is unused today.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "What happens if someone adds a topic whose parent chain loops back to itself?",
+        answer: "TopicTaxonomy.addTopic checks nothing. It does not require the parent to exist and it does not look for cycles. Once a loop exists, ExpertiseService.aggregateStatsRecursive follows getChildren forever and the thread dies with a StackOverflowError on the first expertise request. Reject the add by walking up the parent chain before inserting, or pass a visited set through the recursion. Because Topic.parentTopicId is final, moving a topic means replacing it and fixing the childTopics lists in the same step.",
+        level: "staff",
+      },
+      {
+        question: "FeedService sorts with a comparator that calls calculateFeedScore. What is wrong with that?",
+        answer: "The comparator recomputes both scores on every comparison, and each score walks the topic tree through ExpertiseService.getExpertiseScore for every topic on the question. That multiplies the work by n log n. Worse, votes and views keep changing, so a score can move during the sort. Java's sort can then throw a comparison contract error. Score each question once into a small holder, sort the holders, and then return the questions. The cost is one extra list.",
+        level: "staff",
+      },
+      {
+        question: "One user upvotes the same answer 100 times. What stops them?",
+        answer: "Nothing. Answer.incrementUpvotes takes no voter id, so the synchronized increment just adds one. The method is thread safe but not fair, and the inflated count feeds straight into ExpertiseService. Store a map from user id to vote inside Answer or a VoteService, and use put or compute so the swap from none to up, or up to down, adjusts both counters in one atomic step. The cost is memory per vote, which is why large systems keep it in a store.",
+        level: "senior",
+      },
+      {
+        question: "Make downvotes reduce expertise. Where does the change go?",
+        answer: "Only ExpertiseService.getDirectStats, because it sums Answer.getUpvotes for published answers. Answer already keeps a downvotes counter and getDownvotes, so use a net value such as upvotes minus downvotes, clamped at zero per answer so one pile on does not create a negative score. The recursion and the smoothing formula are untouched. The catch is that the quick card, the feed and the tests all assume upvotes only, so expected scores change.",
+        level: "senior",
+      },
+      {
+        question: "DuplicateQuestionDetector is static. How do you plug in a cosine similarity over embeddings, and who calls it?",
+        answer: "Nothing in FeedService or Question calls checkDuplicate. A caller must compare pairs and then call Question.setDuplicateOf by hand, and a static class cannot be swapped. Turn it into an interface with a similarity method, inject it into a QuestionService that runs on post, and narrow candidates first with a token index so you do not compare against every question. The cost is a stale index and a duplicate being marked after answers already exist.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the expertise decay and the smoothing, and the urgency term in the feed?",
+        answer: "For expertise, build science, physics and quantum topics and give a user one answer with 4 upvotes in quantum, then assert physics gets half the weight and science a quarter, with smoothing 2 in the divisor. Compare one answer with 100 upvotes against ten answers with 5 upvotes each to show the quality over volume rule. The urgency term reads System.currentTimeMillis and Question.createdAt, so add a clock parameter or a createdAt constructor to test the time decay.",
+        level: "senior",
+      },
+      {
+        question: "Ten times more questions and users. What is slow, and what do you pre compute?",
+        answer: "getPersonalizedFeed scans every question in the CopyOnWriteArrayList and, for each match, ExpertiseService rescans every answer a user wrote in every topic of that question. Keep a per user and per topic running upvote and answer total, updated when an answer is published or voted, and keep an index from topic to questions. The cost is that votes now write to several places and the totals can lag, so a feed may show slightly old expertise. Across many processes the counters need a shared store.",
+        level: "staff",
+      },
     ],
   },
   title: "Quora (LLD)",
@@ -920,9 +941,9 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Topic Taxonomy Hierarchy</strong>: A parent-child topic taxonomy where a user's expertise on subtopics recursively trickles up to parent topics.</li>
               <li><strong>Smoothing Expertise Scoring</strong>: Promotes answer quality over volume using the formula <code>upvotes / (answers + smoothing)</code>.</li>
-              <li><strong>Urgent Personalized Feeds</strong>: Compiles and ranks unanswered questions using a blend of interested topic alignment, upvotes velocity, and views/followers recency decay.</li>
-              <li><strong>Soliciting Target Experts</strong>: Scores and ranks active community writers based on topic expertise to route solicited questions to them.</li>
-              <li><strong>Duplicate Merging Engine</strong>: Compares title similarities using Jaccard matching to identify and merge duplicates.</li>
+              <li><strong>Urgent Personalized Feeds</strong>: Compiles and ranks questions the reader has not answered, blending the reader's best topic expertise with an urgency term built from followers, views and age.</li>
+              <li><strong>Soliciting Target Experts</strong>: The interactive simulator ranks community writers by topic expertise to suggest who should answer a question. The code blueprint exposes the same score through <code>getExpertiseScore</code>.</li>
+              <li><strong>Duplicate Detection</strong>: Compares two titles with Jaccard matching so a caller can flag one as a duplicate. The feed skips any question whose <code>duplicateOfId</code> is set.</li>
             </ul>
           </section>
           <section>
@@ -952,8 +973,8 @@ Quora (LLD)  ·  UML Class Diagram
                                   │ - topics: Map<String, Topic>              │
                                   │ - childTopics: Map<String, List<String>>  │
                                   ├───────────────────────────────────────────┤
+                                  │ + addTopic(topic)                         │
                                   │ + getChildren(topicId)                    │
-                                  │ + getDescendants(topicId)  «AHA DFS»      │
                                   └─────────────────────┬─────────────────────┘
                                                         │
                 ┌──────────────────────────────────────┬┴────────────────────────────────────────┐
@@ -968,7 +989,7 @@ Quora (LLD)  ·  UML Class Diagram
                                     │ - views, followerCount: int        │      │ - status: AnswerStatus          │
                                     │ - duplicateOfId: String            │      └─────────────────────────────────┘
                                     └────────────────────────────────────┘
-                                                        services read the topic graph + Q&A
+                                                        services read the topic graph and Q&A
                                 ┌───────────────────────┴────────────────────────────────────┬────────────────────────────────────────────────────┐
                                 │                                                            │                                                    │
                                 ▼                                                            ▼                                                    ▼
@@ -987,7 +1008,7 @@ Quora (LLD)  ·  UML Class Diagram
   (answers + SMOOTHING) so one lucky answer cannot fake an expert. Duplicates caught by set Jaccard = |A∩B| / |A∪B|.
   Feed score = maxExpertise*10 + (followers*3 + views*0.2) / (hours+2)^1.2 ; fresh matching questions rise, stale ones sink.
 
-  Legend:   ──▶ association    «static» stateless engine    recursion = parent aggregates children    DFS over taxonomy
+  Legend:   ──▶ association    «static» stateless engine    recursion = parent aggregates children
 `} />
           <ul>
             <li><strong>TopicTaxonomy</strong>: Holds the parent-child tree so expertise on a subtopic cascades up to its parents with a decay factor.</li>
@@ -1004,9 +1025,8 @@ Quora (LLD)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Composite Pattern</strong>: Treats single topics and parent topic sub-graphs uniformly when calculating expertise and collecting descendant tags.</li>
-            <li><strong>Strategy Pattern</strong>: Encapsulates title matching similarity algorithms (e.g. Jaccard vs Cosine) behind a clean strategy interface for flexible scoring swaps.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates tokenization, graph hierarchy traversal, upvote calculations, and feed priority logic into separate service modules.</li>
+            <li><strong>Dependency Injection</strong>: <code>ExpertiseService</code> takes its <code>TopicTaxonomy</code> and <code>FeedService</code> takes its <code>ExpertiseService</code> through constructors, so each can be tested with a stub.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates tokenization, topic tree storage, upvote calculations, and feed priority logic into separate classes.</li>
           </ul>
         </div>
       ),
@@ -1021,9 +1041,9 @@ Quora (LLD)  ·  UML Class Diagram
           <h3>Recursive Expertise With Decayed Rollup</h3>
           <p>Expertise is not isolated to one tag. Answering well on a child topic should count toward the parent, but less than direct evidence. The service aggregates a user's upvotes and answer counts for a topic, then recursively pulls each child's stats in, multiplied by a decay factor per hop. The aha moment is the smoothing term in the final score: dividing upvotes by answers plus a small constant stops a single lucky answer from minting an instant expert, rewarding consistent quality over raw volume.</p>
           <h3>Jaccard Duplicate Detection</h3>
-          <p>Before a question joins the feed, its title is tokenized into a set of words and compared against existing titles by Jaccard similarity, the size of the intersection over the size of the union. Working on sets makes the check order-independent and cheap, and a threshold decides whether to flag a merge. This keeps the same question from fragmenting answers across near-identical posts.</p>
+          <p>When a new question arrives, its title is tokenized into a set of words and compared against an existing title by Jaccard similarity, the size of the intersection over the size of the union. Working on sets makes the check order-independent and cheap, and a threshold of 0.6 decides whether the pair counts as duplicates. The detector only answers the yes or no question, so the caller decides whether to call <code>setDuplicateOf</code> on the newer question. This keeps the same question from fragmenting answers across near-identical posts.</p>
           <h3>Blended Feed Ranking</h3>
-          <p>The feed first filters out duplicates, the user's own questions, and anything they already answered, then scores the rest. The score blends the user's maximum expertise across the question's topics with an urgency term built from followers and views divided by an age penalty. Fresh, well-followed questions that match the reader's strengths rise to the top, while stale ones sink as the time factor grows.</p>
+          <p>The feed first filters out duplicates, the user's own questions, anything they already answered, and questions outside their interested topics, then scores the rest. The score blends the user's maximum expertise across the question's topics with an urgency term built from followers and views divided by an age penalty. Fresh, well-followed questions that match the reader's strengths rise to the top, while stale ones sink as the time factor grows.</p>
           <ol>
             <li>Aggregate direct stats, then fold in child stats with per-hop decay.</li>
             <li>Smooth the ratio so volume alone cannot fake expertise.</li>
@@ -1043,15 +1063,15 @@ Quora (LLD)  ·  UML Class Diagram
           <ol>
             <li><strong>Cascaded Score Calculations</strong>:
               <ol type="a">
-                <li>A reader upvotes an Answer in child topic <code>TypeScript</code>.</li>
+                <li>A reader upvotes an answer in child topic <code>TypeScript</code>.</li>
                 <li>The system adds to the author's direct upvote counts for <code>TypeScript</code>.</li>
                 <li>When computing expertise for parent topic <code>Programming</code> or grandparent <code>Technology</code>, the system queries child statistics recursively, applying a 50% decay factor per hop: <code>childScore * 0.5</code>.</li>
               </ol>
             </li>
             <li><strong>Feed Ranking Score</strong>:
               <ol type="a">
-                <li>Load all active questions matching user's interested topics.</li>
-                <li>Calculate urgency weight: <code>(followers * 3.0 + views * 0.2) / (hoursElapsed + 2.0)^1.2</code>.</li>
+                <li>Load all questions the user has not answered that match their interested topics and are not marked as duplicates.</li>
+                <li>Calculate urgency weight with <code>{"(followers * 3.0 + views * 0.2) / (hoursElapsed + 2.0)^1.2"}</code>.</li>
                 <li>Fetch maximum user expertise across all topics tagged on the question.</li>
                 <li>Compute final rank: <code>(maxExpertise * 10) + urgency</code>.</li>
               </ol>
@@ -1067,12 +1087,13 @@ Quora (LLD)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Ensuring high-concurrency read/write operations when generating feeds and upvoting:
+            Answers and votes arrive while feeds are being built, so each shared structure has a specific guard. The Java blueprint uses the strongest guards, the Python blueprint uses reentrant locks, and the TypeScript blueprint relies on the single-threaded event loop.
           </p>
           <ul>
             <li><strong>CopyOnWriteArrayList for Answers</strong>: Allows concurrent iteration of answers when checking if a user has answered a question, ensuring zero concurrent modification errors during writes.</li>
-            <li><strong>Atomic Vote Increments</strong>: Volatile counters and synchronized increments guarantee vote additions aren't lost when multiple users simultaneously upvote the same answer.</li>
-            <li><strong>Feed Caching & Pre-computing</strong>: Pre-aggregates topic upvote statistics so feeds can be assembled on-demand with minimal database joins.</li>
+            <li><strong>Atomic Vote Increments</strong>: In Java the counters are <code>volatile</code> and the increment methods are <code>synchronized</code>, so no upvote is lost when users upvote the same answer together. In Python each <code>Answer</code> and <code>Question</code> has its own lock.</li>
+            <li><strong>Concurrent Maps and Services</strong>: Java keeps topics and per-user answers in <code>ConcurrentHashMap</code> and <code>CopyOnWriteArrayList</code>, while the Python services hold a reentrant lock around reads and writes. Expertise is recomputed on every feed request, so there is no cache to invalidate.</li>
+            <li><strong>Known Limitation</strong>: Scores read counters that can change mid-request, so a feed is a consistent snapshot of the structure but not of every vote count.</li>
           </ul>
         </div>
       ),
@@ -1113,8 +1134,7 @@ Quora (LLD)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> treats a topic and its subtree uniformly during expertise rollup.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the title-similarity formula used for duplicate detection.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps tree storage, expertise math, duplicate checks and feed ranking in separate classes.</li>
           </ul>
         </div>
       ),
@@ -1186,18 +1206,18 @@ function Simulator() {
   ]);
 
   // Form states
-  const [selectedFeedUserId, setSelectedFeedUserId] = useState<string>("u1");
-  const [newQuestionTitle, setNewQuestionTitle] = useState<string>("");
-  const [newQuestionBody, setNewQuestionBody] = useState<string>("");
-  const [newQuestionAuthorId, setNewQuestionAuthorId] = useState<string>("u2");
-  const [newQuestionTopicIds, setNewQuestionTopicIds] = useState<string[]>(["ts"]);
+  const [selectedFeedUserId, setSelectedFeedUserId] = useState("u1");
+  const [newQuestionTitle, setNewQuestionTitle] = useState("");
+  const [newQuestionBody, setNewQuestionBody] = useState("");
+  const [newQuestionAuthorId, setNewQuestionAuthorId] = useState("u2");
+  const [newQuestionTopicIds, setNewQuestionTopicIds] = useState(["ts"]);
 
-  const [newAnswerContent, setNewAnswerContent] = useState<string>("");
-  const [newAnswerAuthorId, setNewAnswerAuthorId] = useState<string>("u1");
-  const [answeringQuestionId, setAnsweringQuestionId] = useState<string>("q2");
+  const [newAnswerContent, setNewAnswerContent] = useState("");
+  const [newAnswerAuthorId, setNewAnswerAuthorId] = useState("u1");
+  const [answeringQuestionId, setAnsweringQuestionId] = useState("q2");
 
-  const [newTopicName, setNewTopicName] = useState<string>("");
-  const [newTopicParentId, setNewTopicParentId] = useState<string>("");
+  const [newTopicName, setNewTopicName] = useState("");
+  const [newTopicParentId, setNewTopicParentId] = useState("");
 
   const [simulatedTimeOffset, setSimulatedTimeOffset] = useState<number>(0);
 
@@ -1575,7 +1595,7 @@ function Simulator() {
                   <strong>⚠️ Potential Duplicate Detected (Jaccard match):</strong>
                   {potentialDuplicates.map(item => (
                     <div key={item.question.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "4px" }}>
-                      <span>&ldquo;{item.question.title}&rdquo; ({(item.score * 100).toFixed(0)}% match)</span>
+                      <span>“{item.question.title}” ({(item.score * 100).toFixed(0)}% match)</span>
                       <button
                         type="button"
                         onClick={() => handleMergeDuplicate(item.question.id, "primary-dup")}
@@ -1698,7 +1718,7 @@ function Simulator() {
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               {personalizedFeed.length === 0 ? (
                 <div style={{ textAlign: "center", color: "#94a3b8", fontSize: "0.85rem", padding: "20px" }}>
-                  No matches in user&apos;s interested topics, or all questions are already answered.
+                  No matches in the user’s interested topics, or all questions are already answered.
                 </div>
               ) : (
                 personalizedFeed.map(item => {
@@ -1794,7 +1814,7 @@ function Simulator() {
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                   {getSuggestedExperts(answeringQuestionId).length === 0 ? (
-                    <div style={{ fontSize: "0.75rem", color: "#64748b" }}>No matching experts with scores &gt; 0.</div>
+                    <div style={{ fontSize: "0.75rem", color: "#64748b" }}>No matching experts with a positive score.</div>
                   ) : (
                     getSuggestedExperts(answeringQuestionId).map(item => (
                       <div key={item.user.id} style={{
@@ -1822,7 +1842,7 @@ function Simulator() {
             {answeringQuestionId ? (
               <div className="stack-sm">
                 <div style={{ fontSize: "0.85rem", color: "#38bdf8", fontWeight: "bold" }}>
-                  Answering: &ldquo;{questions.find(q => q.id === answeringQuestionId)?.title}&rdquo;
+                  Answering: “{questions.find(q => q.id === answeringQuestionId)?.title}”
                 </div>
                 <form onSubmit={handleAddAnswer} style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" }}>
                   <div style={{ display: "flex", gap: "8px" }}>

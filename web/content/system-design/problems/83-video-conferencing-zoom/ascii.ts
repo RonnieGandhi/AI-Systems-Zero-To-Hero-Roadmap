@@ -67,7 +67,7 @@ export const architectureAscii = `
 │        │ • ICE / NAT      │        │ US East ↔ EU West ↔ APAC             │                      │
 │        │ • TURN fallback  │        │ SFU to SFU relay                     │                      │
 │        │   when direct    │        │ Each stream crosses a region once    │                      │
-│        │   path fails     │        │ 30 Mbps vs 870 Mbps direct example   │                      │
+│        │   path fails     │        │ 60 vs 600 Mbps one-SFU example       │                      │
 │        │ • Edge PoPs      │        └──────────────────────────────────────┘                      │
 │        └────────┬─────────┘                                                                      │
 │                 │ TURN relay path only when direct ICE fails                                     │
@@ -139,7 +139,7 @@ export const architectureAscii = `
 │  Join: REST token → WebSocket → SDP / ICE → SFU endpoint → UDP / SRTP                            │
 │  NAT failure: direct ICE path → TURN relay at edge                                               │
 │  SFU failure: heartbeat miss < 3 sec → standby → ICE restart ~1 to 2 sec → rejoin                │
-│  Quality: client metrics every 5 sec → Kafka → ClickHouse → alerts / regional analysis           │
+│  Quality: clients 5 sec → SFU batch per meeting 10 sec → Kafka → ClickHouse → alerts             │
 │  Recording: SFU recording bot → local chunks → S3 → transcode → searchable transcript            │
 │  E2EE 1:1: client encryption → SFrame → SFU routes using RTP headers without decrypting media    │
 │  Scale: 10M meetings × 2 signals/sec = 20M signaling messages/sec                                │

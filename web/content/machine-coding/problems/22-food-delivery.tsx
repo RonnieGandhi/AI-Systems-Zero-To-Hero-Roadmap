@@ -197,7 +197,7 @@ class HighestRatedDriverStrategy implements DeliveryAssignmentStrategy {
         for (Driver d : drivers) {
             if (d.isAvailable()) {
                 double dist = d.getLocation().distanceTo(order.getRestaurantLocation());
-                if (dist < 10.0 && d.getRating() > maxRating) { // within 10km limit
+                if (dist < 10.0 && d.getRating() > maxRating) { // within 10 coordinate units
                     maxRating = d.getRating();
                     selected = d;
                 }
@@ -593,14 +593,52 @@ export const content: ProblemContent = {
     patterns: [
       { pattern: "Strategy", where: "`NearestDriverStrategy` and `HighestRatedDriverStrategy` implement `DeliveryAssignmentStrategy`, swapped at runtime with `setStrategy()`." },
       { pattern: "Observer", where: "`CustomerNotifier` and `RestaurantNotifier` receive `onOrderStatusChanged` on every valid `Order` status change." },
-      { pattern: "Forward-only status guard", where: "`Order.updateStatus()` accepts only the next ordinal, so skips and regressions are rejected." },
     ],
-    keyIdea: "Separate selecting a driver from claiming one. The strategy scan is read-only and lock-free, so it may offer one driver to two orders. An atomic `Driver.acquire()` picks the winner and the loser retries or falls back.",
+    keyIdea: "Separate selecting a driver from claiming one. The strategy scan is read-only and lock-free, so it may offer one driver to two orders. An atomic `Driver.acquire()` picks the winner and the loser is told no driver was claimed, and a retry queue is an extension.",
     hazard: "Double-booking one driver across concurrent orders. `Driver.acquire()` flips `isAvailable` under that driver's own `ReentrantLock` and returns false to every loser. `Order.updateStatus()` runs under a per-order lock.",
     extensions: [
       "Score drivers by distance and rating together in a third `DeliveryAssignmentStrategy` with a weighted formula.",
       "On a failed `acquire()`, queue the order and retry it when `Driver.release()` frees someone, instead of reporting no driver.",
       "Add a cancel path that releases the driver with `Driver.release()`, outside the forward-only status guard.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two orders place at once and both strategies pick the same nearby driver. Who wins and what happens to the loser?",
+        answer: "NearestDriverStrategy.findDriver only reads isAvailable, so both orders can get the same Driver back. Then Driver.acquire flips isAvailable under that driver's ReentrantLock, so exactly one call returns true. The loser skips assignDriver and updateStatus, prints no drivers available, and its Order stays PLACED. There is no retry today, so the loser is stuck until someone resubmits. That is the main gap to name.",
+        level: "senior",
+      },
+      {
+        question: "Fix the lost order. How do you retry without busy waiting?",
+        answer: "Keep a queue of PLACED orders in FoodDeliveryService. On a failed acquire or a null from findDriver, add the order to the queue. Call a drain method from Driver.release, so a freed driver is matched to the oldest waiting order through the same strategy and acquire pair. The cost is a new lock around the queue, and release must happen on delivery or cancel, which no current code path does yet, so a driver would stay unavailable forever.",
+        level: "staff",
+      },
+      {
+        question: "Add a weighted strategy that scores distance and rating together. What do you touch?",
+        answer: "Write a WeightedDriverStrategy that implements DeliveryAssignmentStrategy and returns the best scored driver from the same list. Register it with setStrategy. FoodDeliveryService.placeOrder, Driver and Order stay unchanged. The failure mode is mixing units, since distanceTo returns raw coordinate units and rating is 0 to 5, so normalise both before weighting. HighestRatedDriverStrategy already hard codes a 10 unit radius, so decide whether the new strategy shares it.",
+        level: "senior",
+      },
+      {
+        question: "Order.updateStatus only allows the next ordinal. What does that break, and how do you add cancel?",
+        answer: "The check next.ordinal equals status.ordinal plus one means no skipping and no going back, which suits the happy path. Cancel needs a CANCELLED status that is not on the ordinal chain, so add a separate cancel method on Order. It takes the order lock, sets the state, notifies observers, and calls assignedDriver.release. Keeping it outside updateStatus preserves the forward only guard. The risk is cancelling after DELIVERED, so reject that case.",
+        level: "senior",
+      },
+      {
+        question: "The strategy list is a CopyOnWriteArrayList and drivers move constantly. What goes stale?",
+        answer: "Driver.setLocation writes a plain field with no lock, and the strategy reads getLocation without one, so the read can be slightly old, and the location is not guaranteed visible across threads. For ranking this is tolerable since acquire is the real guard. At 10x drivers, scanning every driver per order is O(n) and the whole list is scanned each time. Use a geo grid or spatial index to pull candidates near the restaurant before running the strategy.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the double booking race deterministically?",
+        answer: "Create one Driver and two Orders, and use a fake strategy that always returns that driver, so the race does not depend on distances. Start two threads from a CountDownLatch that both call placeOrder. Assert exactly one order ended CONFIRMED with getAssignedDriver set, the other is PLACED with a null driver, and driver.isAvailable is false. Run the loop many times, since a missing acquire fails only sometimes.",
+        level: "senior",
+      },
+      {
+        question: "Why Strategy for matching instead of subclassing FoodDeliveryService per policy?",
+        answer: "Subclassing ties one policy to one service type, so you cannot change it at runtime and you would copy placeOrder, acquire and notification wiring into each subclass. With DeliveryAssignmentStrategy, setStrategy swaps policy while the claim step stays shared and safe. The cost is that strategies only select and cannot claim, so a strategy that wants a reservation cannot get one. Also, setStrategy writes a plain field, so make it volatile if threads call it live.",
+        level: "staff",
+      },
     ],
   },
   title: "Food Delivery (Zomato-lite)",
@@ -619,7 +657,7 @@ export const content: ProblemContent = {
               <li><strong>Driver Proximity Strategies (Strategy Pattern)</strong>: Support switching algorithms such as nearest driver or highest rated driver dynamically at runtime.</li>
               <li><strong>Observer Notifications</strong>: Enable live subscribers (Customer Alerts, Kitchen Dashboards) to receive event triggers dynamically upon order status transitions.</li>
               <li><strong>Atomic Resource Booking</strong>: Prevent double driver assignments on overlapping concurrent customer orders using atomic checks.</li>
-              <li><strong>Real-Time ETA metrics</strong>: Calculate driver distances relative to target kitchens.</li>
+              <li><strong>Distance scoring</strong>: Calculate driver distance to the restaurant location for matching.</li>
             </ul>
           </section>
           <section>
@@ -734,7 +772,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
               Publishes live order lifecycle updates directly to multiple downstream notification triggers seamlessly (satisfies Open-Closed Principle).
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Driver</code> handles vehicle availability; <code>Order</code> tracks preparation status; <code>DeliveryAssignmentStrategy</code> resolves geospatial mapping coordinates.
+              <code>Driver</code> owns its availability flag, <code>Order</code> owns its status lifecycle, and <code>DeliveryAssignmentStrategy</code> implementations only choose a candidate.
             </li>
           </ul>
         </div>
@@ -753,7 +791,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
             <li>Selection is read-only: it picks a candidate but does not reserve anyone, so the scan can stay lock-free and fast.</li>
           </ol>
           <h3>Claim-Then-Commit</h3>
-          <p>The aha moment is splitting selection from acquisition. A strategy may hand the same nearby driver to two orders at once, so the winner is decided by an atomic <code>acquire()</code> that flips availability under a lock. Only the order that wins the flag keeps the driver; the loser treats the failed claim as "no driver" and retries or falls back. This check-then-act guarded by the driver&rsquo;s own lock is what makes double-booking impossible even under heavy concurrency.</p>
+          <p>The aha moment is splitting selection from acquisition. A strategy may hand the same nearby driver to two orders at once, so the winner is decided by an atomic <code>acquire()</code> that flips availability under a lock. Only the order that wins the flag keeps the driver, and the loser is left in PLACED with no driver (a retry queue is a natural extension). This check-then-act guarded by the driver&rsquo;s own lock is what makes double-booking impossible even under heavy concurrency.</p>
           <h3>Forward-Only Status Guard</h3>
           <p>Order status may only advance by exactly one step. The update compares the requested status against the current ordinal plus one and rejects anything else, so skips and regressions are structurally blocked rather than merely discouraged.</p>
         </div>
@@ -770,14 +808,14 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
             <li>Customer completes checkout: <code>placeOrder(restaurantId, restaurantLocation)</code>.</li>
             <li>Instantiate new <code>Order</code> in status PLACED and attach event observers.</li>
             <li>Invoke matching strategy: <code>findDriver(order, activeDrivers)</code>.</li>
-            <li>Strategy analyzes active coordinates, selecting the closest/highest-rated qualified driver.</li>
+            <li>The strategy scans available drivers and selects the closest or the highest-rated qualified one.</li>
             <li>Attempt atomic acquisition: <code>candidate.acquire()</code>.
               <ol type="a">
                 <li>If success, assign candidate ID to order, advance order status to CONFIRMED.</li>
-                <li>Otherwise, place order in assignment queue for retry cycles.</li>
+                <li>Otherwise, log that no driver is available. The order stays PLACED and a retry queue is an extension.</li>
               </ol>
             </li>
-            <li>Kitchen prepares order, and the driver signals status updates as the order moves from PREPARING to PICKED_UP and then to DELIVERED.</li>
+            <li>Later calls to <code>updateStatus</code> advance the order one step at a time through PREPARING, PICKED_UP and DELIVERED. The blueprint driver stops after CONFIRMED.</li>
           </ol>
         </div>
       ),
@@ -789,11 +827,12 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            The major concurrency vulnerability is the driver double-booking race:
+            The major concurrency vulnerability is the driver double-booking race.
           </p>
           <ul>
-            <li><strong>Compare-And-Swap (CAS) Driver Acquisition</strong>: Guard <code>isAvailable</code> updates behind synchronized locks to ensure only one order can claim a driver at a time.</li>
-            <li><strong>Fine-Grained Order Locks</strong>: Update order metrics under isolated locks per order id rather than utilizing full database level locks.</li>
+            <li><strong>Lock-guarded driver claim</strong>: <code>Driver.acquire()</code> checks and flips <code>isAvailable</code> under the driver&rsquo;s own lock (a <code>ReentrantLock</code> in Java and a <code>threading.Lock</code> in Python), so only one order can claim a driver. The strategy scan reads availability without a lock, which is why the claim must be re-checked.</li>
+            <li><strong>Per-order lock</strong>: <code>Order.updateStatus()</code> and <code>assignDriver()</code> run under that order&rsquo;s own lock, so concurrent transitions cannot skip a step. Observers are notified while it is held.</li>
+            <li><strong>Service collections</strong>: Java uses a <code>CopyOnWriteArrayList</code> for drivers and a <code>ConcurrentHashMap</code> for orders. The Python service locks <code>add_driver</code>, <code>set_strategy</code> and order registration but scans <code>drivers</code> without the lock. The TypeScript blueprint is single-threaded and needs none of this.</li>
           </ul>
         </div>
       ),

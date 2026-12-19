@@ -17,18 +17,18 @@ export const architectureAscii = `
 │           │                   │ - velocity    │                   │    │
 │    ┌──────▼──────┐            │   breach      │                   │    │
 │    │ Redis       │            │ - amount      │                   │    │
-│    │ (real-time  │            │   threshold   │                   │    │
-│    │  features:  │            └───────┬───────┘                   │    │
-│    │  velocity,  │                    │                           │    │
-│    │  device     │            ┌───────▼───────────────────────────▼──┐ │
-│    │  history,   │            │ Decision Aggregator                  │ │
-│    │  geo)       │            │ final = 0.5*xgb + 0.3*ae + 0.2*rules │ │
+│    │ (features:  │            │   threshold   │                   │    │
+│    │  velocity   │            └───────┬───────┘                   │    │
+│    │   (inline   │                    │                           │    │
+│    │   ZADD),    │            ┌───────▼───────────────────────────▼──┐ │
+│    │  device     │            │ Decision Aggregator                  │ │
+│    │  history,   │            │ final = 0.5*xgb + 0.3*ae + 0.2*graph │ │
 │    │             │            │                                      │ │
-│    │ ClickHouse  │            │ < 0.3: ALLOW   0.3-0.7: REVIEW       │ │
-│    │ (historical │            │ > 0.7: BLOCK                         │ │
-│    │  features:  │            └──────┬──────┬──────┬─────────────────┘ │
-│    │  30d avg,   │                   │      │      │                   │
-│    │  patterns)  │                   │      │      │                   │
+│    │  geo, graph │            │ < 0.3: ALLOW   0.3-0.7: REVIEW       │ │
+│    │  risk, 30d  │            │ > 0.7: BLOCK (rules only tighten)    │ │
+│    │   aggregates│            └──────┬──────┬──────┬─────────────────┘ │
+│    │   (nightly  │                   │      │      │                   │
+│    │  Spark load)│                   │      │      │                   │
 │    └─────────────┘                   ▼      ▼      ▼                   │
 │                                    ALLOW  REVIEW  BLOCK                │
 └──────────────────────────────────────│──────│──────│───────────────────┘
@@ -48,9 +48,9 @@ export const architectureAscii = `
 │          │ Service     │           │ Updater     │  │ (ClickHouse │   │
 │          │ (analyst    │           │ (Flink:     │  │  model perf,│   │
 │          │  dashboard, │           │  update     │  │  precision/ │   │
-│          │  review     │           │  real-time  │  │  recall per │   │
-│          │  queue,     │           │  features   │  │  category)  │   │
-│          │  decisions) │           │  in Redis)  │  └─────────────┘   │
+│          │  review     │           │  device,    │  │  recall per │   │
+│          │  queue,     │           │  merchant,  │  │  category)  │   │
+│          │  decisions) │           │  location)  │  └─────────────┘   │
 │          └──────┬──────┘           └─────────────┘                    │
 │                 │                                                     │
 │          ┌──────▼──────┐           ┌────────────────────┐             │
@@ -59,18 +59,21 @@ export const architectureAscii = `
 │          │ (analyst    │           │ - Spark feature    │             │
 │          │  decisions  │           │   engineering      │             │
 │          │  -> labeled │           │ - XGBoost retrain  │             │
-│          │  training   │           │ - A/B test new vs  │             │
-│          │  data)      │           │   old model        │             │
-│          └─────────────┘           │ - Auto-deploy if   │             │
-│                                    │   metrics improve  │             │
+│          │  training   │           │ - Shadow 3 days,   │             │
+│          │  data)      │           │   1% canary, ramp  │             │
+│          └─────────────┘           │ - Auto-rollback if │             │
+│                                    │   block rate > 2x  │             │
 │                                    └────────────────────┘             │
+│  NIGHTLY BATCH LANE (Spark, about 4 h, off the payment path):         │
+│  graph build -> Louvain rings -> flagged members -> Redis graph:risk  │
+│  30-day aggregates -> Redis user_hist                                 │
 │                                                                       │
 │  DATA STORES:                                                         │
 │  ┌──────────┐ ┌────────┐ ┌───────┐ ┌───────────┐ ┌────────┐           │
 │  │PostgreSQL│ │ Redis  │ │ Kafka │ │ ClickHouse│ │ S3     │           │
-│  │(rules,   │ │(real-  │ │(all   │ │(historical│ │(model  │           │
-│  │ cases,   │ │ time   │ │events)│ │ events,   │ │ artif- │           │
-│  │ decisions│ │ feat-  │ │       │ │ features) │ │ acts)  │           │
+│  │(rules,   │ │(real-  │ │(all   │ │(decisions │ │(model  │           │
+│  │ cases,   │ │ time   │ │events)│ │ and model │ │ artif- │           │
+│  │ decisions│ │ feat-  │ │       │ │ history)  │ │ acts)  │           │
 │  │ feedback)│ │ ures)  │ │       │ │           │ │        │           │
 │  └──────────┘ └────────┘ └───────┘ └───────────┘ └────────┘           │
 └───────────────────────────────────────────────────────────────────────┘

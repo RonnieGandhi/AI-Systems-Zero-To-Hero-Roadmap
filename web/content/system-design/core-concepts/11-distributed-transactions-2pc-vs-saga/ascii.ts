@@ -14,12 +14,12 @@ export const diagram1 = `
         │         │
         └─ any NO / timeout ──► ABORT all (release locks)
 
-  Risk: coordinator crash after PREPARE leaves workers blocked until timeout/recovery.`;
+  Risk: coordinator crash after PREPARE leaves YES-voters in doubt, holding locks until recovery.`;
 
 export const diagram2 = `
                  Saga Execution & Compensation Flow
 
-   Success path (orchestrated):
+   Success path (event-driven):
    ┌──────────────┐  OrderCreated   ┌──────────────┐  PaymentOK   ┌──────────────┐
    │  Order Svc   │──────────────►│ Payment Svc  │─────────────►│ Inventory Svc│
    └──────────────┘               └──────────────┘              └──────────────┘

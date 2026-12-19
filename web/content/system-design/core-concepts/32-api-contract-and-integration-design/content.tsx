@@ -58,7 +58,7 @@ const tableContractTraits = [
   },
   {
     trait: "GraphQL contracts",
-    detail: "Schema-first SDL that makes nullable against non-null fields explicit, deprecates fields via the @deprecated directive, and caps query depth and complexity to prevent N+1 resolver storms.",
+    detail: "Schema-first SDL that makes nullable against non-null fields explicit, deprecates fields via the @deprecated directive, caps query depth and complexity to bound the cost of a single request, and batches resolver lookups (for example with a DataLoader) to avoid N+1 query storms.",
   },
 ];
 const tableTradeoffs = [
@@ -227,7 +227,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">📬 Webhook Delivery Gaps</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A partner endpoint is down for 10 minutes, so order-shipped events are lost with a fire-and-forget POST.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Persist outbound events in a queue, retry with exponential backoff, expose GET /events for manual replay, and sign payloads with HMAC so partners can verify authenticity.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Persist outbound events in a queue, retry with exponential backoff, expose GET /webhooks/events for manual replay, and sign payloads with HMAC so partners can verify authenticity.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -263,7 +263,7 @@ export const content: ConceptContent = {
               <li><strong>Third parties integrate</strong>, where you publish OpenAPI, webhook schemas, and sandbox environments.</li>
               <li><strong>Jobs exceed 2 seconds</strong>, where you return a 202 with a job resource instead of blocking the HTTP connection.</li>
               <li><strong>Lists exceed 10k rows</strong>, where you use cursor pagination and optional export-to-file async endpoints.</li>
-              <li><strong>Breaking changes ship</strong>, where you bump the version, add a deprecation header, and give a minimum 90-day sunset for public APIs.</li>
+              <li><strong>Breaking changes ship</strong>, where you bump the version, add a deprecation header, and give a long sunset window for public APIs (90 days or more is a common policy, not a standard).</li>
             </ul>
           </div>
         </div>
@@ -307,16 +307,16 @@ export const content: ConceptContent = {
           <p className="text-sm">Never hold a TCP connection open for minutes, because load balancers and mobile networks will kill it.</p>
 
           <h3>Batch APIs with Partial Success</h3>
-          <p className="text-sm">Importing 500 users in one request should not fail entirely because row 237 has an invalid email. Return <strong>207 Multi-Status</strong> or 200 with a per-item result array:</p>
+          <p className="text-sm">Importing 500 users in one request should not fail entirely because row 237 has an invalid email. Return <strong>207 Multi-Status</strong> (defined by WebDAV in RFC 4918) or a plain 200 with a per-item result array. The <code>index</code> field below is zero-based, so index 236 is row 237:</p>
           <CodeBlock language="json" code={`{
   "succeeded": 498,
   "failed": 2,
   "results": [
-    { "index": 236, "status": "ok", "id": "usr_991" },
-    { "index": 237, "status": "error", "code": "INVALID_EMAIL" }
+    { "index": 235, "status": "ok", "id": "usr_991" },
+    { "index": 236, "status": "error", "code": "INVALID_EMAIL" }
   ]
 }`} />
-          <p className="text-sm">Cap batch size server-side (e.g., max 100 items) and document throughput limits so clients chunk large imports themselves.</p>
+          <p className="text-sm">Cap batch size server-side (e.g., max 1,000 items) and document throughput limits so clients chunk larger imports themselves.</p>
 
           <h3>Webhook Security &amp; Delivery Guarantees</h3>
           <ul className="list-disc pl-4 text-xs space-y-1">

@@ -638,6 +638,50 @@ export const content: ProblemContent = {
       "Replace the single 1 BTC check with a chain of approval handlers for limits, AML/KYC and multi-sig, each able to stop a payout.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Different coins need different confirmation depths. What do you change?",
+        answer: "DepositMonitor has one static TARGET_CONFIRMATIONS and passes it into DepositTransaction.incrementConfirmations. I would add an asset field to DepositTransaction and a small map from asset to depth held by DepositMonitor, then pass the right depth per transaction. The state machine in TransactionStatus stays the same. The cost is that ExchangeWalletSystem also holds a single pair of balances, so a second asset needs a hot and cold pair per asset, otherwise one coin would sweep against another coin's cap.",
+        level: "senior",
+      },
+      {
+        question: "Two withdrawals of 6 BTC arrive together for a user holding 9 BTC. What happens and how do you fix it?",
+        answer: "requestWithdrawal reads the balance with getOrDefault, checks it, then writes with put, and the method is not synchronized. Both threads read 9 and both store 3, so 12 BTC is promised. A deposit confirming in the gap can also be overwritten by that put. I would replace the three steps with one compute on userBalances that returns the reduced value only when funds suffice, or take a lock per user. The reserve and the request insert would still be two steps, so a crash needs a ledger.",
+        level: "staff",
+      },
+      {
+        question: "The same block event is delivered twice or by two threads. What breaks?",
+        answer: "registerDeposit is safe because seenTxHashes.add returns false for a repeat. The transition is not safe. onNewBlockMined checks the pending status, calls incrementConfirmations, then asks whether the deposit is confirmed now. A second thread arriving just after the flip also sees CONFIRMED and credits userBalances and the hot wallet again. I would make the transition a compare and set that returns true only for the thread that changed the status, and credit only on true. Duplicate block delivery still needs a block height check.",
+        level: "staff",
+      },
+      {
+        question: "approveManualWithdrawal pulls from cold when hot is short. What is wrong with that path?",
+        answer: "It runs three wallet calls in a row. debitHotWallet fails, withdrawFromCold moves funds, then debitHotWallet is called again and its result is ignored. Each call is atomic but the sequence is not, so another thread can spend the pulled liquidity first, and the request still ends COMPLETED without a payout. Two reviewers can also both pass the pending check. I would add one synchronized method on ExchangeWalletSystem that tops up and debits together, and check the returned boolean before setting COMPLETED.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the sweep rule and the cap deterministically?",
+        answer: "ExchangeWalletSystem has no clock or threads in the sweep, so the test is pure arithmetic. Start with hot 2.0 and cold 98.0, call creditHotWallet with 9.0, and expect hot 2.0 and cold 107.0 because the excess is balance minus 2.0 and not minus the 10.0 cap. A credit that lands exactly on 10.0 must not sweep, since the check is a strict greater than. For the race, ten threads call debitHotWallet with 0.5 against a 2.0 float and exactly four must succeed.",
+        level: "senior",
+      },
+      {
+        question: "Why does the code use double for balances, and what would you change?",
+        answer: "userBalances, hotWalletBalance and DepositTransaction.amount are all double, so repeated additions and subtractions drift, and a comparison like hotWalletBalance less than amount can fail by a rounding error. Money should be a long count of satoshis or a BigDecimal. The change touches every class that handles an amount, but the guards in ExchangeWalletSystem stay as they are. The cost is a unit conversion at the boundary, and one wrong scale factor would be a far worse bug than the drift.",
+        level: "senior",
+      },
+      {
+        question: "The service restarts or runs on several nodes. What breaks in DepositMonitor?",
+        answer: "seenTxHashes and activeDeposits live in memory, so a restart forgets every hash, and a chain scanner that replays old blocks creates fresh deposits that credit users a second time. Two nodes would each keep their own set. I would persist deposits with a unique key on transaction hash and output index, make the move to CONFIRMED a conditional update, and credit only when one row changed. The cost is a database write per block per pending deposit, which batching can reduce.",
+        level: "staff",
+      },
+      {
+        question: "Why model withdrawal review as a threshold check and not a chain of handlers?",
+        answer: "The blueprint has one rule, over 1 BTC goes to PENDING_MANUAL_AUDIT, plus one fallback when debitHotWallet fails, so the check inside WithdrawalRequest and requestWithdrawal is the simplest thing that works. A chain of handlers for limits, AML and multi signature makes sense once there are three or more independent rules that can each stop a payout. The refactor is to move the check out of the WithdrawalRequest constructor, because a constructor that decides status makes new rules hard to add and to test in isolation.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Crypto Exchange",
   order: 95,
   sections: [
@@ -730,7 +774,7 @@ Crypto Exchange  ·  UML Class Diagram
         <div className="stack-md">
           <p>An exchange must credit deposits only when they are irreversible, keep most funds offline where thieves cannot reach them, and still pay out instantly for ordinary amounts. Three mechanisms make that possible.</p>
           <h3>Confirmation Counting</h3>
-          <p>A blockchain deposit is not final the instant it appears; a shallow transaction can be orphaned by a chain reorganization. The monitor therefore holds each deposit as pending and increments its confirmation count on every mined block, crediting the user only once it reaches a target depth such as six. The aha moment is that treating block arrival as an event stream turns reversibility risk into a simple counter threshold.</p>
+          <p>A blockchain deposit is not final the instant it appears, because a shallow transaction can be orphaned by a chain reorganization. The monitor therefore holds each deposit as pending and increments its confirmation count on every mined block, crediting the user only once it reaches a target depth such as six. The aha moment is that treating block arrival as an event stream turns reversibility risk into a simple counter threshold.</p>
           <h3>Hot And Cold With Auto-Sweep</h3>
           <p>Keeping all funds in an online hot wallet is convenient and dangerous. The system keeps only a small working float hot and sweeps the rest to an offline cold vault. On every credit it checks the hot balance against a cap, and any excess above a base float is moved to cold automatically. This bounds the amount an attacker could ever drain from the online surface.</p>
           <h3>Withdrawal Gating And Replenishment</h3>

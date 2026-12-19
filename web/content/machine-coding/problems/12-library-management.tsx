@@ -71,6 +71,15 @@ class Book {
         return reservationQueue.poll();
     }
 
+    // Removes the queue head only when it is the requesting member.
+    public synchronized boolean claimReservation(String memberId) {
+        if (memberId.equals(reservationQueue.peek())) {
+            reservationQueue.poll();
+            return true;
+        }
+        return false;
+    }
+
     public synchronized boolean hasReservations() {
         return !reservationQueue.isEmpty();
     }
@@ -150,8 +159,7 @@ class LibraryService {
             if (book.getStatus() == BookStatus.AVAILABLE) {
                 book.setStatus(BookStatus.LOANED);
             } else if (book.getStatus() == BookStatus.RESERVED) {
-                String nextInLine = book.pollReservation();
-                if (memberId.equals(nextInLine)) {
+                if (book.claimReservation(memberId)) {
                     book.setStatus(BookStatus.LOANED);
                 } else {
                     return false;
@@ -249,6 +257,13 @@ export interface PenaltyStrategy {
   calculateFine(daysOverdue: number): number;
 }
 
+export class StandardPenaltyStrategy implements PenaltyStrategy {
+  constructor(private readonly dailyRate: number) {}
+  public calculateFine(daysOverdue: number): number {
+    return daysOverdue * this.dailyRate;
+  }
+}
+
 export class PremiumPenaltyStrategy implements PenaltyStrategy {
   constructor(private readonly dailyRate: number) {}
   public calculateFine(daysOverdue: number): number {
@@ -278,6 +293,15 @@ export class Book {
 
   public pollReservation(): string | undefined {
     return this.reservationQueue.shift();
+  }
+
+  // Removes the queue head only when it is the requesting member.
+  public claimReservation(memberId: string): boolean {
+    if (this.reservationQueue[0] === memberId) {
+      this.reservationQueue.shift();
+      return true;
+    }
+    return false;
   }
 
   public hasReservations(): boolean {
@@ -338,8 +362,7 @@ export class LibraryService {
     if (book.status === BookStatus.AVAILABLE) {
       book.status = BookStatus.LOANED;
     } else if (book.status === BookStatus.RESERVED) {
-      const next = book.pollReservation();
-      if (next === memberId) {
+      if (book.claimReservation(memberId)) {
         book.status = BookStatus.LOANED;
       } else {
         return false;
@@ -429,6 +452,13 @@ class PenaltyStrategy:
     def calculate_fine(self, days_overdue: int) -> float:
         pass
 
+class StandardPenaltyStrategy(PenaltyStrategy):
+    def __init__(self, daily_rate: float):
+        self.daily_rate = daily_rate
+
+    def calculate_fine(self, days_overdue: int) -> float:
+        return days_overdue * self.daily_rate
+
 class PremiumPenaltyStrategy(PenaltyStrategy):
     def __init__(self, daily_rate: float):
         self.daily_rate = daily_rate
@@ -462,6 +492,14 @@ class Book:
                 return self.reservation_queue.pop(0)
             return None
 
+    def claim_reservation(self, member_id: str) -> bool:
+        # Removes the queue head only when it is the requesting member.
+        with self._lock:
+            if self.reservation_queue and self.reservation_queue[0] == member_id:
+                self.reservation_queue.pop(0)
+                return True
+            return False
+
     def has_reservations(self) -> bool:
         with self._lock:
             return len(self.reservation_queue) > 0
@@ -493,6 +531,10 @@ class Member:
         with self._lock:
             self.active_loans.append(loan)
 
+    def add_fine(self, amount: float):
+        with self._lock:
+            self.unpaid_fines += amount
+
     def remove_loan(self, loan: Loan):
         with self._lock:
             self.active_loans = [l for l in self.active_loans if l.book_isbn != loan.book_isbn]
@@ -523,8 +565,7 @@ class LibraryService:
             if book.status == BookStatus.AVAILABLE:
                 book.status = BookStatus.LOANED
             elif book.status == BookStatus.RESERVED:
-                next_member = book.poll_reservation()
-                if next_member == member_id:
+                if book.claim_reservation(member_id):
                     book.status = BookStatus.LOANED
                 else:
                     return False
@@ -563,7 +604,7 @@ class LibraryService:
 
         target_loan.return_date = return_time_override
         fine = target_loan.calculate_fine(return_time_override, self.penalty_strategy)
-        member.unpaid_fines += fine
+        member.add_fine(fine)
         member.remove_loan(target_loan)
 
         with book._lock:
@@ -612,15 +653,53 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Strategy", where: "`PenaltyStrategy` swaps flat `StandardPenaltyStrategy` and tiered `PremiumPenaltyStrategy` without touching the return flow." },
-      { pattern: "Lazy penalty calculation", where: "`Loan.calculateFine` runs only on return, so no nightly job bumps fines on untouched books." },
-      { pattern: "FIFO reservation queue", where: "`Book.reservationQueue` holds waiting members, and a return marks the book RESERVED for the head." },
+      { pattern: "Fine-grained locking", where: "`synchronized (book)` guards the status check, the flip to LOANED and the reservation claim per book." },
     ],
     keyIdea: "Compute fines lazily on return. `Loan.calculateFine` converts the overdue gap to whole days and hands it to the `PenaltyStrategy`. A returned book with waiters becomes RESERVED for the queue head instead of AVAILABLE.",
-    hazard: "Two members checking out the last copy. The status check, the flip to LOANED and the reservation poll all run inside `synchronized (book)`, so locking is per book and other titles proceed in parallel.",
+    hazard: "Two members checking out the last copy. The status check, the flip to LOANED and the reservation claim all run inside `synchronized (book)`, so locking is per book and other titles proceed in parallel.",
     extensions: [
       "Support several copies per ISBN with a copy entity, so status and loans are tracked per copy.",
       "Notify the reserved head on return and expire the hold after a deadline so the queue keeps moving.",
       "Add a grace period or per-loan fine cap as a new `PenaltyStrategy`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two members check out the last copy at the same time. How does the code decide the winner, and is the fine check inside that guard?",
+        answer: "LibraryService.checkoutBook() wraps the status check and the flip to LOANED in synchronized (book). The same monitor is used by the synchronized methods in Book, so claimReservation() runs under it too. The first member sees AVAILABLE and flips it. The second sees LOANED and returns false. The unpaid fines check happens before the lock, so a fine added by a concurrent return can be missed once. That is a soft limit and acceptable here.",
+        level: "senior",
+      },
+      {
+        question: "Bob reserved a book while Alice had it. Alice returns it and Carol tries to check it out before Bob. What happens?",
+        answer: "returnBook() sees hasReservations() and sets the status to RESERVED. When Carol calls checkoutBook(), the status is RESERVED, so the code calls book.claimReservation(Carol). That only polls the queue when Carol is the head, so it returns false and checkout is rejected. Bob's claim succeeds and moves the status to LOANED. The cost is that a hold never expires, so an absent Bob blocks the book forever.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the tiered fine without waiting 22 days?",
+        answer: "returnBook() already takes returnTimeOverride, and Loan.calculateFine() uses it as the end time. The demo checks out a book, then returns it 22 days later, which is 8 days overdue, and expects 5 times 2 plus 3 times 4 equals 22 dollars from PremiumPenaltyStrategy. Better still, replace System.currentTimeMillis() in checkoutBook() with a Clock, so the due date is also controlled and a test can set any issue time.",
+        level: "senior",
+      },
+      {
+        question: "Spot a race in returnBook(). What happens if the same return is submitted twice at once?",
+        answer: "returnBook() takes a snapshot from member.getActiveLoans() and finds the loan outside any lock, so two concurrent calls can both find the same Loan. Both then call member.addFine(), so the fine is charged twice, and removeLoan() runs twice. Fix it by making the find and removeLoan() one atomic step on Member that returns the Loan or null, and only the caller that gets it continues to the fine and the book status update.",
+        level: "staff",
+      },
+      {
+        question: "We need several copies of one title. Which classes change and what is the new failure mode?",
+        answer: "Book mixes the title with one status and one queue. Split it into a Book for the title and a BookCopy with its own BookStatus, and keep one reservation queue on the Book. Loan then points to a copy id. checkoutBook() would pick a free copy and lock that copy, not the title. The new failure is two members reserving against a pool, so the queue head must claim any copy that frees up, under a lock that covers both.",
+        level: "staff",
+      },
+      {
+        question: "Why is the fine a PenaltyStrategy and not a field computed inside Loan?",
+        answer: "StandardPenaltyStrategy and PremiumPenaltyStrategy differ only in how days overdue turns into money. Loan.calculateFine() converts the gap to whole days and delegates, so the return flow never changes when the policy does. LibraryService takes the strategy in its constructor, so the choice is one injection. The limit is that the strategy gets only days, so a rule that depends on the member type would need a wider input or a per member strategy.",
+        level: "senior",
+      },
+      {
+        question: "What breaks if this service runs on several machines behind a load balancer?",
+        answer: "synchronized (book) and the in memory books and members maps are per process, so two nodes can each lend the last copy. Move status to a database row and make checkout an update such as SET status = LOANED WHERE isbn = ? AND status = AVAILABLE, and treat zero rows changed as a rejection. The reservation queue needs a table ordered by created time, and claimReservation() becomes a delete of the head row by that member.",
+        level: "staff",
+      },
     ],
   },
   title: "Library Management System",
@@ -635,7 +714,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Dynamic Book Search</strong>: Filter books by Title, Author, or ISBN index configurations.</li>
+              <li><strong>Book Lookup</strong>: Books live in an ISBN-keyed registry, and title or author search is a straightforward extension over it.</li>
               <li><strong>Checkout and Return</strong>: Support checkout and return pipelines including automatic penalty fine audits.</li>
               <li><strong>FIFO Book Reservations</strong>: Per-book reservation queues holding copies for waiting list members in FIFO order.</li>
               <li><strong>Outstanding Fine Blocks</strong>: Block member book checkouts if total unpaid fines exceed configurable limits (e.g. $50).</li>
@@ -644,7 +723,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Explicit Boundaries (Out-of-Scope)</h3>
             <ul>
-              <li><strong>No Real Physical Locker Interfacing</strong>: Hardware scanners, shelf location tags, or physical locker triggers are mocked behind clean API classes.</li>
+              <li><strong>No Real Physical Locker Interfacing</strong>: Hardware scanners, shelf location tags and physical locker triggers are mocked behind clean API classes.</li>
               <li><strong>No External Payment Gateway</strong>: Overdue fine payments are resolved internally on account sheets rather than integrating with card processors.</li>
             </ul>
           </section>
@@ -657,7 +736,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns the book and member registries and delegates fine maths to a pluggable penalty strategy. A member holds active loans and a running fine balance, a book carries its status and a FIFO reservation queue, and each loan knows how to compute its own overdue fine. Every field and method mirrors the code blueprint.</p>
+          <p>The service owns the book and member registries and delegates fine maths to a pluggable penalty strategy. A member holds active loans and a running fine balance, a book carries its status and a FIFO reservation queue, and each loan knows how to compute its own overdue fine. The diagram shows the main fields and methods of the code blueprint.</p>
           <AsciiDiagram diagram={`
 Library Management System  ·  UML Class Diagram
 ================================================================================================
@@ -687,7 +766,7 @@ Library Management System  ·  UML Class Diagram
   │ - reservationQueue: Queue<String>    │          ├────────────────────────────┤                            ┊
   ├──────────────────────────────────────┤          │ + addLoan(l): void         │                            ┊
   │ + reserveMember(id): void  «sync»    │          │ + addFine(amt): void       │                            ┊
-  │ + pollReservation(): String  «sync»  │          └──────────────┬─────────────┘                            ┊
+  │ + claimReservation(id): bool «sync»  │          └──────────────┬─────────────┘                            ┊
   └──────────────────────────────────────┘                         │                                          ┊
                                                                    │                                          ┊
                                                                    │                                          ┊
@@ -710,6 +789,7 @@ Library Management System  ·  UML Class Diagram
                                                ├──────────────────────────────────────┤
                                                │ - bookIsbn: String                   │
                                                │ - memberId: String                   │
+                                               │ - issueDate: long                    │
                                                │ - dueDate: long                      │
                                                │ - returnDate: long                   │
                                                ├──────────────────────────────────────┤
@@ -747,13 +827,13 @@ Library Management System  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Fine Policy)</strong>:
-              Decouples dynamic penalty calculators (standard flat rate vs. premium tiered multipliers) from checkout logs, satisfying the Open-Closed Principle (OCP).
+              Decouples the penalty calculators (a standard flat rate and a premium tiered multiplier) from the return flow, which satisfies the Open-Closed Principle (OCP).
             </li>
-            <li><strong>Lazy Penalty Calculator Pattern</strong>:
-              Instead of running background cron schedulers to increment fines daily, overdue penalties are resolved lazily on book return actions, preventing redundant CPU cycles.
+            <li><strong>Lazy Fine Calculation (a technique, not a GoF pattern)</strong>:
+              Instead of running a background scheduler that increments fines daily, overdue penalties are resolved on book return, which avoids redundant work.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Book</code> tracks individual cell parameters. <code>Loan</code> computes overdue date penalties. <code>LibraryService</code> controls checkout operations.
+              <code>Book</code> tracks its status and reservation queue. <code>Loan</code> computes overdue date penalties. <code>LibraryService</code> orchestrates checkout, reservation and return.
             </li>
           </ul>
         </div>
@@ -774,7 +854,7 @@ Library Management System  ·  UML Class Diagram
           </p>
           <h3>Fair hand-off through a FIFO reservation queue</h3>
           <p>
-            When a loaned book is wanted by others, each requester joins a first-in-first-out queue on that book. On return, if anyone is waiting, the book moves to RESERVED and the head of the queue gets the right to check it out next, which prevents a popular title from being grabbed by whoever happens to poll first. Only when the queue is empty does the book fall back to AVAILABLE.
+            When a loaned book is wanted by others, each requester joins a first-in-first-out queue on that book. On return, if anyone is waiting, the book moves to RESERVED and the head of the queue gets the right to check it out next, which prevents a popular title from being grabbed by whoever arrives first. A member who is not at the head cannot check the book out and the queue is left untouched. Only when the queue is empty does the book fall back to AVAILABLE.
           </p>
           <ol>
             <li>On return, set the loan&rsquo;s return date and ask its strategy for the fine, then add it to the member&rsquo;s balance.</li>
@@ -793,11 +873,11 @@ Library Management System  ·  UML Class Diagram
           <h3>Checkout Pipeline</h3>
           <ol>
             <li>Member triggers <code>checkoutBook(memberId, isbn)</code>.</li>
-            <li>Check member fine standing (block if &gt; $50).</li>
+            <li>Check member fine standing and block the checkout if fines exceed $50.</li>
             <li>Acquire exclusive book lock:
               <ol type="a">
                 <li>If book is AVAILABLE, set status to LOANED.</li>
-                <li>If book is RESERVED, poll reservation queue. If next member matches requesting member, set status to LOANED; else return false.</li>
+                <li>If book is RESERVED, poll reservation queue. Atomically claim the reservation, which removes the queue head only if it is the requesting member. On a match set status to LOANED, otherwise return false and leave the queue untouched.</li>
               </ol>
             </li>
             <li>Build new <code>Loan</code>, add to member record list, release lock, and return true.</li>
@@ -815,8 +895,8 @@ Library Management System  ·  UML Class Diagram
             When multiple members attempt to check out the final available copy of a popular book simultaneously, race conditions can cause double lending:
           </p>
           <ul>
-            <li><strong>Fine-Grained Monitor Locks</strong>: Wrap status validations and reservation queue polling in synchronized blocks or thread Mutexes per-book, allowing operations on different books to run in parallel.</li>
-            <li><strong>Concurrent Collections</strong>: House system directories in thread-safe <code>ConcurrentHashMap</code> to prevent state leaks.</li>
+            <li><strong>Fine-Grained Monitor Locks</strong>: Wrap the status check and the reservation claim in a synchronized block (Java) or a per-book lock (Python) so operations on different books run in parallel. The TypeScript version relies on the single-threaded event loop, and the Python <code>RLock</code> mirrors Java&rsquo;s reentrant monitor.</li>
+            <li><strong>Concurrent Collections</strong>: House system directories in thread-safe <code>ConcurrentHashMap</code> so concurrent registrations are safe.</li>
           </ul>
         </div>
       ),
@@ -827,7 +907,7 @@ Library Management System  ·  UML Class Diagram
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Highly robust reference designs showing lazy fine calculation, FIFO reservations, and per-book locking in Java, TypeScript, and Python.</p>
+          <p>Highly robust reference designs showing lazy fine calculation, FIFO reservations and per-book locking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
             typescript={typescriptCode}

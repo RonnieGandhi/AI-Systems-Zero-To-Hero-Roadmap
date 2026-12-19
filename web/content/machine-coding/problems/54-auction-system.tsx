@@ -270,17 +270,17 @@ public class Main {
         Auction macbook = new Auction("auc-101", "Macbook Pro M4", 1500.0, 1000.0, start, end, 500L, 50.0);
         processor.addAuction(macbook);
 
-        // 1. Threaded high-frequency bidding
+        // 1. Worker-thread bidding (each task is awaited so the printed order is deterministic)
         System.out.println("\\n--- Simulating High Frequency Bids ---");
         ExecutorService executor = Executors.newFixedThreadPool(3);
-        
+
         executor.submit(() -> {
             try {
                 processor.processBid("auc-101", "Alice", 1100.0);
             } catch (Exception e) {
                 System.out.println("Alice error: " + e.getMessage());
             }
-        });
+        }).get();
 
         executor.submit(() -> {
             try {
@@ -288,7 +288,7 @@ public class Main {
             } catch (Exception e) {
                 System.out.println("Bob error: " + e.getMessage());
             }
-        });
+        }).get();
 
         executor.submit(() -> {
             try {
@@ -297,7 +297,7 @@ public class Main {
             } catch (Exception e) {
                 System.out.println("Charlie error: " + e.getMessage());
             }
-        });
+        }).get();
 
         executor.shutdown();
         executor.awaitTermination(1, TimeUnit.SECONDS);
@@ -312,11 +312,10 @@ public class Main {
 
         // 3. Last second bid to test anti-sniping extension
         System.out.println("\\n--- Dynamic Sniping Trigger ---");
-        long mockLastSecond = macbook.getEndTime() - 100; // inside 500ms sniping window
-        System.out.println("Current end time: " + macbook.getEndTime() + ", Mock bid time: " + mockLastSecond);
-        
-        // Wait briefly to let the real clock approach the end time
-        Thread.sleep(1500);
+        System.out.println("Current end time: " + macbook.getEndTime());
+
+        // Wait until the real clock is inside the 500ms sniping window
+        Thread.sleep(1600);
         try {
             System.out.println("Placing high bid from Dave to outbid Charlie...");
             processor.processBid("auc-101", "Dave", 1900.0);
@@ -772,7 +771,7 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Observer", where: "`BidObserver.onBidAccepted()` and `onAuctionClosed()` feed dashboards, alerts and payment without coupling them to `BidProcessor`." },
-      { pattern: "Strategy", where: "Bidding rules such as English, sealed-bid or Dutch could swap in behind the processor." },
+      { pattern: "Facade", where: "`BidProcessor` is the one entry point, hiding locking, proxy resolution and anti-sniping." },
     ],
     keyIdea: "A standing `ProxyBid` auto-counters one `bidIncrement` above a challenger, up to its hidden `maxAmount`, so the visible price tracks the second-highest willingness to pay. A bid inside the closing window pushes `endTime` out, which defeats sniping.",
     hazard: "Thousands of bids at close. Each `Auction` owns a `ReentrantLock` serializing its highest-bid and proxy updates, and validation rejects any bid below highest plus increment first. `endTime` is volatile so extensions are seen at once.",
@@ -780,6 +779,45 @@ export const content: ProblemContent = {
       "Add a scheduler that calls `closeAuction()` at `endTime` and re-arms its timer whenever anti-sniping extends the deadline.",
       "Dispatch observer callbacks through a queue outside the auction lock so slow listeners cannot stall bidding.",
       "Shard `auctions` across nodes by auction id so each lock stays local to one owner.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two bidders submit the same amount at the same instant. Who wins and what stops both from winning?",
+        answer: "Both calls reach processBid and queue on the Auction ReentrantLock. The first one in sets currentHighestBid. The second then computes minRequired as the new highest plus bidIncrement, fails the amount check and gets an IllegalArgumentException. So exactly one wins, and the order is whoever got the lock first. There is no fairness guarantee, because the lock is not constructed fair, so arrival order at the server is not strictly honored.",
+        level: "senior",
+      },
+      {
+        question: "Right now the auction uses System.currentTimeMillis inside processBid. What is the problem and the fix?",
+        answer: "processBid, registerProxyBid and applyAntiSniping all read the wall clock directly, so tests must sleep, as Main does with Thread.sleep(1600), and they are flaky. I would inject a Clock interface into BidProcessor and pass now into the private helpers. A test can then set the time to one millisecond before endTime, place a bid, and assert extendEndTime ran. The cost is one more constructor argument and a fake clock in tests.",
+        level: "senior",
+      },
+      {
+        question: "A proxy bid of 1800 exists and a newcomer bids 1900. What does the current price become and is it right?",
+        answer: "In processBid the newcomer branch sets the highest bid to the full amount, 1900, and clears activeProxyBid. In a real proxy auction the price would be only the proxy max plus bidIncrement, 1850, because the newcomer should pay just enough. So the blueprint overcharges the winner. This is a pricing defect worth stating in an interview. The fix is to store the bid at min(amount, proxyMax plus increment) while keeping amount as the new proxy max.",
+        level: "staff",
+      },
+      {
+        question: "Observers run while the auction lock is held. What can go wrong and how do you change it?",
+        answer: "notifyBidAccepted and the onAuctionClosed loop in closeAuction both run inside the lock, so a slow listener such as payment or email blocks every bidder on that auction. A listener that calls back into processBid would also re-enter the lock. I would collect events in a local list inside the lock and dispatch them to an executor after unlock. The cost is that observers may see events slightly later and in a possibly different order across auctions.",
+        level: "staff",
+      },
+      {
+        question: "Who closes an auction when endTime passes and nobody is bidding?",
+        answer: "Nobody. closeAuction is only called by the caller, and processBid merely rejects late bids using now greater than endTime. So an idle auction stays open forever and the winner is never notified. I would add a ScheduledExecutorService that calls closeAuction at endTime. Since applyAntiSniping can push endTime out, the timer must be re armed after each extension, and closeAuction should recheck the time under the lock to ignore a stale firing.",
+        level: "senior",
+      },
+      {
+        question: "How would this scale to 100 thousand live auctions across many servers?",
+        answer: "The auctions ConcurrentHashMap and each ReentrantLock are local to one process, so two servers handling the same auction would break the highest bid rule. I would shard by auction id so one owner serves all bids for an auction, which keeps the lock local and cheap. State such as currentHighestBid is persisted with a version check. The cost is rebalancing on failure and a short pause while a new owner loads state.",
+        level: "staff",
+      },
+      {
+        question: "Why a per auction lock instead of a single lock on BidProcessor or lock free compare and set on the highest bid?",
+        answer: "A single processor lock would make unrelated auctions wait on each other. A compare and set on currentHighestBid alone would not cover the proxy update, anti sniping extension and closed flag, which all must change together. A per Auction lock covers that group and lets different auctions run in parallel. The tradeoff is that a hot auction is serialized, which is acceptable because ordering of bids on one item matters.",
+        level: "senior",
+      },
     ],
   },
   title: "Auction System",
@@ -816,7 +854,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The processor coordinates auctions and notifies observers. Each auction holds its current highest bid, an optional active proxy bid, a per-auction lock, and a mutable end time for anti-sniping. Field and method names mirror the code blueprint.</p>
+          <p>The processor coordinates auctions and notifies observers. Each auction holds its current highest bid, an optional active proxy bid, a per-auction lock, and a mutable end time for anti-sniping. Field and method names mirror the Java blueprint (the TypeScript and Python versions name the highest-bid setter <code>updateHighestBid</code>).</p>
           <AsciiDiagram diagram={`
 Auction System  ·  UML Class Diagram
 ================================================================================================================
@@ -844,7 +882,7 @@ Auction System  ·  UML Class Diagram
   │ - activeProxyBid: ProxyBid                        │
   │ - lock: ReentrantLock                             │
   ├───────────────────────────────────────────────────┤
-  │ + updateHighestBid(b)                             │
+  │ + setCurrentHighestBid(b)                         │
   │ + extendEndTime(t)                                │
   └───────────────────────────────────────────────────┘
 
@@ -870,7 +908,7 @@ Auction System  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Observer Pattern</strong>: Used to decouple the core bid processor from peripheral notifications, audit trails, and live analytics dashboards.</li>
-            <li><strong>Strategy Pattern</strong>: Enables swappable bidding rules (e.g., standard incremental vs. sealed-bid vs. Dutch auctions).</li>
+            <li><strong>Facade Pattern</strong>: <code>BidProcessor</code> gives callers three simple operations while hiding per-auction locking, proxy resolution, and anti-sniping behind them.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples <code>BidProcessor</code> (rules and synchronization) from <code>Auction</code> (state and schema).</li>
           </ul>
         </div>
@@ -886,7 +924,7 @@ Auction System  ·  UML Class Diagram
           <h3>Proxy Bidding Reveals Only What It Must</h3>
           <p>Each bidder can register a hidden maximum. When a challenger bids, the standing proxy automatically counters at just one increment above the challenger, never revealing its true ceiling. The aha moment is that the visible price is driven by the second-highest willingness to pay, not the winner&rsquo;s: the leader pays only enough to stay ahead. Only when a challenger exceeds the proxy&rsquo;s maximum does the proxy lose and the challenger take the lead, which is exactly the eBay dynamic that makes sniping pointless against a sufficiently high proxy.</p>
           <h3>Anti-Sniping Extends The Clock</h3>
-          <p>If an accepted bid lands inside the closing window, the auction pushes its end time forward by that window. This guarantees every serious bidder a chance to respond, converting a race-the-clock game into a true contest of maximum willingness to pay. The end time is mutable and volatile precisely so this extension is visible immediately to all threads.</p>
+          <p>If an accepted bid lands inside the closing window, the auction pushes its end time out to one full window from the moment of that bid. This guarantees every serious bidder a chance to respond, converting a race-the-clock game into a true contest of maximum willingness to pay. The end time is mutable and volatile precisely so this extension is visible immediately to all threads.</p>
           <h3>Correctness Under A Thundering Herd</h3>
           <p>At closing time thousands of bids may arrive at once. A per-auction lock serializes updates to that auction&rsquo;s highest bid and proxy state, so increments are never skipped or double-applied, while different auctions proceed in parallel. Validation rejects any bid below the current highest plus the increment before any state changes, keeping the invariant that the highest bid only ever rises.</p>
           <ol>
@@ -915,7 +953,7 @@ Auction System  ·  UML Class Diagram
               </ul>
             </li>
             <li>The processor evaluates the time remaining. If it falls inside the sniping window, the end time shifts dynamically.</li>
-            <li>Observers are updated in a decoupled non-blocking fashion.</li>
+            <li>Observers are notified synchronously through the <code>BidObserver</code> interface while the auction lock is still held, so each listener should return quickly.</li>
           </ol>
         </div>
       ),
@@ -927,12 +965,13 @@ Auction System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing correct, non-overlapping updates under thundering herd closing moments:
+            Correct, non-overlapping updates matter most in the thundering herd at closing time, so the design uses these mechanisms:
           </p>
           <ul>
-            <li><strong>Per-Auction Locks</strong>: Using synchronized blocks (Java), thread locks (Python), or state-level locks (TypeScript) per individual auction to avoid globally blocking the processor.</li>
-            <li><strong>Atomic Reference CAS</strong>: Using Atomic CAS techniques for lightweight state switches of <code>currentHighestBid</code>.</li>
-            <li><strong>Volatile Time Boundaries</strong>: Ensuring end-time extensions are visible across all worker threads immediately via memory barriers (volatile fields).</li>
+            <li><strong>Per-Auction Locks</strong>: Java gives each <code>Auction</code> a <code>ReentrantLock</code> that <code>processBid</code>, <code>registerProxyBid</code>, and <code>closeAuction</code> hold for the whole read-modify-write. Python uses one <code>threading.Lock</code> per auction in the same way. Different auctions never block each other.</li>
+            <li><strong>Concurrent Containers</strong>: Java keeps observers in a <code>CopyOnWriteArrayList</code> and auctions in a <code>ConcurrentHashMap</code>. Python guards registration with a processor-level lock.</li>
+            <li><strong>Volatile Time Boundaries</strong>: <code>endTime</code> and <code>isClosed</code> are volatile in Java so extensions and closure are visible to all worker threads immediately.</li>
+            <li><strong>Documented Limitation</strong>: The TypeScript blueprint is single-threaded and each <code>processBid</code> runs to completion without awaiting, so it needs no lock. Observers are called while the auction lock is held, so a slow listener stalls that auction (see the quick card extensions for queue-based dispatch).</li>
           </ul>
         </div>
       ),
@@ -968,7 +1007,7 @@ Auction System  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> broadcasts bid and close events.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps bidding rules such as English, sealed, or Dutch.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade</Link> gives callers one simple entry point over proxy resolution and anti-sniping.</li>
           </ul>
         </div>
       ),

@@ -1,51 +1,46 @@
 export const architectureAscii = `
 ┌──────────────────────────────────────────────────────────────────┐
-│  REAL-TIME SERVING (< 10ms per prediction)                       │
+│  SERVING PATH (p99 < 10ms: 2ms features, 5ms model, 3ms other)   │
 │                                                                  │
-│  Ad Request → Feature Retrieval (Redis, < 2ms)                   │
-│             → Feature Assembly (user + ad + context features)    │
-│             → Model Inference (ONNX/TensorRT, < 5ms)             │
-│             → Return P(click) score                              │
+│  Bid request from a DSP: 1 user, ~200 candidate ads              │
 │                                                                  │
-│  Model: Gradient Boosted Trees (LightGBM) or Deep & Cross Network│
-│  Features (~100):                                                │
-│    User: age, gender, interests, past CTR, session depth         │
-│    Ad: category, advertiser, creative size, historical CTR       │
-│    Context: page category, time of day, device, geo              │
-│    Cross: user_interest x ad_category (interaction features)     │
+│  1. User features: 1 Redis read (< 2ms). Ad features: local cache│
+│  2. Stage 1 LightGBM scores 200 candidates (~1ms, CPU)           │
+│  3. Stage 2 DCN re-ranks the top 50 (~4ms, GPU, batched)         │
+│  4. Set position = 1, apply isotonic calibration, return p_click │
+│                                                                  │
+│  Other 3ms: in-DC network hop, parse, calibration, serialize     │
+│  Stage 2 skipped if > 3ms already used. Champion + challenger    │
+│  models stay warm in memory on every host                        │
 └──────────────────────────────────────────────────────────────────┘
 
 ┌──────────────────────────────────────────────────────────────────┐
-│  FEATURE STORE                                                   │
+│  FEATURE STORE (Redis Cluster, 1B users x 2 KB = 2 TB)           │
 │                                                                  │
-│  Offline (Batch):                                                │
-│  - Spark/Hive: compute user-level features daily                 │
-│  - Historical CTR per user-ad_category, click patterns           │
-│  - Write to Redis / DynamoDB                                     │
+│  ~500 primaries (~4 GB each) + 1 replica each. Reads: 50M/s      │
 │                                                                  │
-│  Online (Real-time):                                             │
-│  - Flink: streaming features (session clicks, recency)           │
-│  - Write to Redis (TTL: 1 hour)                                  │
+│  Batch (Spark, daily): long-term fields, key TTL 48h             │
+│  Stream (Flink, from Kafka): session fields, single writer per   │
+│  user because topics are partitioned by user_id                  │
+│  Session fields older than 1 hour are ignored at read time       │
 │                                                                  │
-│  Training ↔ Serving consistency:                                 │
-│  - Same feature pipeline code for training and serving           │
-│  - Feature store ensures no training-serving skew                │
+│  Down or missing: population-median defaults + 60s local cache   │
 └──────────────────────────────────────────────────────────────────┘
 
 ┌──────────────────────────────────────────────────────────────────┐
-│  TRAINING PIPELINE (Daily)                                       │
+│  FEEDBACK AND TRAINING (daily base, hourly delta)                │
 │                                                                  │
-│  1. Click logs (Kafka → S3) → training data                      │
-│  2. Label: clicked=1, not_clicked=0 (with attribution window)    │
-│  3. Feature engineering (Spark): join click logs with features   │
-│  4. Train model (LightGBM / DNN)                                 │
-│  5. Calibration: isotonic regression to match predicted vs actual│
-│  6. Evaluation: AUC, LogLoss, calibration plot                   │
-│  7. A/B deploy: shadow mode → 1% canary → 50% → 100%             │
+│  Topics (key user_id, 256 partitions): ad-impressions,           │
+│  click-events, prediction-logs (0.1% sample)                     │
 │                                                                  │
-│  Challenge: Class imbalance (CTR ~1%, 99% negative)              │
-│  Solution: Negative downsampling + weight correction             │
+│  1. 2.5M impressions/s, features logged for a 10% hash sample    │
+│  2. Label join: click within 30 min of the impression            │
+│  3. Keep all positives, 1-in-10 negatives (~2.4B rows/day)       │
+│  4. Train LightGBM / DCN, then fit isotonic calibration          │
+│  5. Gates: AUC, log loss, ECE, PSI (drift) vs champion           │
+│  6. Deploy: shadow 1% -> canary 5% -> 50% -> 100%                │
+│  7. Hourly delta model blended in: 0.7 base + 0.3 delta          │
 │                                                                  │
-│  Kafka topics: ad-impressions, click-events, prediction-logs     │
+│  Challenge: CTR ~1%, so 99% of rows are negatives                │
 └──────────────────────────────────────────────────────────────────┘
 `;

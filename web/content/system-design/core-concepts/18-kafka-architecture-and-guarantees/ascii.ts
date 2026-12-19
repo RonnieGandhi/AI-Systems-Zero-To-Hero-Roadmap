@@ -73,4 +73,4 @@ export const diagram6 = `
 Consumer group rebalance (consumer joins or crashes):
   Steady state:          Rebalance in progress:       Resumed:
   C1→P0  C2→P1  C3→P2    ALL partitions REVOKED       C1→P0,P1  C2→P2
-  (processing)           (stop-the-world pause)       (new assignment)`;
+  (processing)           (eager protocol pause)       (new assignment)`;

@@ -164,7 +164,7 @@ class ExpenseService {
     public List<Transaction> getTransactions() { return new ArrayList<>(transactions); }
 
     public Map<Category, Double> getCategorySummaries() {
-        Map<Category, Double> summaries = new HashMap<>();
+        Map<Category, Double> summaries = new EnumMap<>(Category.class); // enum order keeps the printed breakdown deterministic
         for (Transaction tx : transactions) {
             summaries.put(tx.getCategory(), summaries.getOrDefault(tx.getCategory(), 0.0) + tx.getAmount());
         }
@@ -505,6 +505,45 @@ export const content: ProblemContent = {
       "Monthly rollover: key budgets by month so `spent` restarts when the month changes.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Users want budgets that reset every month. What do you change in this design?",
+        answer: "Today Budget keeps one cumulative spent field and ExpenseService.budgets is keyed only by Category, so spending never restarts. I would key the map by Category plus a month value, and create the Budget lazily inside addTransaction from the transaction date. Old months stay readable for reports. The cost is more Budget objects and a decision about which month limit applies when no limit was set for the new month.",
+        level: "senior",
+      },
+      {
+        question: "The warning alert fires on every expense after 85 percent. How do you make it fire once per band?",
+        answer: "addTransaction calls notifyObservers whenever percentage is at least 85, so each later expense alerts again. I would store a lastAlertedBand on Budget and have addExpense return both the new total and whether a band was crossed, all under the same ReentrantLock. Then only the thread that crosses the band notifies. This also fixes the known case where two threads crossing together both alert, at the price of a slightly richer return value.",
+        level: "senior",
+      },
+      {
+        question: "Two threads post expenses for FOOD at the same moment. What is guarded and what is not?",
+        answer: "Budget.addExpense adds under a ReentrantLock and returns the new total, so no update is lost and each caller computes its percentage from its own returned value. What is not guarded is the pair of steps in addTransaction. The transaction is appended to the CopyOnWriteArrayList before the budget changes, so getCategorySummaries can briefly disagree with the budget. Also getSpent reads the double without the lock, so it can be stale.",
+        level: "senior",
+      },
+      {
+        question: "setBudget is called again for FOOD with a new limit. What happens to the money already spent?",
+        answer: "setBudget does budgets.put with a brand new Budget, so spent resets to zero and past FOOD transactions are no longer counted against it. That is a real defect for a limit change. The fix is to make limit mutable under the same lock, or to have setBudget call computeIfPresent and replace only the limit. Another option is rebuilding spent from the transactions list for the current month, which costs one scan.",
+        level: "staff",
+      },
+      {
+        question: "How would this behave with 10 million transactions per user or many app servers?",
+        answer: "getCategorySummaries scans the whole in-memory list on each call and the list is lost on restart. Many servers also each hold their own Budget, so the lock no longer protects the total. I would move transactions to a store with an index on category and month, and make the budget update an atomic increment in the database. Observers then run from an event after commit. Cost is network latency and eventual alert delivery.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the 85 and 100 percent alerts deterministically?",
+        answer: "Register a fake BudgetObserver that records calls, set FOOD to 100, and post fixed amounts through addTransaction so totals are exactly 87.5 then 107.5. Assert one warning then one critical call with the expected percentages. Use amounts that are binary friendly, because Budget uses double and values like 0.1 can drift. For the race, run two threads with a latch and assert the final spent equals the sum of all amounts.",
+        level: "senior",
+      },
+      {
+        question: "Why is categorization a Strategy and not a switch on merchant inside addTransaction?",
+        answer: "A switch would hard code the rules into ExpenseService, so every new rule means editing the posting path and its tests. With CategorizationStrategy and setCategorizationStrategy, a regex or learned classifier replaces MerchantKeywordStrategy without touching the service. One caveat is that MerchantKeywordStrategy returns the first keyword hit from a map, so overlap such as a merchant containing two keywords depends on map order. A chained strategy with explicit priority would fix it.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Expense Tracker",
   order: 40,
   sections: [
@@ -518,9 +557,9 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Categorized Expense Records</strong>: Create transaction logs supporting metadata details like amount, merchant info, and target date.</li>
-              <li><strong>Dynamic Category Assignment Rules</strong>: Auto-categorize entries by parsing merchant keywords or allow manual override tags.</li>
-              <li><strong>Monthly Budget Alarms</strong>: Monitor running costs and trigger warning alarms when monthly budgets are exceeded using the <em>Observer Pattern</em>.</li>
-              <li><strong>Expense Aggregators</strong>: Aggregate historical transaction lists into monthly sums and category breakdown lists.</li>
+              <li><strong>Dynamic Category Assignment Rules</strong>: Auto-categorize entries by matching merchant keywords. A transaction also exposes a category setter for manual overrides, though the service does not wrap it.</li>
+              <li><strong>Monthly Budget Alarms</strong>: Monitor the running spend per category and trigger warning and critical alarms as it nears and passes the budget limit, using the <em>Observer Pattern</em>. The blueprint keeps one running total per budget and leaves monthly rollover as an extension.</li>
+              <li><strong>Expense Aggregators</strong>: Aggregate the transaction list into a per-category total on demand.</li>
             </ul>
           </section>
           <section>
@@ -581,7 +620,7 @@ Expense Tracker  ·  UML Class Diagram
                                                                      └────────────────────────────────────┘
 
   AHA: addTransaction() categorizes via the strategy, then checks an O(1) running total
-  per Budget and alerts observers ONLY when crossing 85% (warning) or 100% (critical).
+  per Budget and alerts observers while the budget is at or above 85% (warning) or 100% (critical).
 
   Legend:   ◆── owns    ──▶ tracks/enforces/alerts    △── implements interface
 `} />
@@ -599,13 +638,10 @@ Expense Tracker  ·  UML Class Diagram
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <p>Two patterns carry the design, and both are visible in the blueprint classes.</p>
           <ul>
-            <li><strong>Strategy Pattern (Auto-Categorization)</strong>:
-              Decoupling category logic (Regex checkers, keyword lists) into a pluggable strategy allows new categorization rules to be added easily, satisfying Open-Closed Principle.
-            </li>
-            <li><strong>Observer Pattern (Budget Warnings)</strong>:
-              Registering notification and telemetry services as observers enables dynamic triggers (like warnings at 85% and alerts at 100%) without coupling billing engines directly to notifier logic.
-            </li>
+            <li><strong>Strategy Pattern (Auto-Categorization)</strong>: <code>CategorizationStrategy</code> hides the classification rule behind one method, and <code>ExpenseService</code> holds it through <code>setCategorizationStrategy</code>. A regex or model classifier can replace <code>MerchantKeywordStrategy</code> without changing the service, which satisfies the Open-Closed Principle.</li>
+            <li><strong>Observer Pattern (Budget Warnings)</strong>: <code>BudgetObserver</code> implementations register on the service and are called whenever a budget sits at or above 85 percent. The service never depends on how alerts are delivered, so telemetry or email observers can be added without editing it.</li>
           </ul>
         </div>
       ),
@@ -618,16 +654,16 @@ Expense Tracker  ·  UML Class Diagram
         <div className="stack-md">
           <p>An expense tracker looks simple, but two pieces of logic give it its value: turning a raw merchant string into a category, and rolling running totals up against budgets to fire alerts at the right moment.</p>
           <h3>Merchant To Category</h3>
-          <p>Classification is a strategy so the rule set can evolve. The default keyword strategy lowercases the merchant string and scans a keyword-to-category map, returning the first match and falling back to an others bucket. Because this is behind an interface, a smarter classifier, say a regex or model-based one, can replace it without changing a line of the service. The aha moment is that auto-categorization should never be hard-coded into the transaction flow; it is a policy that belongs in its own swappable unit.</p>
+          <p>Classification is a strategy so the rule set can evolve. The default keyword strategy lowercases the merchant string and scans a keyword-to-category map, returning the first match and falling back to an others bucket. Because this is behind an interface, a smarter classifier, say a regex or model-based one, can replace it without changing a line of the service. The aha moment is that auto-categorization should never be hard-coded into the transaction flow. It is a policy that belongs in its own swappable unit.</p>
           <h3>Incremental Totals Beat Re-summing</h3>
-          <p>A naive tracker would re-sum every transaction in a category to check a budget on each new expense, which is O(n) per insert. Instead each budget keeps a running spent total that is incremented atomically as transactions land, making the budget check O(1). The percentage of limit is computed from that running total, and observers are notified only when it crosses the warning band at eighty-five percent or the critical line at one hundred percent, so alerts fire exactly once per threshold rather than on every transaction.</p>
+          <p>A naive tracker would re-sum every transaction in a category to check a budget on each new expense, which is O(n) per insert. Instead each budget keeps a running spent total that is incremented under its own lock as transactions land, making the budget check O(1). The percentage of limit is computed from that running total. Observers are notified while it sits at or above eighty-five percent, with a critical message once it reaches one hundred percent. Every later transaction in that category alerts again, so firing once per band would need the last alerted band stored on the budget (listed under extensions).</p>
           <ol>
             <li>Auto-categorize the merchant through the strategy.</li>
-            <li>Append the transaction and increment its category&rsquo;s running total.</li>
-            <li>Recompute the percentage of the category budget consumed.</li>
-            <li>Notify observers if the warning or critical threshold is crossed.</li>
+            <li>Append the transaction and add its amount to the category budget&rsquo;s running total, if a budget exists.</li>
+            <li>Compute the percentage of the limit consumed from the total returned by the budget.</li>
+            <li>Notify observers when the percentage is at least 85, with a critical message from 100.</li>
           </ol>
-          <p>Category summaries for reporting are the one place a full aggregation runs, folding all transactions into a per-category map on demand, which keeps the write path fast and the read path flexible.</p>
+          <p>Category summaries for reporting are the one place a full aggregation runs, folding all transactions into a per-category map on demand, which keeps the write path fast and the read path flexible. Budgets here are cumulative and have no month key.</p>
         </div>
       ),
     },
@@ -641,11 +677,11 @@ Expense Tracker  ·  UML Class Diagram
           <ol>
             <li>Buyer registers new expense: <code>addTransaction(amount, merchant)</code>.</li>
             <li>Pass transaction details through pluggable category strategies to auto-classify categories.</li>
-            <li>Append transaction records to persistent memory lists.</li>
+            <li>Append the transaction to the in-memory list.</li>
             <li>Query budget monitors for the assigned category:
               <ol type="a">
-                <li>If a budget exists, update the spent count.</li>
-                <li>Compare totals: if spent amount exceeds the warning threshold (85%) or limit (100%), notify registered observers.</li>
+                <li>If a budget exists, add the amount to its spent total.</li>
+                <li>Compare totals. If the percentage spent is at least 85, notify registered observers, and a message of critical severity goes out once it reaches 100.</li>
               </ol>
             </li>
           </ol>
@@ -658,12 +694,11 @@ Expense Tracker  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            When multiple threads add transactions or query budget statuses concurrently:
-          </p>
+          <p>Several threads can post expenses at once, so the shared list and the per-category totals both need protection.</p>
           <ul>
-            <li><strong>Concurrent Collections</strong>: Store transactions in thread-safe collections (e.g., <code>CopyOnWriteArrayList</code>) to allow parallel read lookups during updates.</li>
-            <li><strong>Synchronized Budget Updates</strong>: Use locks inside budget monitors to prevent race conditions during spent updates.</li>
+            <li><strong>Transaction list</strong>: Java stores transactions in a <code>CopyOnWriteArrayList</code> and budgets in a <code>ConcurrentHashMap</code>, so readers never block writers. Python guards its list with a service lock, and TypeScript runs on a single thread.</li>
+            <li><strong>Budget totals</strong>: <code>Budget.addExpense</code> adds under its own lock (a <code>ReentrantLock</code> in Java, a <code>threading.Lock</code> in Python) and returns the new total. The percentage uses that returned value, so two parallel expenses cannot both read a stale total.</li>
+            <li><strong>Known limitation</strong>: Appending the transaction and updating the budget are two separate steps, so a summary read between them can briefly disagree with the budget. Two threads that cross a threshold together may also both alert.</li>
           </ul>
         </div>
       ),

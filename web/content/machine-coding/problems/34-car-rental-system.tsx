@@ -8,7 +8,7 @@ export const title = "Car Rental System";
 export const summary = "Design a concurrent Car Rental System featuring location-based fleet management, Strategy-based dynamic pricing policies, atomic reservations, dynamic return billing with late/damage fee assessments, and Observer alert systems.";
 export const category = "Marketplace";
 export const difficulty = 3;
-export const keyFocus = "Strategy Pattern, State Pattern, Concurrent Collections, Atomic Reference locks, Observer Notifications";
+export const keyFocus = "Strategy Pattern, Guarded State Transitions, Concurrent Collections, Atomic Reference, Observer Notifications";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -70,8 +70,10 @@ class Vehicle {
         return status.compareAndSet(VehicleStatus.RESERVED, VehicleStatus.RENTED);
     }
 
-    public void release(boolean needsMaintenance) {
-        status.set(needsMaintenance ? VehicleStatus.UNDER_MAINTENANCE : VehicleStatus.AVAILABLE);
+    // Only a RENTED vehicle can be returned, so a double return or a never-picked-up car is rejected.
+    public boolean release(boolean needsMaintenance) {
+        return status.compareAndSet(VehicleStatus.RENTED,
+                needsMaintenance ? VehicleStatus.UNDER_MAINTENANCE : VehicleStatus.AVAILABLE);
     }
 }
 
@@ -173,7 +175,7 @@ class CarRentalService {
         double mileage = pricing.calculateMileageFees(extraMiles);
 
         boolean needsMaint = damageFee > 1000.0;
-        v.release(needsMaint);
+        if (!v.release(needsMaint)) return null;
         notifyStatusChange(v.getId(), VehicleStatus.RENTED, v.getStatus());
 
         Invoice inv = new Invoice(reservationId, base, late, mileage, damageFee);
@@ -282,8 +284,11 @@ export class Vehicle {
     return false;
   }
 
-  public release(needsMaintenance: boolean): void {
+  // Only a RENTED vehicle can be returned, so a double return or a never-picked-up car is rejected.
+  public release(needsMaintenance: boolean): boolean {
+    if (this.status !== VehicleStatus.RENTED) return false;
     this.status = needsMaintenance ? VehicleStatus.MAINTENANCE : VehicleStatus.AVAILABLE;
+    return true;
   }
 }
 
@@ -358,7 +363,7 @@ export class CarRentalService {
     const mileage = pricing.calculateMileageFees(extraMiles);
 
     const needsMaint = damageFee > 1000.0;
-    v.release(needsMaint);
+    if (!v.release(needsMaint)) return null;
     this.notifyStatusChange(v.id, VehicleStatus.RENTED, v.status);
 
     const inv = new Invoice(resId, base, late, mileage, damageFee);
@@ -482,9 +487,13 @@ class Vehicle:
                 return True
             return False
 
-    def release(self, needs_maintenance: bool):
+    # Only a RENTED vehicle can be returned, so a double return or a never-picked-up car is rejected.
+    def release(self, needs_maintenance: bool) -> bool:
         with self._lock:
+            if self.status != VehicleStatus.RENTED:
+                return False
             self.status = VehicleStatus.MAINTENANCE if needs_maintenance else VehicleStatus.AVAILABLE
+            return True
 
 class Reservation:
     def __init__(self, res_id: str, user_id: str, vehicle: Vehicle, planned_days: int):
@@ -554,7 +563,8 @@ class CarRentalService:
         mileage = pricing.calculate_mileage_fees(extra_miles)
 
         needs_maint = damage_fee > 1000.0
-        v.release(needs_maint)
+        if not v.release(needs_maint):
+            return None
         self._notify_status_change(v.id, VehicleStatus.RENTED, v.status)
 
         inv = Invoice(res_id, base, late, mileage, damage_fee)
@@ -621,15 +631,59 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Strategy", where: "`RentalPricingStrategy` gives each category its own base, late and mileage math, as in `SedanPricingStrategy` and `SUVPricingStrategy`." },
-      { pattern: "State", where: "`VehicleStatus` moves through available, reserved, rented and under maintenance via guarded transitions on `Vehicle`." },
+      { pattern: "Atomic state machine", where: "`VehicleStatus` moves available, reserved, rented, maintenance only through compare-and-set methods on `Vehicle`, not State classes." },
       { pattern: "Observer", where: "`FleetObserver` receives status changes and low availability alerts, leaving the booking flow untouched." },
     ],
-    keyIdea: "The vehicle's status field is the lock. `reserve()` and `rent()` are compare-and-set transitions on an `AtomicReference`, so the state machine and the concurrency guard are one operation. The bill sums independent strategy calls plus a damage fee.",
-    hazard: "Two customers see the same car as available. `Vehicle.reserve()` runs `compareAndSet(AVAILABLE, RESERVED)`, so exactly one thread wins and the loser gets `false`.",
+    keyIdea: "The vehicle's status is its own guard. `reserve()`, `rent()` and `release()` are compare-and-set transitions on an `AtomicReference`, so each state change is one atomic step. The bill sums strategy calls plus a damage fee.",
+    hazard: "Two customers see the same car as available. `reserve()` runs `compareAndSet(AVAILABLE, RESERVED)`, so one thread wins. A second return of one rental is also rejected, because `release()` only succeeds from RENTED.",
     extensions: [
       "Date-range bookings: keep a reservation calendar per `Vehicle` so one car serves non-overlapping windows.",
       "Release a RESERVED vehicle back to AVAILABLE when pickup never happens within a timeout.",
       "Add a premium tier or insurance fee as another `RentalPricingStrategy` or invoice line.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does reserveVehicle take systemLock if Vehicle.reserve() is already a compareAndSet?",
+        answer: "The compareAndSet alone is enough to stop a double booking, because only one thread can move a vehicle from AVAILABLE to RESERVED. The lock covers the other steps around it. The stream scan, the claim, checkLowAvailability and the reservations.put run as one unit, so two requests do not see a stale available count. Without the lock the worst case is a wasted retry or a duplicate low stock alert, not a double booking. The cost is that all reservations serialize on one lock.",
+        level: "senior",
+      },
+      {
+        question: "Two threads call returnVehicle for the same reservation at the same time. What happens?",
+        answer: "Both pass the reservations.get check, because the entry is removed only at the end. Both compute the fees, then both call Vehicle.release. Only one compareAndSet from RENTED succeeds, so the loser returns null and no second invoice is issued. The winner then removes the reservation. The gap is that the lookup and the removal are not atomic with release. Using reservations.remove first and putting the entry back on failure, or a compute call on the map, would close it.",
+        level: "senior",
+      },
+      {
+        question: "Product wants date range bookings so one car can serve two customers next week. What breaks?",
+        answer: "The VehicleStatus enum models only the present moment, so it cannot say a car is free on Tuesday but taken on Friday. Reservation has only plannedDays and no start date. I would add a start and end to Reservation and keep a sorted calendar per Vehicle. reserveVehicle would search for a car with no overlapping window, and the check and insert must happen under that vehicle's lock. The status field then describes only the physical state, such as RENTED or UNDER_MAINTENANCE.",
+        level: "staff",
+      },
+      {
+        question: "Customers reserve but never pick up, so cars stay RESERVED forever. How do you add an expiry?",
+        answer: "Reservation already stores a timestamp from System.currentTimeMillis, but nothing reads it. I would inject a Clock into Reservation and CarRentalService, and add a sweeper that finds expired reservations and calls a new Vehicle.cancel using compareAndSet from RESERVED to AVAILABLE. If pickupVehicle wins the race first, rent succeeds and the cancel fails harmlessly. In tests I advance a fake clock and call the sweep directly, with no sleeping.",
+        level: "senior",
+      },
+      {
+        question: "Observers run inside reserveVehicle while systemLock is held. What is the risk, and how do you fix it?",
+        answer: "notifyStatusChange and checkLowAvailability call observer code under systemLock. A slow observer, such as one doing a network call, blocks every other reservation. An observer that calls back into the service could also cause trouble. I would collect the events inside the lock and publish them after unlock, or hand them to an executor. The cost is that observers see events slightly later and may see state that has moved on, so events should carry the old and new status.",
+        level: "staff",
+      },
+      {
+        question: "The fleet grows 10x and the service runs on several servers. What stops working?",
+        answer: "Two things. The scan over fleet.values() inside reserveVehicle is linear and runs under the global lock, so I would index available vehicles per VehicleType in a queue. Second, the AtomicReference and systemLock only protect one process, so two servers could both reserve the same car. The status would move to a database row with a conditional update, such as set RESERVED where status is AVAILABLE, which is the same compareAndSet idea. The in memory maps become caches.",
+        level: "staff",
+      },
+      {
+        question: "Why is the damage fee threshold in returnVehicle and not in the pricing strategy?",
+        answer: "The pricing strategy answers only fee questions, which are base, late and mileage. Sending a car to maintenance is a lifecycle decision, so it lives where release is called. The weakness is the hardcoded 1000.0 in returnVehicle. I would pull it into a small MaintenancePolicy interface so tests and each fleet can change it. Also note that nothing moves a car out of UNDER_MAINTENANCE today, so a repair step needs its own guarded transition.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the pickup versus return race and the TRUCK type deterministically?",
+        answer: "For races, use a CountDownLatch to release many threads into reserveVehicle against one SUV and assert exactly one non null reservation. For pickup, call returnVehicle before pickupVehicle and assert null, since release only works from RENTED. For TRUCK, the enum exists but addVehicle needs a strategy and none exists, so a test would fail to build one. Adding a TruckPricingStrategy is the natural extension and each test then uses fixed rates.",
+        level: "senior",
+      },
     ],
   },
   title: "Car Rental System",
@@ -645,9 +699,9 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Dynamic Billing strategies (Strategy Pattern)</strong>: Delegate base, late, and mileage cost logic dynamically per vehicle category.</li>
-              <li><strong>Safe Atomic Reservations (State Pattern)</strong>: Enforce bullet-proof status transitions using synchronized lock sweeps and Atomic Reference guards.</li>
+              <li><strong>Safe Atomic Reservations (State Pattern)</strong>: Enforce status transitions with an atomic reference per vehicle, plus a service lock around the search and reserve step.</li>
               <li><strong>Observer Notifications telemetry</strong>: Register alert triggers to listen to inventory shortages and status adjustments.</li>
-              <li><strong>Damage Assessment returning flows</strong>: Audit return variables to calculate damage fees and send vehicles to maintenance states automatically.</li>
+              <li><strong>Damage Assessment returning flows</strong>: Add the damage fee to the invoice on return, and send the vehicle to maintenance when the fee exceeds 1000. Only a rented vehicle can be returned.</li>
             </ul>
           </section>
           <section>
@@ -697,7 +751,7 @@ Car Rental System  ·  UML Class Diagram
   ├──────────────────────────────────────────────┤
   │ + reserve(): boolean  «CAS avail->reserved»  │
   │ + rent(): boolean  «CAS reserved->rented»    │
-  │ + release(needsMaint): void                  │
+  │ + release(needsMaint): boolean  «CAS rented» │
   └───────────────────────┬──────────────────────┘
                           │
                           │ priced-by
@@ -720,8 +774,8 @@ Car Rental System  ·  UML Class Diagram
   │ + calculate*(..)     │        │ + calculate*(..)   │
   └──────────────────────┘        └────────────────────┘
 
-  AHA: the vehicle's status field IS the lock. reserve()/rent() are atomic compare-and-set
-  transitions, so exactly one racing thread wins and no separate mutex is needed.
+  AHA: the vehicle's status field guards each transition. reserve(), rent() and release()
+  are atomic compare-and-set steps, so exactly one racing thread wins any single change.
 
   Legend:   ◆── owns    ──▶ tracks/issues/alerts    △── implements interface
 `} />
@@ -741,10 +795,13 @@ Car Rental System  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Rental Pricing)</strong>:
-              Encapsulates vehicle category pricing rules into unique pricing strategies, allowing the system to scale and host custom premium vehicles cleanly.
+              Each vehicle category has its own <code>RentalPricingStrategy</code>, so a premium tier is a new class and the return flow stays unchanged.
             </li>
             <li><strong>Observer Pattern (Fleet Alerts)</strong>:
-              Decouples automated low-stock warnings and dashboard visual refresh registers from core booking algorithms.
+              <code>CarRentalService</code> notifies its <code>FleetObserver</code> list about status changes and low availability, so alerting code is separate from booking.
+            </li>
+            <li><strong>Guarded state machine (not the State pattern)</strong>:
+              Vehicle states are an enum with compare-and-set transitions on <code>Vehicle</code>. There are no per-state classes, so this is a state machine rather than the GoF State pattern.
             </li>
           </ul>
         </div>
@@ -758,13 +815,13 @@ Car Rental System  ·  UML Class Diagram
         <div className="stack-md">
           <p>Two pieces of logic carry this design: preventing a double booking under concurrency, and assembling a final bill from several independent fees. Both are kept small and composable.</p>
           <h3>Compare-And-Set To Claim A Vehicle</h3>
-          <p>A vehicle moves through a strict lifecycle of available, reserved, rented, and under maintenance. The danger is two threads both seeing the same car as available and both reserving it. The fix is to make the transition itself atomic: reserving is a compare-and-set from available to reserved that succeeds for exactly one thread, and renting is a compare-and-set from reserved to rented. The aha moment is that the status field is the lock. No separate mutex is needed because the state machine and the concurrency guard are the same atomic operation, so the loser of the race simply gets a false return and moves on.</p>
+          <p>A vehicle moves through a strict lifecycle of available, reserved, rented, and under maintenance. The danger is two threads both seeing the same car as available and both reserving it. The fix is to make the transition itself atomic: reserving is a compare-and-set from available to reserved that succeeds for exactly one thread, and renting is a compare-and-set from reserved to rented. The aha moment is that the status field is the guard, because the state machine and the concurrency check are the same atomic operation, so the loser of the race simply gets a false return and moves on. The Java and Python services also hold one service lock across the search and reserve step so the scan and the claim happen together, but the atomic transition is what makes the claim safe.</p>
           <h3>Billing As A Sum Of Strategy Calls</h3>
-          <p>The return bill is deliberately not one giant formula. The vehicle&rsquo;s pricing strategy answers three independent questions: the base cost for the planned days, the late fee for overdue hours, and the mileage fee for extra distance. A damage fee is added on top, and if it crosses a threshold the vehicle is routed to maintenance instead of back to the available pool. The invoice just sums the four parts.</p>
+          <p>The return bill is deliberately not one giant formula. The vehicle&rsquo;s pricing strategy answers three independent questions: the base cost for the planned days, the late fee for overdue hours, and the mileage fee for extra distance. A damage fee is added on top, and if it exceeds 1000 the vehicle is routed to maintenance instead of back to the available pool. The base cost uses the planned days, and the <code>actualDays</code> argument is not used. The invoice just sums the four parts.</p>
           <ol>
             <li>Look up the reservation and its vehicle.</li>
             <li>Ask the pricing strategy for base, late, and mileage amounts.</li>
-            <li>Release the vehicle to maintenance if damage is severe, otherwise to available.</li>
+            <li>Release the vehicle from RENTED to maintenance if damage is severe, otherwise to available. If the vehicle is not RENTED (never picked up, or already returned) the return is rejected and no invoice is issued.</li>
             <li>Build an invoice from base, late, mileage, and damage, and drop the reservation.</li>
           </ol>
           <p>Because each fee lives behind the strategy, adding a premium tier or a new fee type never touches the return workflow.</p>
@@ -779,14 +836,14 @@ Car Rental System  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Booking & Return Lifecycle</h3>
           <ol>
-            <li>Client checks vehicle capacity and calls <code>reserveVehicle(userId, SUV, plannedDays)</code>.</li>
-            <li>Identify available SUV in fleet, execute atomic check-and-reserve transaction, and generate reservation receipt.</li>
-            <li>Upon customer arrival, transition vehicle status from <code>RESERVED</code> to <code>RENTED</code>.</li>
+            <li>Client calls <code>reserveVehicle(userId, SUV, plannedDays)</code>.</li>
+            <li>The service finds the first available SUV, atomically moves it from AVAILABLE to RESERVED, fires a low-availability alert when fewer than two remain, and returns a reservation.</li>
+            <li>On pickup, <code>pickupVehicle</code> moves the vehicle from <code>RESERVED</code> to <code>RENTED</code>.</li>
             <li>Upon vehicle dropoff, calculate:
               <ol type="a">
-                <li>Expected base cost via Strategy daily pricing constraints.</li>
-                <li>Additional mileage fees and late returned hourly overage rates.</li>
-                <li>Incorporate physical damage penalty assessments and issue final Invoice.</li>
+                <li>The base cost from the strategy&rsquo;s daily rate and the planned days.</li>
+                <li>The mileage fee for extra miles and the late fee for overdue hours.</li>
+                <li>The damage fee, then issue the final invoice and drop the reservation.</li>
               </ol>
             </li>
           </ol>
@@ -800,11 +857,13 @@ Car Rental System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When multiple customers try to book the same vehicle at the same time:
+            Many customers may try to book, pick up and return the same vehicle at once.
           </p>
           <ul>
-            <li><strong>Thread-Safe Map Store</strong>: Houses active booking state and fleet registries inside thread-safe Concurrent Maps.</li>
-            <li><strong>Atomic Compare-And-Swap (CAS)</strong>: Uses thread-safe Atomic References inside the Vehicle state manager to prevent double booking.</li>
+            <li><strong>Atomic vehicle status</strong>: In Java, <code>Vehicle.status</code> is an <code>AtomicReference</code> and <code>reserve</code>, <code>rent</code> and <code>release</code> are compare-and-set calls, so only one thread wins each transition. Python does the same with a per-vehicle <code>Lock</code>.</li>
+            <li><strong>Service lock for reservation</strong>: <code>reserveVehicle</code> holds <code>systemLock</code> across the scan, the claim, the alert check and the reservation insert, so two requests cannot both pick the same candidate or both see a stale low-availability count. Pickup and return are lock-free and rely on the atomic transitions.</li>
+            <li><strong>Concurrent collections</strong>: Java keeps the fleet and reservations in <code>ConcurrentHashMap</code> and observers in a <code>CopyOnWriteArrayList</code>. Python uses plain dicts and TypeScript is single-threaded.</li>
+            <li><strong>Known limitation</strong>: Two concurrent returns of one reservation cannot both succeed because <code>release</code> only works from RENTED, but the reservation entry is removed afterwards and not atomically with that step.</li>
           </ul>
         </div>
       ),

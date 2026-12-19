@@ -169,8 +169,8 @@ class Decision {
 // Thread-safe rules engine utilizing copy-on-write hot-swappable arrays
 class RulesEngine {
     private final AtomicReference<List<RuleWeight>> activeRules = new AtomicReference<>(new ArrayList<>());
-    private double challengeThreshold = 35.0;
-    private double blockThreshold = 75.0;
+    private volatile double challengeThreshold = 35.0;
+    private volatile double blockThreshold = 75.0;
 
     public void updateRules(List<RuleWeight> newRules) {
         activeRules.set(Collections.unmodifiableList(new ArrayList<>(newRules)));
@@ -627,6 +627,45 @@ export const content: ProblemContent = {
       "Shadow mode: score a candidate rule set beside the live one and log its `Decision` before promoting it with `updateRules()`.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "A single huge transaction should always be blocked. Does the current scoring do that?",
+        answer: "No. RulesEngine.evaluateTransaction divides the weighted total by the sum of all weights. With the demo weights of 3, 2 and 4, a HighAmountRule score of 100 alone gives about 33, which is below the challenge threshold of 35, so the result is ALLOW. Add a hard override, such as a rule result that carries a force block flag, or a max of scores policy. The cost is analysts lose a single smooth knob.",
+        level: "senior",
+      },
+      {
+        question: "How do you add a device reuse rule and what do you not touch?",
+        answer: "Write a new class that implements Rule, read the deviceId from Transaction and shared device data from the context map, and return a raw score. Register it with a RuleWeight in updateRules. RulesEngine and the other rules stay untouched, so it follows the open closed principle. The cost is that the context map is untyped, so a wrong key or cast only fails at runtime, which a typed context object would fix.",
+        level: "senior",
+      },
+      {
+        question: "What happens if one rule throws an exception?",
+        answer: "evaluateTransaction has no try and catch around rw.getRule().evaluate. A bad cast in VelocityAnomalyRule would abort the whole call, and the caller gets no Decision at all. Decide a failure policy and implement it in the loop, for example score that rule as zero and add a RuleEvaluationResult with an error note, or fail closed to CHALLENGE. Failing open risks fraud, and failing closed risks angry customers, so make it configurable.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the hot swap race deterministically?",
+        answer: "Rules are stateless, so build two RuleWeight lists with known scores, say one that gives 100 and one that gives 0. Run reader threads that call evaluateTransaction in a loop while another thread calls updateRules, and assert that every Decision matches exactly one list, never a mix. Because evaluateTransaction reads activeRules.get once, a mix is impossible. The thresholds are separate volatile fields, so test them separately.",
+        level: "staff",
+      },
+      {
+        question: "Velocity needs counts per user over the last ten seconds at high volume. Who owns that state?",
+        answer: "Today the caller puts a list of timestamps into the context map, and VelocityAnomalyRule streams over the whole list per transaction. That is linear in history and the engine never records the current transaction. Move this into a store that keeps a sliding window per userId, evicting old entries on each write, and expose the count through the context. The failure mode is a stale or double counted window, so write it atomically.",
+        level: "staff",
+      },
+      {
+        question: "You want to ship a new rule set safely. How do you use the current design?",
+        answer: "Run a second RulesEngine in shadow mode. Each live transaction is evaluated by the active engine for the real Decision, and also by the candidate engine, whose Decision is only logged and compared. When the disagreement is acceptable, call updateRules with the new list on the live engine, which is one atomic AtomicReference set, so rollback is another set. The cost is double evaluation work per transaction.",
+        level: "staff",
+      },
+      {
+        question: "Thresholds and rules change together in a release. What can a transaction see?",
+        answer: "updateRules and setThresholds are two separate writes, a reference set and two volatile fields. A transaction evaluated between them can score with the new rules but the old cutoffs, or the reverse. Fix it by putting rules and thresholds into one immutable Config object held in the single AtomicReference, and read it once per evaluation. The cost is a small allocation per update, which is rare.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Fraud Detection Rules Engine",
   order: 49,
   sections: [
@@ -640,8 +679,8 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Stateless Predicate Logic Rules</strong>: Decoupled and independent stateless rules evaluating specific components of transactional context.</li>
-              <li><strong>Aggregated Risk Score</strong>: Composing individual rule outcomes into a singular, normalized risk score (0–100) using a weighted average.</li>
-              <li><strong>Configurable Action Thresholds</strong>: Mapping transaction risk scores dynamically to ALLOW (score &lt; 35), CHALLENGE (35–75), or BLOCK (score &gt;= 75).</li>
+              <li><strong>Aggregated Risk Score</strong>: Composing individual rule outcomes into a singular, normalized risk score (0 to 100) using a weighted average.</li>
+              <li><strong>Configurable Action Thresholds</strong>: Mapping transaction risk scores to ALLOW (score &lt; 35), CHALLENGE (35 up to but excluding 75), or BLOCK (score &gt;= 75). Both cutoffs can be changed with <code>setThresholds()</code>.</li>
               <li><strong>Transparent Auditing Logs</strong>: Attaching explanations to decisions highlighting exactly which rules triggered and their relative contributions.</li>
             </ul>
           </section>
@@ -770,10 +809,10 @@ Fraud Detection Rules Engine  ·  UML Class Diagram
             <li>An incoming transaction hits the checkout API pipeline.</li>
             <li>The system populates <code>Transaction</code> fields and fetches precomputed features from the cache context.</li>
             <li>The <code>RulesEngine</code> fetches the atomic reference copy of currently active rules.</li>
-            <li>The engine iterates through all active rules in parallel or sequence, evaluating the transaction context.</li>
+            <li>The engine iterates through all active rules one after another on the calling thread, evaluating the transaction context.</li>
             <li>Weighted scores are aggregated: <code>Score = Sum(RawScore * Weight) / Sum(Weights)</code>.</li>
             <li>Resulting scores are mapped against the set thresholds to generate a final <code>Decision</code>.</li>
-            <li>Explanations are appended, the decision is returned, and exposure is logged.</li>
+            <li>Explanations are appended, and the decision is returned to the caller, who can log it.</li>
           </ol>
         </div>
       ),
@@ -785,11 +824,12 @@ Fraud Detection Rules Engine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Operating safely under ultra-low-latency high-concurrency rules evaluation:
+            The engine is built for many threads evaluating transactions while an operator occasionally reloads rules. The guarantees are narrow and are listed here with their limits.
           </p>
           <ul>
-            <li><strong>Atomic Reference Hot-Reloading</strong>: We utilize atomic reference updates (or copy-on-write pointers) to allow hot-reloading configurations seamlessly without any downtime or locks.</li>
-            <li><strong>Stateless Evaluation Flow</strong>: Transactions and rule contexts are passed strictly as immutable parameters to avoid thread synchronization overhead.</li>
+            <li><strong>Hot-reloading the rule set</strong>: The Java engine keeps its rules in an <code>AtomicReference</code> holding an unmodifiable copy. <code>evaluateTransaction()</code> reads the reference once, so each decision uses a single consistent rule list. The Python version copies the list under an <code>RLock</code>, and the TypeScript version replaces an array on a single thread.</li>
+            <li><strong>Thresholds</strong>: In Java they are <code>volatile</code> fields, so updates become visible to other threads. They are read separately from the rules, so a decision racing a <code>setThresholds()</code> call may see old or new cutoffs, and a rules swap and a threshold change are not one atomic step.</li>
+            <li><strong>Rules are stateless, the context is not</strong>: Rule objects hold only configuration. The customer context map is owned by the caller and is read during evaluation. The demo uses a <code>ConcurrentHashMap</code> and a <code>CopyOnWriteArrayList</code>, but the engine never writes history itself, and a caller who mutates it mid-evaluation can change what a rule sees. In the Python blueprint, the thresholds are read without the lock and the context is a plain dict, so it relies on the interpreter and a single-writer caller.</li>
           </ul>
         </div>
       ),

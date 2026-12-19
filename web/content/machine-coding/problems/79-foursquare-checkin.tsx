@@ -634,16 +634,55 @@ export const content: ProblemContent = {
       "CheckInService",
     ],
     patterns: [
-      { pattern: "Specification", where: "`BadgeEngine.evaluateBadges` keeps Adventurer, Local Hero and Explorer as separate pure rules over a user's history." },
-      { pattern: "Observer", where: "Each recorded check-in triggers badge evaluation, so recording code never knows the reward rules." },
+      { pattern: "Stateless Rule Engine", where: "`BadgeEngine.evaluateBadges` keeps Adventurer, Local Hero and Explorer as separate pure rules over a user's history." },
+      { pattern: "Idempotent Award Set", where: "`checkIn` re-runs the rules each time and only a set `add` returning true unlocks a badge." },
       { pattern: "Single Responsibility", where: "Check-in storage, Haversine distance, badge rules and mayor tracking stay in separate pieces." },
     ],
     keyIdea: "Index every `CheckIn` twice, by user for badges and by venue for the mayor. The mayor is a windowed mode computed at query time against `now - 60 days`, so the window slides with no cleanup job.",
-    hazard: "Re-running badge rules after every check-in could award a badge twice. Awards go through a per-user concurrent set and only an `add` that returns true unlocks. `Venue.incrementCheckIn()` is synchronized.",
+    hazard: "Re-running badge rules after every check-in could award a badge twice. Awards go through a per-user concurrent set and only an `add` returning true unlocks. Python and TypeScript have no locks.",
     extensions: [
       "Replace the linear Haversine scan with a geohash or quadtree index, then run Haversine only on nearby cells.",
       "Add a new badge as one more rule in `BadgeEngine` without touching `CheckInService`.",
       "Throttle repeat check-ins at one venue using each `CheckIn` timestamp so nobody farms the mayor tally.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants a Night Owl badge for five check-ins after midnight. What do you touch?",
+        answer: "Only BadgeEngine.evaluateBadges. Add one more block that scans the user's history and returns a new Badge when the rule holds. CheckInService.checkIn already loops over whatever the engine returns and unlocks only ids that userUnlockedBadges.add accepts, so it does not change. The cost is that the engine is one growing static method. Past a handful of rules, turn each block into a small rule object in a list, so a new badge never edits an old rule.",
+        level: "senior",
+      },
+      {
+        question: "A user's tenth check-in at one cafe arrives on two threads. Can Local Hero be missed or announced twice?",
+        answer: "Neither. Each thread adds its CheckIn to userHistory before it calls BadgeEngine.evaluateBadges, so whichever thread adds last evaluates a list that already holds both. A miss is not possible. Both threads may compute Local Hero as earned, but userUnlockedBadges is a concurrent set and only the thread whose add returns true announces it. The small gap is Venue.checkInCount, which is bumped before the history writes, so it can briefly run ahead of the list.",
+        level: "senior",
+      },
+      {
+        question: "The diagram says appends are O(1). What does check-in really cost for a very busy venue?",
+        answer: "Each history is a CopyOnWriteArrayList, and every add copies the whole array. A venue with a million check-ins pays that copy on each new one, and a heavy user pays it on userHistory. checkIn also rebuilds a venue map from all venues and rescans the user's full history for badges. Swap venueHistory for a ConcurrentLinkedQueue or per venue daily buckets, and keep per user counters so badges stop rescanning. Snapshot iteration safety is then handled by the buckets.",
+        level: "staff",
+      },
+      {
+        question: "How do you test that a check-in 61 days old stops counting toward the mayor?",
+        answer: "Today it cannot be done cleanly. CheckIn sets timestampMs from System.currentTimeMillis in its constructor, and resolveMayor reads the same clock for its cutoff. Add a constructor overload on CheckIn that accepts a timestamp, and give CheckInService an injected clock. Then seed one user with a check-in at day 61 and another with one at day 59, fix now, and assert the second user is mayor. Also test the exact 60 day boundary, which is kept because the filter uses greater than or equal.",
+        level: "senior",
+      },
+      {
+        question: "A user taps check-in ten times in a minute to farm Local Hero and the mayor title. How do you stop it?",
+        answer: "checkIn has no throttle, so every tap becomes a CheckIn in both histories. Keep a map from user and venue to the last accepted timestamp in CheckInService, updated with ConcurrentHashMap.compute so the check and the update are one atomic step. Reject a check-in inside the cooldown before incrementCheckIn runs. The cost is one more map to size. Without the atomic compute, two rapid taps could both read an old timestamp and both pass.",
+        level: "senior",
+      },
+      {
+        question: "Two users tie for mayor. What does resolveMayor return, and how would you make it fair and cheap?",
+        answer: "It returns whichever tied entry the HashMap iteration reaches first, which is arbitrary and can differ between runs. Define a rule, for example the user who reached the top count earliest, and implement it as a comparator that adds the latest qualifying timestamp as a second key. For cost, resolveMayor filters the whole venue history on each call. Keep per venue daily counts per user and sum the last 60 buckets. The price is a nightly cleanup of old buckets.",
+        level: "staff",
+      },
+      {
+        question: "searchVenues is a linear scan. How do you index it, and what is the edge case?",
+        answer: "searchVenues walks every Venue and also recomputes calculateDistance inside the sort comparator. Add a grid or geohash index on Venue.location, look up the center cell and its eight neighbours, and run Haversine only on those candidates. The edge case is a radius larger than the cell size or a center near a cell border, which would miss venues, so choose the cell size at least as big as the radius. Compute each distance once and sort on the stored value.",
+        level: "staff",
+      },
     ],
   },
   title: "Foursquare Check-In System",
@@ -724,7 +763,7 @@ Foursquare Check-In System  ·  UML Class Diagram
   CheckIn indexed TWICE: userHistory (badges) + venueHistory (mayor)   ·   search = Haversine great-circle distance
 
   AHA: lat/lng are angles on a sphere -> use HAVERSINE (not Euclidean); filter by radius then sort by the same
-  distance (computed once). Mayor = windowed mode: filter history newer than now-60d, tally per user, take max --
+  distance. Mayor = windowed mode: filter history newer than now-60d, tally per user, take max --
   the window SLIDES because the cutoff is computed at query time. Badges are PURE rules re-run over history, awarded
   via a set so re-evaluation is idempotent (no double awards).
 
@@ -745,8 +784,8 @@ Foursquare Check-In System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Specification Pattern</strong>: Separates badge unlocking rules (Explorer, Local Hero, Adventurer) into discrete rule evaluators.</li>
-            <li><strong>Observer Pattern</strong>: Notifies the badge engine and mayor tracker whenever a new check-in is successfully processed.</li>
+            <li><strong>Stateless Rule Engine</strong>: <code>BadgeEngine</code> holds the Explorer, Local Hero and Adventurer rules as separate blocks of one pure function. They are not Specification objects, so adding a rule means adding a block there.</li>
+            <li><strong>Idempotent Award Set</strong>: <code>checkIn()</code> calls the badge engine directly after recording and awards only ids not already in the user's set. There is no Observer or event bus, and the mayor is computed on demand at query time.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples check-in lifecycle storage, badge evaluation, geo-distance calculations, and mayor tracking.</li>
           </ul>
         </div>
@@ -760,11 +799,11 @@ Foursquare Check-In System  ·  UML Class Diagram
         <div className="stack-md">
           <p>Three independent computations sit behind a check-in: finding nearby venues, crowning a mayor over a moving window, and awarding badges from history.</p>
           <h3>Distance On A Sphere</h3>
-          <p>Latitude and longitude are angles on a sphere, so plain Euclidean distance is wrong, especially as longitude lines converge near the poles. The Haversine formula computes great-circle distance correctly, and the aha moment for search is to filter by that distance and then sort the survivors by it, so the nearest venue leads the list. Each result's distance is computed once and reused for the sort to avoid recomputing trigonometry.</p>
+          <p>Latitude and longitude are angles on a sphere, so plain Euclidean distance is wrong, especially as longitude lines converge near the poles. The Haversine formula computes great-circle distance correctly, and the aha moment for search is to filter by that distance and then sort the survivors by it, so the nearest venue leads the list.</p>
           <h3>Mayor As A Windowed Mode</h3>
           <p>The mayor is whoever checked in most over the last sixty days, so old visits must stop counting. Rather than mutate stored data, the query filters the venue's history to events newer than a cutoff, tallies check-ins per user, and returns the user with the maximum. Because the cutoff is computed at query time, the window slides automatically with no background cleanup.</p>
           <h3>Badges As Pure Rules Over History</h3>
-          <p>Badge logic is kept entirely separate from check-in recording. On each check-in the engine re-evaluates the user's full history against a set of rules, first visit, ten visits to one venue, five distinct categories, and returns everything currently earned. The service then awards only ids not already granted, using a set to make the award idempotent, so re-evaluating never double awards.</p>
+          <p>Badge logic is kept entirely separate from check-in recording. On each check-in the engine re-evaluates the user's full history against a set of rules (a first visit, ten visits to one venue, and five distinct categories) and returns everything currently earned. The service then awards only ids not already granted, using a set to make the award idempotent, so re-evaluating never double awards.</p>
           <ol>
             <li>Filter venues by Haversine distance, then sort by that distance.</li>
             <li>For the mayor, keep check-ins newer than the sliding cutoff.</li>
@@ -813,11 +852,13 @@ Foursquare Check-In System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Ensuring coordinate sweeps and concurrent check-ins do not block the system:
+            Many users can check in at once, so the shared maps, histories and counters must stay consistent without one global lock.
           </p>
           <ul>
-            <li><strong>Concurrent Collections</strong>: Uses copy-on-write arrays and concurrent map implementations to safely manage user check-in histories across parallel sessions.</li>
-            <li><strong>Synchronized State Tallies</strong>: Synchronizes individual venue check-in updates to prevent race conditions during high-volume, concurrent events.</li>
+            <li><strong>Concurrent Collections</strong>: The Java service keeps venues, histories and unlocked badges in <code>ConcurrentHashMap</code> instances. Each history is a <code>CopyOnWriteArrayList</code>, so badge and mayor scans iterate a stable snapshot while new check-ins append.</li>
+            <li><strong>Synchronized Counter</strong>: <code>Venue.incrementCheckIn()</code> and its getter are <code>synchronized</code>, so the popularity count never loses an update.</li>
+            <li><strong>Idempotent Awards</strong>: Each user's unlocked badges live in a concurrent set, and only the thread whose <code>add</code> returns true announces the badge, so two racing check-ins cannot award it twice.</li>
+            <li><strong>Known Limitation</strong>: The TypeScript blueprint relies on the single-threaded event loop and the Python blueprint has no lock, so both would need a mutex around <code>checkIn()</code> in a threaded host. Mayor ties are also broken by iteration order in Java and by first seen in the other two.</li>
           </ul>
         </div>
       ),
@@ -852,8 +893,8 @@ Foursquare Check-In System  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> frames pluggable badge rules.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> triggers badge and mayor updates on each check-in.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> is the natural step if badge rules become pluggable objects.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> would let badge awards react to check-in events if they were decoupled from the service.</li>
           </ul>
         </div>
       ),

@@ -15,7 +15,7 @@ export const architectureAscii = `
 │ Search        │  │ Booking       │  │ Pricing       │ │ Notification │
 │ Service       │  │ Service       │  │ Service       │ │ Service      │
 │               │  │               │  │               │ │              │
-│ - Geo+date    │  │ - Redis hold  │  │ - Dynamic     │ │ - Confirm    │
+│ - Geo+date    │  │ - Hold script │  │ - Dynamic     │ │ - Confirm    │
 │   queries     │  │   (TTL 15m)   │  │   pricing     │ │   emails     │
 │ - Filters     │  │ - Payment     │  │ - Demand/     │ │ - Cancel     │
 │ - Sort/rank   │  │ - Confirm with│  │   season adj  │ │   alerts     │
@@ -40,15 +40,19 @@ export const architectureAscii = `
 │ - Availability     │  │ - booking-events   │  │                    │
 │   bitmap (30s)     │  │ - inventory-       │  │ - Charge           │
 │ - Price cache      │  │   updates          │  │ - Refund           │
-│ - Checkout holds   │  │ - search-          │  │ - Webhook          │
-│   (TTL 15m)        │  │   analytics        │  │                    │
+│ - Avail counters   │  │ - search-          │  │ - Webhook          │
+│   + holds (15m)    │  │   analytics        │  │                    │
 └────────────────────┘  └────────────────────┘  └────────────────────┘
 
 Search path:  Search Service → Elasticsearch (geo + filters) → Redis
               availability bitmap (top 50 hotels) → Pricing Service
-Booking path: Booking Service → Redis hold (TTL 15m) → Payment Svc →
+Booking path: Booking Service → Redis hold (Lua: decrement the counter of
+              every night, TTL 15m) → Payment Svc →
               PostgreSQL confirm (FOR UPDATE on every night) →
               Kafka booking-events → Notification Service
+Hold release: confirm drops the hold, cancel or expiry (sweeper) INCRs each
+              night counter once. Redis loss: rebuild counters = overbooking_limit
+              - booked_rooms - unexpired PENDING holds from PostgreSQL.
 Refresh path: Kafka inventory-updates → bitmap refresh (every 30s and
               on every booking or cancellation)
 

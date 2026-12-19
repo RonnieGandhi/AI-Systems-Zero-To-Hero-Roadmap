@@ -1,56 +1,50 @@
 export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
-│                         REAL-TIME SERVING                              │
+│                       CHECKOUT PATH (sync, < 500 ms)                   │
 │                                                                        │
 │  Buyer (EUR) ──> API Gateway ──> Payment Service                       │
-│                                       │                                │
-│            ┌───────────────┬──────────┴─────┬─────────────────────┐    │
-│            │               │                │                     │    │
-│    ┌───────▼──────┐ ┌──────▼───────┐ ┌──────▼──────┐ ┌────────────▼─┐  │
-│    │ FX Service   │ │ Ledger       │ │ Payment     │ │ Compliance   │  │
-│    │ (quote, lock,│ │ Service      │ │ Processor   │ │ Service      │  │
-│    │  convert)    │ │ (multi-ccy   │ │ (charge     │ │ (sanctions   │  │
-│    │              │ │  double-     │ │  buyer's    │ │  check,      │  │
-│    │              │ │  entry       │ │  card in    │ │  capital     │  │
-│    │              │ │  posting)    │ │  local ccy) │ │  controls,   │  │
-│    └──────┬───────┘ └──────┬───────┘ └──────┬──────┘ │  country     │  │
-│           │                │                │        │  restrictions│  │
-│    ┌──────▼───────┐ ┌──────▼───────┐ ┌──────▼──────┐ └───────────┬──┘  │
-│    │ Redis        │ │ PostgreSQL   │ │ PSP Gateway │             │     │
-│    │ (live FX     │ │ (ledger      │ │ (Stripe,    │             │     │
-│    │  rates,      │ │  entries,    │ │  Adyen,     │             │     │
-│    │  rate locks, │ │  balances,   │ │  supports   │             │     │
-│    │  conversion  │ │  fx_locks,   │ │  multi-ccy  │             │     │
-│    │  cache)      │ │  conversions)│ │  natively)  │             │     │
-│    └──────────────┘ └──────────────┘ └─────────────┘             │     │
-│                                                                  │     │
-│                                                           ┌──────▼──┐  │
-│                                                           │ Kafka   │  │
-│                                                           │ (payment│  │
-│                                                           │  events)│  │
-│                                                           └────┬────┘  │
-│                                                                │       │
-│                          ┌────────────────────┬────────────────┴───┐   │
-│                          │                    │                    │   │
-│                   ┌──────▼──────┐      ┌──────▼──────┐      ┌──────▼─┐ │
-│                   │ Notification│      │ FX Risk     │      │ Settle │ │
-│                   │ Service     │      │ Engine      │      │ ment   │ │
-│                   │ (receipt,   │      │ (monitor net│      │ Service│ │
-│                   │  FX details)│      │  exposure   │      │ (daily │ │
-│                   └─────────────┘      │  per ccy,   │      │  batch │ │
-│                                        │  auto-hedge │      │  pay-  │ │
-│                                        │  if > $1M)  │      │  outs) │ │
-│                                        └─────────────┘      └────────┘ │
-│                                                                        │ 
-│  FX RATE INGESTION (background):                                       │
-│  ┌────────────────┐    ┌───────────┐    ┌───────────┐                  │
-│  │ Reuters API    │───>│           │───>│           │                  │
-│  ├────────────────┤    │ Rate      │    │   Redis   │                  │
-│  │ ECB API        │───>│ Ingestion │    │ fx_rate:  │                  │
-│  ├────────────────┤    │ Service   │───>│ {base}:   │                  │
-│  │ Open Exchange  │───>│ (poll 30s,│    │ {quote}   │                  │
-│  │ Rates API      │    │  validate,│    │           │                  │
-│  └────────────────┘    │  best bid)│    └───────────┘                  │
-│                        └───────────┘                                   │
+│  (country and currency blocks)          │                              │
+│                                         │                              │
+│        ┌───────────────┬────────────────┼─────────────────────┐        │
+│        │               │                │                     │        │
+│ ┌──────▼───────┐ ┌─────▼────────┐ ┌─────▼───────┐ ┌───────────▼────┐   │
+│ │ FX Service   │ │ Ledger       │ │ Payment     │ │ Compliance     │   │
+│ │ (quote, lock,│ │ Service      │ │ Processor   │ │ Service        │   │
+│ │  claim,      │ │ (per-ccy     │ │ (routing    │ │ (sanctions     │   │
+│ │  convert)    │ │  double-     │ │  table, one │ │  screening,    │   │
+│ │              │ │  entry +     │ │  breaker    │ │  capital       │   │
+│ │              │ │  outbox)     │ │  per PSP)   │ │  controls)     │   │
+│ └──────┬───────┘ └─────┬────────┘ └─────┬───────┘ └────────────────┘   │
+│        │               │                │                              │
+│ ┌──────▼───────┐ ┌─────▼────────┐ ┌─────▼───────┐                      │
+│ │ Redis        │ │ PostgreSQL   │ │ PSPs        │                      │
+│ │ (fx_rate,    │ │ (ledger,     │ │ (global and │                      │
+│ │  fx_lock,    │ │  fx_         │ │  regional   │                      │
+│ │  15 min TTL) │ │  conversions)│ │  acquirers) │                      │
+│ └──────▲───────┘ └─────┬────────┘ └─────────────┘                      │
+│        │               │ outbox relay                                  │
+│        │         ┌─────▼────────────┐                                  │
+│        │         │ Kafka            │                                  │
+│        │         │ (payment-events, │                                  │
+│        │         │  24 partitions)  │                                  │
+│        │         └─────┬────────────┘                                  │
+│        │      ┌────────┴──────────┬──────────────────┐                 │
+│        │ ┌────▼───────┐   ┌───────▼─────┐   ┌────────▼─────┐           │
+│        │ │Notification│   │ FX Risk     │   │ Settlement   │           │
+│        │ │(receipt,   │   │ Engine      │   │ Service      │           │
+│        │ │ FX detail) │   │ (net open   │   │ (daily net,  │           │
+│        │ └────────────┘   │  position,  │   │  payouts     │           │
+│        │                  │  hedge if   │   │  T+1 to T+2) │           │
+│        │                  │  > $1M)     │   └──────────────┘           │
+│        │                  └─────────────┘                              │
+│        │                                                               │
+│  FX RATE INGESTION (background, every 30 s):                           │
+│  ┌──────────────────┐     ┌────────────────┐                           │
+│  │ 1. LSEG (Reuters)│────>│ Rate Ingestion │───> Redis fx_rate:{b}:{q} │
+│  │ 2. Bloomberg     │────>│ Service        │                           │
+│  │ 3. Open Exchange │────>│ (failover by   │───> PostgreSQL            │
+│  │    Rates         │     │  priority,     │     fx_rate_history       │
+│  │ ECB (daily check)│────>│  validate)     │                           │
+│  └──────────────────┘     └────────────────┘                           │
 └────────────────────────────────────────────────────────────────────────┘
 `;

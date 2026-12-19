@@ -407,6 +407,50 @@ export const content: ProblemContent = {
       "Add a version to `FeatureDefinition` so schema changes do not break existing training sets.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Add a TTL so stale online features stop being served. Where does it go?",
+        answer: "FeatureValue already carries a timestamp, so getOnlineFeatures can compare it with an injected clock and skip a value older than the feature's TTL. The TTL itself belongs on FeatureDefinition, which registry already holds per feature name. The offline history is untouched, so training joins stay complete. The cost is that expired entries stay in onlineStore until something removes them, so I would add a sweep that calls compute to drop them. A missing feature and an expired one then look the same to the caller, which should be a documented choice.",
+        level: "senior",
+      },
+      {
+        question: "Two ingests for one feature arrive out of order. How does the online store stay correct?",
+        answer: "ingestFeature calls compute on the inner ConcurrentHashMap, and the remapping function keeps the existing FeatureValue unless timestamp is at least as new. The compare and replace is one atomic step per key, so the larger timestamp wins whatever the arrival order. The offline write is a separate put into the ConcurrentSkipListMap, which is also safe, but the two writes are not atomic together, so a reader between them sees a new online value that is not yet in the history. Replaying from a durable log repairs a crash in that gap.",
+        level: "senior",
+      },
+      {
+        question: "A late event arrives with a timestamp below a cutoff that training already used. What happens?",
+        answer: "The history in offlineStore is keyed by event time only, so the late put changes what floorEntry returns for every as-of time at or above it. The same training query now gives a different answer, and the model cannot be reproduced. The blueprint has no ingestion time or watermark. I would store an ingestion time next to the event time, serve training reads only below a watermark, and snapshot each training set. The cost is a bigger entry than the bare value held in the skip list today.",
+        level: "staff",
+      },
+      {
+        question: "Training needs a batch join over millions of entity and label time rows. What changes?",
+        answer: "getHistoricalFeatures takes one entity and one as-of time, so a naive loop pays a map lookup chain and a floorEntry per feature per row. I would add a batch method that takes rows sorted by entity and walks each skip list once, calling floorEntry in order. The inner ConcurrentSkipListMap already gives a logarithmic search. The cost is memory, because offlineStore keeps every version in the heap, so at that size the history moves to columnar files and the skip list becomes a recent tail cache.",
+        level: "staff",
+      },
+      {
+        question: "How do you test point in time correctness without leakage?",
+        answer: "Ingest session_count at 1000, 2000 and 3000, then assert getHistoricalFeatures returns nothing at 500, the 1000 value at 1500, the 2000 value exactly at 2000, and the 3000 value at 3500. The timestamps are passed in by the caller, so no clock is needed. Add a case where the latest ingest is the oldest timestamp, and assert getOnlineFeatures still serves the newest one while the history stays sorted. A null value must throw before either store is touched.",
+        level: "senior",
+      },
+      {
+        question: "Two ingests carry the same timestamp but different values. What does each store do?",
+        answer: "The online compute accepts a tie, so the later arrival wins there. The offline ConcurrentSkipListMap put overwrites the same key, so the later put wins there too. Under concurrency the two stores can pick different winners, because the online and offline writes of two threads can interleave in opposite orders. A retry with an equal timestamp is harmless only if the value is equal. I would add a sequence number to FeatureValue and use it as the tie break in both stores, so they always agree.",
+        level: "staff",
+      },
+      {
+        question: "getOnlineFeatures returns several features. Can the vector be inconsistent?",
+        answer: "Yes. It loops over feature names and calls get on the inner map for each one, so a concurrent ingest can land between two reads and the result mixes an old session_count with a new fraud_risk. Each read is safe but the vector is not a snapshot. I would store the whole row for an entity as one immutable object and replace it atomically in onlineStore, or return a row version. The cost is copying the row on every single feature ingest, which is expensive for wide entities.",
+        level: "senior",
+      },
+      {
+        question: "Why dual write from ingestFeature and not store history only and derive the latest?",
+        answer: "Deriving the latest would be one lastEntry call on the skip list, which is simple and keeps a single source of truth. The reason for onlineStore is serving cost and isolation. The online read is a hash lookup chain with no sorted structure, and a huge history for one hot entity cannot slow it down. The offline side can also be trimmed or moved without touching serving. The cost is the non atomic pair of writes, so at larger scale both stores should be fed from one ordered log.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Feature Store (ML)",
   order: 99,
   sections: [

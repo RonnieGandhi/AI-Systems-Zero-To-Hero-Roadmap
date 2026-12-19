@@ -14,13 +14,13 @@ export const architectureAscii = `
 └───────────────────────────────────────│────────────────────────────────────────┘
                                         │
 ┌───────────────────────────────────────│────────────────────────────────────────┐
-│      FLINK CLUSTER (Distributed Stream Processing Architecture)                │
+│      FLINK CLUSTER 1 of 20 (100 TaskManagers, about 25 jobs)                   │
 │                                       │                                        │
 │  ┌────────────────────────────────────▼──────────────────────────────────────┐ │
-│  │        JOBMANAGER (Control Plane — Master Coordination & Scheduling)      │ │
+│  │        JOBMANAGER (Control Plane: coordination and scheduling)            │ │
 │  │                                                                           │ │
 │  │  ┌─────────────────────────────────────────────────────────────────┐      │ │
-│  │  │  Active JobManager (Leader — elected via ZooKeeper / K8s HA)    │      │ │
+│  │  │  Active JobManager (Leader, elected via ZooKeeper / K8s HA)     │      │ │
 │  │  │                                                                 │      │ │
 │  │  │  Conceptual Coordinator Components:                             │      │ │
 │  │  │  ┌──────────────────┐  ┌───────────────────┐  ┌──────────────┐  │      │ │
@@ -51,10 +51,10 @@ export const architectureAscii = `
 │  └───────────────────────────────────────────────────────────────────────────┘ │
 │                                       │                                        │
 │  ┌────────────────────────────────────▼─────────────────────────────────────┐  │
-│  │          TASKMANAGERS (Data Plane — Stream Execution & Keyed State)      │  │
+│  │          TASKMANAGERS (Data Plane: stream execution, keyed state)        │  │
 │  │                                                                          │  │
 │  │  ┌────────────────────────────────────────────────────────────────────┐  │  │
-│  │  │ TaskManager 1 (illustrative: 4 task slots, 8 CPU cores, 32 GB RAM) │  │  │
+│  │  │ TaskManager 1 (4 task slots, 8 CPU cores, 32 GB RAM)               │  │  │
 │  │  │                                                                    │  │  │
 │  │  │  [Slot 1: Ingest Pipeline]             [Slot 2: Ingest Pipeline]   │  │  │
 │  │  │  ┌──────────────────────────────┐      ┌────────────────────────┐  │  │  │
@@ -99,26 +99,26 @@ export const architectureAscii = `
 │  │  │  └──────────────────────────────┘      └────────────────────────┘  │  │  │
 │  │  └────────────────────────────────────────────────────────────────────┘  │  │
 │  │                                                                          │  │
-│  │  ... TaskManager 2 ... TaskManager N (2,000 total nodes — scenario       │  │
-│  │      capacity assumption; actual sizing depends on state/CPU/memory) ... │  │
+│  │  ... TaskManager 2 ... TaskManager 100 (x 20 clusters = 2,000            │  │
+│  │      TaskManagers, 8,000 slots, 16,000 cores) ...                        │  │
 │  └────────────────────────────────────┬─────────────────────────────────────┘  │
 │                                       │ (snapshot artifacts & metadata)        │
 │  ┌────────────────────────────────────▼─────────────────────────────────────┐  │
-│  │   DURABLE RECOVERY PLANE — CHECKPOINT & SAVEPOINT STORAGE (S3 / HDFS)    │  │
+│  │   DURABLE RECOVERY PLANE: CHECKPOINT & SAVEPOINT STORAGE (S3 / HDFS)     │  │
 │  │                                                                          │  │
 │  │  CHECKPOINTS (Automatic Fault Tolerance):                                │  │
 │  │  - Purpose: Automatic crash recovery & replay state                      │  │
-│  │  - Cadence: Periodic (every 60s), incremental RocksDB SST file uploads   │  │
+│  │  - Cadence: Every 60s, incremental SST uploads (~1% churn)               │  │
 │  │  - Layout:  /checkpoints/job-abc123/                                     │  │
 │  │               chk-42/ _metadata, taskmanager-1/ (SST handles)            │  │
-│  │               chk-43/ _metadata, taskmanager-1/ (only NEW SSTs ~500 GB)  │  │
+│  │               chk-43/ _metadata, taskmanager-1/ (NEW SSTs, ~1 GB/job)    │  │
 │  │  - Retention: Retained checkpoints: last 3 (configurable)                │  │
 │  │                                                                          │  │
 │  │  SAVEPOINTS (Lifecycle & Operational Control):                           │  │
 │  │  - Purpose: Planned code upgrades, schema migrations, cluster rescaling  │  │
 │  │  - Cadence: Manually/declaratively triggered via REST API                │  │
-│  │  - Layout:  /savepoints/job-abc123/sp-2026-03-14/                         │  │
-│  │             (state snapshot for upgrade/migration/rescale)                │  │
+│  │  - Layout:  /savepoints/job-abc123/sp-2026-03-14/                        │  │
+│  │             (state snapshot for upgrade/migration/rescale)               │  │
 │  └──────────────────────────────────────────────────────────────────────────┘  │
 │                                                                                │
 └───────────────────────────────────────│────────────────────────────────────────┘

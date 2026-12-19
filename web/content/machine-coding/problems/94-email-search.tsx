@@ -10,7 +10,7 @@ export const title = "Email Search Engine";
 export const summary = "Design full-text email search supporting keyword queries, sender/date filters, thread grouping, attachment filtering, and ranked results.";
 export const category = "Messaging";
 export const difficulty = 4;
-export const keyFocus = "Inverted Index, Threading";
+export const keyFocus = "Inverted Index, Threading, Builder Pattern";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -131,18 +131,48 @@ class SearchQuery {
     private final String senderFilter;
     private final Boolean attachmentFilter;
     private final boolean groupByThread;
+    private final int limit;
 
-    public SearchQuery(String keywordQuery, String senderFilter, Boolean attachmentFilter, boolean groupByThread) {
-        this.keywordQuery = keywordQuery;
-        this.senderFilter = senderFilter;
-        this.attachmentFilter = attachmentFilter;
-        this.groupByThread = groupByThread;
+    private SearchQuery(Builder b) {
+        this.keywordQuery = b.keywordQuery;
+        this.senderFilter = b.senderFilter;
+        this.attachmentFilter = b.attachmentFilter;
+        this.groupByThread = b.groupByThread;
+        this.limit = b.limit;
     }
+
+    public static Builder builder() { return new Builder(); }
 
     public String getKeywordQuery() { return keywordQuery; }
     public String getSenderFilter() { return senderFilter; }
     public Boolean getAttachmentFilter() { return attachmentFilter; }
     public boolean isGroupByThread() { return groupByThread; }
+    public int getLimit() { return limit; }
+
+    // ─── BUILDER PATTERN: FLUENT, VALIDATED IN build() ───────────────────────
+    static class Builder {
+        private String keywordQuery;
+        private String senderFilter;
+        private Boolean attachmentFilter;
+        private boolean groupByThread;
+        private int limit = Integer.MAX_VALUE;
+
+        public Builder keyword(String keywordQuery) { this.keywordQuery = keywordQuery; return this; }
+        public Builder from(String senderFilter) { this.senderFilter = senderFilter; return this; }
+        public Builder hasAttachment(boolean attachmentFilter) { this.attachmentFilter = attachmentFilter; return this; }
+        public Builder groupByThread(boolean groupByThread) { this.groupByThread = groupByThread; return this; }
+        public Builder limit(int limit) { this.limit = limit; return this; }
+
+        public SearchQuery build() {
+            if (keywordQuery == null || keywordQuery.trim().isEmpty()) {
+                throw new IllegalArgumentException("keyword is required");
+            }
+            if (limit < 1) {
+                throw new IllegalArgumentException("limit must be at least 1");
+            }
+            return new SearchQuery(this);
+        }
+    }
 }
 
 class SearchResult {
@@ -225,10 +255,14 @@ class QueryPlanner {
                 threadResults.stream().max(Comparator.comparingDouble(SearchResult::getScore)).ifPresent(grouped::add);
             }
             grouped.sort((a, b) -> Double.compare(b.getScore(), a.getScore()));
-            return grouped;
+            return capped(grouped, query.getLimit());
         }
 
-        return results;
+        return capped(results, query.getLimit());
+    }
+
+    private List<SearchResult> capped(List<SearchResult> ranked, int limit) {
+        return ranked.size() > limit ? new ArrayList<>(ranked.subList(0, limit)) : ranked;
     }
 }
 
@@ -246,17 +280,30 @@ public class Main {
         planner.registerDocument(email3);
 
         System.out.println("--- Search for 'index' ---");
-        SearchQuery query1 = new SearchQuery("index", null, null, false);
+        SearchQuery query1 = SearchQuery.builder().keyword("index").build();
         List<SearchResult> results1 = planner.search(query1);
         for (SearchResult res : results1) {
             System.out.println("[" + res.getDocument().getId() + "] Subject: " + res.getDocument().getSubject() + " | Score: " + res.getScore() + " | Matched: " + res.getMatchedFieldsDesc());
         }
 
         System.out.println("\\n--- Search with Group by Thread ---");
-        SearchQuery query2 = new SearchQuery("index", null, null, true);
+        SearchQuery query2 = SearchQuery.builder().keyword("index").groupByThread(true).build();
         List<SearchResult> results2 = planner.search(query2);
         for (SearchResult res : results2) {
             System.out.println("[" + res.getDocument().getId() + "] Thread: " + res.getDocument().getThreadId() + " | Subject: " + res.getDocument().getSubject() + " | Score: " + res.getScore());
+        }
+
+        System.out.println("\\n--- Filtered by sender and limited to 1 ---");
+        SearchQuery query3 = SearchQuery.builder().keyword("index").from("bob@company.com").hasAttachment(true).limit(1).build();
+        for (SearchResult res : planner.search(query3)) {
+            System.out.println("[" + res.getDocument().getId() + "] Sender: " + res.getDocument().getSender() + " | Score: " + res.getScore());
+        }
+
+        System.out.println("\\n--- Invalid query is rejected by build() ---");
+        try {
+            SearchQuery.builder().keyword("   ").build();
+        } catch (IllegalArgumentException e) {
+            System.out.println("Rejected: " + e.getMessage());
         }
     }
 }
@@ -322,11 +369,48 @@ export class InvertedIndex {
   }
 }
 
-export interface SearchQuery {
-  keywordQuery: string;
-  senderFilter?: string | null;
-  attachmentFilter?: boolean | null;
-  groupByThread: boolean;
+export class SearchQuery {
+  private constructor(
+    public readonly keywordQuery: string,
+    public readonly senderFilter: string | null,
+    public readonly attachmentFilter: boolean | null,
+    public readonly groupByThread: boolean,
+    public readonly limit: number
+  ) {}
+
+  public static builder(): SearchQueryBuilder {
+    return new SearchQueryBuilder();
+  }
+
+  // Only the builder may create a query, and only after its checks pass.
+  public static create(b: SearchQueryBuilder): SearchQuery {
+    return new SearchQuery(b.keywordQuery, b.senderFilter, b.attachmentFilter, b.groupByThread, b.limitValue);
+  }
+}
+
+// ─── BUILDER PATTERN: FLUENT, VALIDATED IN build() ─────────────────────────────
+export class SearchQueryBuilder {
+  public keywordQuery = "";
+  public senderFilter: string | null = null;
+  public attachmentFilter: boolean | null = null;
+  public groupByThread = false;
+  public limitValue = Number.POSITIVE_INFINITY;
+
+  public keyword(keywordQuery: string): this { this.keywordQuery = keywordQuery; return this; }
+  public from(senderFilter: string): this { this.senderFilter = senderFilter; return this; }
+  public hasAttachment(attachmentFilter: boolean): this { this.attachmentFilter = attachmentFilter; return this; }
+  public setGroupByThread(groupByThread: boolean): this { this.groupByThread = groupByThread; return this; }
+  public limit(limit: number): this { this.limitValue = limit; return this; }
+
+  public build(): SearchQuery {
+    if (this.keywordQuery.trim() === "") {
+      throw new Error("keyword is required");
+    }
+    if (!(this.limitValue >= 1)) {
+      throw new Error("limit must be at least 1");
+    }
+    return SearchQuery.create(this);
+  }
 }
 
 export interface SearchResult {
@@ -408,10 +492,10 @@ export class QueryPlanner {
         grouped.push(best);
       }
       grouped.sort((a, b) => b.score - a.score);
-      return grouped;
+      return grouped.slice(0, query.limit);
     }
 
-    return results;
+    return results.slice(0, query.limit);
   }
 }
 
@@ -454,16 +538,29 @@ export function runDemo(): void {
   planner.registerDocument(email3);
 
   console.log("--- Search for 'index' ---");
-  const results1 = planner.search({ keywordQuery: "index", groupByThread: false });
+  const results1 = planner.search(SearchQuery.builder().keyword("index").build());
   results1.forEach(res => {
     console.log("[" + res.document.id + "] Subject: " + res.document.subject + " | Score: " + res.score.toFixed(3) + " | Matched: " + res.matchedFieldsDesc);
   });
 
   console.log("\\n--- Search with Group by Thread ---");
-  const results2 = planner.search({ keywordQuery: "index", groupByThread: true });
+  const results2 = planner.search(SearchQuery.builder().keyword("index").setGroupByThread(true).build());
   results2.forEach(res => {
     console.log("[" + res.document.id + "] Thread: " + res.document.threadId + " | Subject: " + res.document.subject + " | Score: " + res.score.toFixed(3));
   });
+
+  console.log("\\n--- Filtered by sender and limited to 1 ---");
+  const query3 = SearchQuery.builder().keyword("index").from("bob@company.com").hasAttachment(true).limit(1).build();
+  planner.search(query3).forEach(res => {
+    console.log("[" + res.document.id + "] Sender: " + res.document.sender + " | Score: " + res.score.toFixed(3));
+  });
+
+  console.log("\\n--- Invalid query is rejected by build() ---");
+  try {
+    SearchQuery.builder().keyword("   ").build();
+  } catch (e) {
+    console.log("Rejected: " + (e as Error).message);
+  }
 }
 
 
@@ -530,11 +627,53 @@ class InvertedIndex:
         return [Posting(p.doc_id, p.term_frequency, list(p.positions), p.in_subject) for p in live]
 
 class SearchQuery:
-    def __init__(self, keyword_query: str, sender_filter: Optional[str] = None, attachment_filter: Optional[bool] = None, group_by_thread: bool = False):
+    def __init__(self, keyword_query: str, sender_filter: Optional[str], attachment_filter: Optional[bool], group_by_thread: bool, limit: Optional[int]):
+        # Created only by SearchQueryBuilder.build(), which validates first.
         self.keyword_query = keyword_query
         self.sender_filter = sender_filter
         self.attachment_filter = attachment_filter
         self.group_by_thread = group_by_thread
+        self.limit = limit
+
+    @staticmethod
+    def builder() -> "SearchQueryBuilder":
+        return SearchQueryBuilder()
+
+# ─── BUILDER PATTERN: FLUENT, VALIDATED IN build() ────────────────────────────
+class SearchQueryBuilder:
+    def __init__(self):
+        self._keyword_query = ""
+        self._sender_filter: Optional[str] = None
+        self._attachment_filter: Optional[bool] = None
+        self._group_by_thread = False
+        self._limit: Optional[int] = None
+
+    def keyword(self, keyword_query: str) -> "SearchQueryBuilder":
+        self._keyword_query = keyword_query
+        return self
+
+    def from_sender(self, sender_filter: str) -> "SearchQueryBuilder":
+        self._sender_filter = sender_filter
+        return self
+
+    def has_attachment(self, attachment_filter: bool) -> "SearchQueryBuilder":
+        self._attachment_filter = attachment_filter
+        return self
+
+    def group_by_thread(self, group_by_thread: bool) -> "SearchQueryBuilder":
+        self._group_by_thread = group_by_thread
+        return self
+
+    def limit(self, limit: int) -> "SearchQueryBuilder":
+        self._limit = limit
+        return self
+
+    def build(self) -> SearchQuery:
+        if not self._keyword_query.strip():
+            raise ValueError("keyword is required")
+        if self._limit is not None and self._limit < 1:
+            raise ValueError("limit must be at least 1")
+        return SearchQuery(self._keyword_query, self._sender_filter, self._attachment_filter, self._group_by_thread, self._limit)
 
 class SearchResult:
     def __init__(self, document: EmailDocument, score: float, matched_fields_desc: str):
@@ -604,9 +743,9 @@ class QueryPlanner:
                 best = max(thread_results, key=lambda x: x.score)
                 grouped.append(best)
             grouped.sort(key=lambda x: x.score, reverse=True)
-            return grouped
+            return grouped[:query.limit]
 
-        return results
+        return results[:query.limit]
 
 if __name__ == '__main__':
     index = InvertedIndex()
@@ -621,14 +760,25 @@ if __name__ == '__main__':
     planner.register_document(email3)
 
     print("--- Search for 'index' ---")
-    results1 = planner.search(SearchQuery("index", group_by_thread=False))
+    results1 = planner.search(SearchQuery.builder().keyword("index").build())
     for res in results1:
         print("[" + res.document.id + "] Subject: " + res.document.subject + " | Score: " + str(round(res.score, 3)) + " | Matched: " + res.matched_fields_desc)
 
     print("\\n--- Search with Group by Thread ---")
-    results2 = planner.search(SearchQuery("index", group_by_thread=True))
+    results2 = planner.search(SearchQuery.builder().keyword("index").group_by_thread(True).build())
     for res in results2:
         print("[" + res.document.id + "] Thread: " + res.document.thread_id + " | Subject: " + res.document.subject + " | Score: " + str(round(res.score, 3)))
+
+    print("\\n--- Filtered by sender and limited to 1 ---")
+    query3 = SearchQuery.builder().keyword("index").from_sender("bob@company.com").has_attachment(True).limit(1).build()
+    for res in planner.search(query3):
+        print("[" + res.document.id + "] Sender: " + res.document.sender + " | Score: " + str(round(res.score, 3)))
+
+    print("\\n--- Invalid query is rejected by build() ---")
+    try:
+        SearchQuery.builder().keyword("   ").build()
+    except ValueError as e:
+        print("Rejected: " + str(e))
 `;
 
 export const content: ProblemContent = {
@@ -645,15 +795,60 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Inverted index", where: "`InvertedIndex` maps each term to `Posting` entries with term frequency, positions and a subject flag." },
+      { pattern: "Builder", where: "`SearchQuery.builder()` chains the filters and `limit`, and `build()` rejects a blank keyword or a limit below 1." },
       { pattern: "Staged pipeline", where: "`QueryPlanner.search()` runs tokenize, score, filter, sort and thread fold as ordered stages." },
       { pattern: "Single responsibility", where: "`InvertedIndex` stores postings, `QueryPlanner` scores and filters, and the query and result types only carry data." },
-    ],
-    keyIdea: "Invert the scan. Ask each term which emails contain it, not each email whether it matches. Score is TF times IDF with a 3x subject boost. Sender and attachment filters run after scoring, and thread folding keeps the top email per `threadId`.",
+          ],
+    keyIdea: "Invert the scan. Ask each term which emails contain it, not each email whether it matches. Score is TF times IDF with a 3x subject boost. Sender and attachment filters run after scoring, thread folding keeps the top email per `threadId`, and `limit` caps the final list.",
     hazard: "Two emails ingested at once could interleave the find, remove and re-add of a `Posting`. In Java `recordToken()` and `getPostings()` are `synchronized`, so each write lands whole and a search reads a snapshot copy, never a live list.",
     extensions: [
       "Support quoted phrase queries by checking that stored `Posting.positions` are adjacent across terms.",
       "Shard the index per mailbox so a search never touches other users' postings.",
       "Add prefix or fuzzy matching with a sorted term dictionary kept beside the posting map.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Add an after and before date filter. What do you change?",
+        answer: "EmailDocument already stores a timestamp, so no data change is needed. I would add after and before methods to SearchQuery.Builder, store them as nullable fields on SearchQuery, and check in build() that the two bounds are not reversed. The check itself goes in the filter stage of QueryPlanner.search, beside the sender and attachment checks, so the inverted index stays text only. The cost is that a very selective date range still scores every matching posting first, which is fine here but wasteful on a large mailbox.",
+        level: "senior",
+      },
+      {
+        question: "How would you add quoted phrase queries using the stored positions?",
+        answer: "For each pair of adjacent query terms, intersect their postings by docId and keep a document only when some position of the second term equals a position of the first plus one. That check lives in QueryPlanner.search before scoring. One catch in the blueprint is that InvertedIndex.addDocument numbers subject tokens and body tokens both from zero, so positions from the two fields overlap. I would start body positions after the subject length plus a gap, otherwise a phrase can falsely match across the two fields.",
+        level: "senior",
+      },
+      {
+        question: "Ingest and search run at the same time. What does the Java code guarantee and what does it miss?",
+        answer: "recordToken and getPostings share one monitor on InvertedIndex, so each token update lands whole and search reads a deep copy, never a live list. Two gaps remain. The lock is per token, so a search can see an email with only its subject indexed. Each getPostings call also copies every posting while writers wait, so a common word hurts both sides. A cheaper design has the writer copy a term's list and swap it in with compute, and builds a whole email privately before one merge.",
+        level: "staff",
+      },
+      {
+        question: "A retry delivers the same email twice. What happens and how do you stop it?",
+        answer: "registerDocument calls docStore.put and then index.addDocument with no id check, so the second delivery doubles every termFrequency and repeats positions, which inflates the score. I would use docStore.putIfAbsent and return early when it finds an existing email. The store write already happens first, so a posting never points at a missing email, and a losing thread skips indexing. The remaining hole is a crash between the store write and the indexing, which needs the durable queue and a replay, and a real update needs a removal path that the index lacks today.",
+        level: "senior",
+      },
+      {
+        question: "How do you make search results deterministic in a test?",
+        answer: "Scores depend on docStore.size, so register a fixed set of emails and compute the expected tf times idf times boost by hand. A real ordering hazard exists. QueryPlanner.search collects scores in a HashMap and sorts only by score, so equal scores come out in an unspecified order, and thread folding groups through a map as well. I would add a tie break on timestamp then id inside the comparator, then assert the exact list. Builder tests are simple, since build() must throw for a blank keyword and for a limit of zero.",
+        level: "senior",
+      },
+      {
+        question: "Product wants recency to affect ranking. Where does it go?",
+        answer: "The formula is written inline in QueryPlanner.search, so I would first extract a scorer interface that takes the Posting, the EmailDocument and the document count. The current TF IDF with the 3x subject boost becomes one implementation, and a recency version wraps it and multiplies by a decay on EmailDocument.timestamp. The cost is a reorder, because scoring today runs before the docStore lookup and a recency scorer needs the document. Folding by thread stays correct since it picks the top score after scoring.",
+        level: "senior",
+      },
+      {
+        question: "Mail volume grows tenfold and many users share one process. What breaks first?",
+        answer: "One global InvertedIndex means one monitor for all writers and getPostings copies the whole posting list of a term across every user. I would shard the index per mailbox, so a search touches only one user's postings and each shard has a single writer with no cross user contention. The cost is that idf is now computed per shard, because docStore.size and posting counts shrink, so scores are comparable only inside one mailbox. A shared inbox that spans several shards needs a fan out search and a merge of the ranked lists.",
+        level: "staff",
+      },
+      {
+        question: "Switch scoring to BM25 with length normalization. What does the model need?",
+        answer: "BM25 needs each document's token count and the average length, and the blueprint stores neither. A Posting also merges subject and body hits into one termFrequency, and the 3x boost multiplies the entire count even if only one occurrence was in the subject. I would split Posting into subject and body frequencies, record the length per document in a map beside docStore, and keep a running total for the average. The cost is a wider Posting copy in getPostings, and averages that drift while writes are in flight.",
+        level: "staff",
+      },
     ],
   },
   title: "Email Search Engine",
@@ -719,8 +914,20 @@ Email Search Engine  ·  UML Class Diagram
   ├──────────────────────────────────────┤      ├───────────────────────────────────────┤      ├──────────────────────────────┤
   │ - docId: String  termFrequency: int  │      │ - keywordQuery, senderFilter: String  │      │ - document: EmailDocument    │
   │ - positions: List<Integer>           │      │ - attachmentFilter: Boolean           │      │ - score: double              │
-  │ - inSubject: boolean  «3x boost»     │      │ - groupByThread: boolean              │      │ - matchedFieldsDesc: String  │
-  └──────────────────────────────────────┘      └───────────────────────────────────────┘      └──────────────────────────────┘
+  │ - inSubject: boolean  «3x boost»     │      │ - groupByThread: boolean  limit: int  │      │ - matchedFieldsDesc: String  │
+  └──────────────────────────────────────┘      ├───────────────────────────────────────┤      └──────────────────────────────┘
+                                                │ + builder(): Builder  «only entry»    │
+                                                └───────────────────┬───────────────────┘
+                                                                    │ built by (validates in build())
+                                                                    ▼
+                                                ┌───────────────────────────────────────┐
+                                                │         SearchQuery.Builder           │
+                                                ├───────────────────────────────────────┤
+                                                │ + keyword(k)  from(sender)            │
+                                                │ + hasAttachment(b)  groupByThread(b)  │
+                                                │ + limit(n)  «each returns this»       │
+                                                │ + build(): SearchQuery  «validates»   │
+                                                └───────────────────────────────────────┘
 
   AHA: INVERT the scan. Don't ask each email 'do you match?'; ask each TERM 'which docs contain you?' -> O(1) map jump.
   Score = TF × IDF × fieldBoost. TF rewards repetition, IDF kills common words, subject hits get a 3x multiplier.
@@ -731,7 +938,8 @@ Email Search Engine  ·  UML Class Diagram
           <ul>
             <li><strong>InvertedIndex and Posting</strong>: Map each token to a posting list carrying term frequency, positions, and a subject flag for boosting.</li>
             <li><strong>QueryPlanner</strong>: Tokenize the query, aggregate TF-IDF scores across postings, apply metadata filters, and sort.</li>
-            <li><strong>SearchQuery, SearchResult and EmailDocument</strong>: Carry the filters in, and the scored, optionally thread-collapsed documents out.</li>
+            <li><strong>SearchQuery and its Builder</strong>: <code>SearchQuery.builder()</code> chains the keyword, sender, attachment, thread grouping and limit settings, and <code>build()</code> validates them before an immutable query exists.</li>
+            <li><strong>SearchResult and EmailDocument</strong>: Carry the scored, optionally thread-collapsed documents out and the stored email data.</li>
           </ul>
         </div>
       ),
@@ -753,7 +961,7 @@ Email Search Engine  ·  UML Class Diagram
             <li>Tokenize and index each email into per-term posting lists.</li>
             <li>For each query term, accumulate TF-IDF scores with a subject boost.</li>
             <li>Apply sender and attachment filters after scoring.</li>
-            <li>Optionally fold by thread, keeping the top email, then sort by score.</li>
+            <li>Optionally fold by thread, keeping the top email, then sort by score and apply the limit.</li>
           </ol>
         </div>
       ),
@@ -767,9 +975,10 @@ Email Search Engine  ·  UML Class Diagram
           <ul>
             <li><strong>Inverted Index</strong>: <code>InvertedIndex</code> maps each term to its <code>Posting</code> entries, so a query term jumps straight to the emails that contain it.</li>
             <li><strong>Staged Pipeline</strong>: <code>QueryPlanner.search()</code> runs tokenize, score, filter, sort and thread fold as ordered stages over one result list.</li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/builder" className="content-internal-link">Builder Pattern</Link> (Search Query)</strong>: <code>SearchQuery</code> has a private constructor and is created only through <code>SearchQuery.builder()</code>, a fluent <code>SearchQuery.Builder</code> in Java, a <code>SearchQueryBuilder</code> class in TypeScript and Python. Its <code>keyword</code>, <code>from</code>, <code>hasAttachment</code>, <code>groupByThread</code> and <code>limit</code> methods each return the builder, and <code>build()</code> rejects a blank keyword or a limit below 1 before any query object exists. The Python builder names the sender method <code>from_sender</code> because <code>from</code> is a reserved word, and the TypeScript one names the grouping method <code>setGroupByThread</code> because the field already uses that name.</li>
             <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility Principle (SRP)</Link> (Index, Plan, Carry)</strong>: <code>InvertedIndex</code> owns the postings, <code>QueryPlanner</code> owns scoring and filtering, and <code>SearchQuery</code>, <code>SearchResult</code> and <code>EmailDocument</code> only carry data.</li>
           </ul>
-          <p>The blueprint implements neither the Strategy Pattern nor the Builder Pattern. Scoring is one TF-IDF formula with a 3x subject boost written inside <code>QueryPlanner.search()</code>, so offering positional or recency scoring would mean extracting a scorer interface first. <code>SearchQuery</code> is created through a plain constructor in Java, an object literal in TypeScript and keyword arguments with defaults in Python. That is enough for four fields. A <Link prefetch={false} href="/machine-coding/design-patterns/builder" className="content-internal-link">Builder Pattern</Link> would start to pay off once the query also carries date ranges and quoted phrases.</p>
+          <p>The blueprint does not implement the Strategy Pattern. Scoring is one TF-IDF formula with a 3x subject boost written inside <code>QueryPlanner.search()</code>, so offering positional or recency scoring would mean extracting a scorer interface first. The query side is where the Builder earns its place, since five optional settings with a validity rule are easier to read and check in a chained builder than in a long positional constructor.</p>
         </div>
       ),
     },
@@ -785,6 +994,7 @@ Email Search Engine  ·  UML Class Diagram
             <li><strong>Postings Fetching</strong>: LoadPosting lists for every distinct query word from the central <code>InvertedIndex</code>.</li>
             <li><strong>Score Aggregation</strong>: Apply <code>TF-IDF = TF(t, d) * log(1 + N / DF(t))</code>. Multiply by 3.0 if term matches inside the email subject field.</li>
             <li><strong>Filter Operations</strong>: Intersect results with active metadata constraints (sender email, has attachment).</li>
+            <li><strong>Thread Fold and Limit</strong>: Optionally keep the top email per thread, sort by score, and cut the list to the query's <code>limit</code>.</li>
           </ol>
         </div>
       ),
@@ -863,6 +1073,7 @@ Email Search Engine  ·  UML Class Diagram
           <h3>Design Patterns &amp; Concepts</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates the index, the query planner, and the data carrying types.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/builder" className="content-internal-link">Builder</Link> assembles and validates the search query through a fluent chain.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> is the natural extension for swapping scoring between TF-IDF, positional, and recency weighting, since the blueprint hard codes one formula.</li>
             <li><Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing & Query Optimization</Link> underpins the inverted index and posting lists.</li>
           </ul>

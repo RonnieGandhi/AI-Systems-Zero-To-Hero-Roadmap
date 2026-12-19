@@ -248,12 +248,12 @@ export const content: ProblemContent = {
         {
           scenario: "Celebrity follow causes hot partition timeout",
           detection: "Cassandra write timeout rate spikes for single user_id partition",
-          mitigation: "Verify bucket distribution; rate-limit follows to celebrity; enable fan-out-on-read for that user"
+          mitigation: "Verify bucket distribution, rate-limit follows to the celebrity, and enable fan-out-on-read for that user"
         },
         {
           scenario: "Follower count shows 0 for active user",
           detection: "User reports vs reconciliation job drift > 1%",
-          mitigation: "Check Redis INCR/DECR logs; run reconciliation; find root cause before blind overwrite"
+          mitigation: "Check Redis INCR/DECR logs, run reconciliation, and find the root cause before any blind overwrite"
         }
       ],
       costDrivers: [
@@ -496,7 +496,7 @@ suggestions:{uid}     -> List (pre-computed, TTL: 24h)`} />
               <li>Cache paginated follower and following lists in Redis sorted sets ordered by follow timestamp, invalidating cache entries on mutation.</li>
               <li>Maintain denormalized counts in a Redis hash updated atomically on follow and unfollow actions, avoiding expensive COUNT(*) database scans.</li>
               <li>Apply hybrid feed fan-out: push fan-out on write for users under 10K followers, and pull fan-out on read for celebrities above 100K.</li>
-              <li>Compute mutual friends via Redis ZINTERSTORE for standard users; for celebrity profiles, intersect the viewer's following list instead.</li>
+              <li>Compute mutual friends via Redis ZINTERSTORE for standard users, and for celebrity profiles intersect the viewer's following list instead.</li>
               <li>Use the TAO pattern (Cassandra paired with Redis) rather than a graph database, because a native graph cluster is hard to shard and to scale for writes at this size.</li>
               <li>Handle follow and unfollow races with Last-Writer-Wins timestamps so out-of-order packets do not leave stale follow states.</li>
               <li>Common pitfall: attempting pure write fan-out when a celebrity with 100M followers posts, because 100M inbox writes per post is structurally impossible.</li>

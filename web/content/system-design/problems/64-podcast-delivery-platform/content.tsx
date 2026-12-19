@@ -21,12 +21,12 @@ const capacityRows = [
 ];
 
 const faultToleranceRows = [
-  { concern: "Audio file corruption", solution: "Checksum verification after upload; re-upload from creator if corrupt" },
-  { concern: "CDN failure", solution: "Multi-CDN (CloudFront + Akamai); DNS failover in < 30 seconds" },
-  { concern: "RSS feed stale", solution: "Max TTL 15 min; manual cache purge on publish; ETag for conditional requests" },
+  { concern: "Audio file corruption", solution: "Checksum verification after upload, with a re-upload from the creator if the file is corrupt" },
+  { concern: "CDN failure", solution: "Multi-CDN (CloudFront + Akamai) with DNS failover in < 30 seconds" },
+  { concern: "RSS feed stale", solution: "Max TTL 15 min, a manual cache purge on publish and ETag for conditional requests" },
   { concern: "Playback sync loss", solution: "Client buffers progress locally, then retries sync when online" },
   { concern: "Ad insertion failure", solution: "Serve episode without ads (degrade gracefully, which is better than no audio)" },
-  { concern: "Processing pipeline failure", solution: "Retry 3 times from Kafka; route persistent failures to DLQ and alert creator" },
+  { concern: "Processing pipeline failure", solution: "Retry 3 times from Kafka, then route persistent failures to the DLQ and alert the creator" },
   { concern: "Download counter loss", solution: "Redis AOF plus batch flush to ClickHouse every hour, with ClickHouse as the source of truth" },
 ];
 
@@ -245,8 +245,8 @@ export const content: ProblemContent = {
       "prompt": "Design a podcast platform like Spotify/Apple Podcasts: creators upload episodes, listeners stream or download, RSS feeds syndicate to aggregators, with subscriptions and playback sync.",
       "clarifyingQuestions": [
         { "question": "Stream vs download ratio?", "why": "500M downloads/day x 50 MB = 25 PB/day CDN, which dominates total cost." },
-        { "question": "RSS compatibility required?", "why": "Public rss_feed_url must stay stable; enclosure URLs point to CDN." },
-        { "question": "Dynamic ad insertion?", "why": "DAI adds per-user m3u8 manifest; separate from static MP3." },
+        { "question": "RSS compatibility required?", "why": "Public rss_feed_url must stay stable, and enclosure URLs point to the CDN." },
+        { "question": "Dynamic ad insertion?", "why": "DAI adds a per-user m3u8 manifest, which is separate from the static MP3." },
         { "question": "Offline listening?", "why": "Signed download URLs with expiry vs open RSS enclosures." }
       ],
       "inScope": ["Episode upload + processing", "Multi-format transcode", "CDN streaming/download", "RSS feeds", "Subscriptions + home feed", "Playback progress sync"],
@@ -278,7 +278,7 @@ export const content: ProblemContent = {
         { "scenario": "DAI failure", "detection": "Ad stitch errors", "mitigation": "Serve ad-free stream" }
       ],
       "costDrivers": ["CDN download 25 PB/day", "Stream 640 Gbps", "S3 5 PB + 5 TB/day new"],
-      "multiRegion": "CDN global; origin regional. RSS and metadata replicated."
+      "multiRegion": "The CDN is global and the origin is regional. RSS and metadata are replicated."
     }
   },
   title: "Design a Podcast Delivery Platform",

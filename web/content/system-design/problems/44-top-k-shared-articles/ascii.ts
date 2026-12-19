@@ -42,9 +42,9 @@ export const architectureAscii = `
         │ Windows:          │  │   refinement         │  │   10 seconds         │
         │ 1h  = 12 panes    │  │ • Merge recent pane  │  │ • Hourly exact MV    │
         │ 24h = 288         │  │   candidates         │  │   for reconciliation │
-        │ 7d  = 2,016       │  │ • Flush ranked views │  │   and audit          │
-        │ 30d = 8,640       │  │   every 60 seconds   │  │                      │
-        │                   │  │ • Hot article: 8     │  └──────────┬───────────┘
+        │ 7d  = 168 hourly  │  │ • Flush ranked views │  │   and audit          │
+        │ 30d = 720 hourly  │  │   every 60 seconds   │  │                      │
+        │ (hourly after 24h)│  │ • Hot article: 8     │  └──────────┬───────────┘
         │ • Watermarks      │  │   deterministic      │             │ raw events
         │ • Allowed lateness│  │   shards + stage-2   │             ▼
         │ • Corrections     │  │   merge              │  ┌─────────────────────┐

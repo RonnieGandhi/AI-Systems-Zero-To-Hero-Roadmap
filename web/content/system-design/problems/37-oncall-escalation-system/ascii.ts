@@ -136,10 +136,10 @@ export const architectureAscii = `
 │                         │ • Retry with backoff / retry topics      │                         │
 │                         │ • Circuit breakers + provider failover   │                         │
 │                         │                                          │                         │
-│                         │ Level 0: Push + SMS                      │                         │
-│                         │ Level 1: Push + SMS + Voice              │                         │
-│                         │ Level 2: Voice + confirmation            │                         │
-│                         │ Level 3: Voice + SMS + Email             │                         │
+│                         │ Level 0: Push + SMS, voice at +2 min     │                         │
+│                         │ Level 1: Push + SMS + Voice (+5 min)     │                         │
+│                         │ Level 2: Voice (+15 min)                 │                         │
+│                         │ Level 3: Voice + SMS (+30 min, repeats)  │                         │
 │                         └────────────────────┬─────────────────────┘                         │
 └──────────────────────────────────────────────┼───────────────────────────────────────────────┘
                                                │

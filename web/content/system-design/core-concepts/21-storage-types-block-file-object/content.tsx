@@ -11,20 +11,20 @@ const tableDataComparison = [
   {
     "dimension": "Block Storage",
     "access": "Sector volumes over FC/iSCSI.",
-    "latency": "Sub-millisecond (ultra-fast raw disk access).",
+    "latency": "Lowest of the three (sub-millisecond for local NVMe, typically low single-digit milliseconds for network volumes such as EBS).",
     "scalability": "Fixed-capacity volumes (requires manual volume extension)."
   },
   {
     "dimension": "File Storage",
     "access": "Shared directory paths over NFS/SMB.",
     "latency": "Moderate (network lookup overheads).",
-    "scalability": "Elastic up to file-server storage limits."
+    "scalability": "Self-managed NFS is bounded by the file server, while managed services such as EFS grow elastically."
   },
   {
     "dimension": "Object Storage",
     "access": "REST HTTP API calls (GET/PUT).",
     "latency": "High (HTTP handshake roundtrips).",
-    "scalability": "Strictly infinite capacity scaling."
+    "scalability": "Effectively unlimited capacity scaling."
   }
 ];
 
@@ -48,12 +48,12 @@ const tableUsage = [
 
 const tableTradeoffs = [
   {
-    "benefit": "**Block low latency** (interacts directly with raw sectors, bypassing OS filesystem abstractions for maximum database performance)",
-    "cost": "**No Multi-Node Writes** (cannot be attached to multiple active servers concurrently without immediate block corruption)"
+    "benefit": "**Block low latency** (exposes raw sectors to one host, which formats them with a local filesystem or lets the database manage them directly, giving the lowest latency and best random I/O)",
+    "cost": "**No Multi-Node Writes** (a standard volume is meant for one host at a time, so concurrent writers corrupt it unless a cluster-aware filesystem is used (EBS Multi-Attach exists for specific volume types but needs that coordination))"
   },
   {
-    "benefit": "**Object infinite scale** (flat directory structure maps keys to values, scaling to Exabytes without sizing updates)",
-    "cost": "**No Random Modifies** (files are completely immutable, so editing a single byte requires rewriting the entire object)"
+    "benefit": "**Object infinite scale** (flat directory structure maps keys to values, scaling to exabytes without capacity planning per volume)",
+    "cost": "**No Random Modifies** (objects are replaced whole, so editing a single byte means uploading the entire object again)"
   }
 ];
 
@@ -193,7 +193,7 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">The wrong tier for the workload, and small-file overhead in object stores, are the usual pitfalls, so we name them:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">Dual-mount block corruption</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Attaching one EBS volume to two active instances for concurrent writes. Most filesystems assume exclusive ownership, so dual writers corrupt metadata and destroy the partition.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Mounting one ordinary block volume on two active instances for concurrent writes. Most local filesystems assume exclusive ownership, so dual writers corrupt metadata and destroy the partition.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Do not share raw block volumes across writers. Use a shared file system (NFS, EFS) with coordinated locking, or route through object storage APIs.</p>
           </div>
 
@@ -254,9 +254,9 @@ export const content: ConceptContent = {
           <p className="text-sm">For massive, high-volume analytics systems, static assets and log files accumulate rapidly. Retaining all raw files inside primary High-Performance Object storage tiers forever wastes immense budget resources.</p>
           <p className="text-sm font-semibold mb-2">Solution: tiered lifecycle transitions</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li><strong>Active Tier (0 - 30 days)</strong>: Store new logs inside standard S3 buckets for instant sub-second retrieval.</li>
-            <li><strong>Infrequent Access Tier (30 - 90 days)</strong>: Automatically transition logs to **S3-IA** (Infrequent Access) to cut hosting costs by 50% (introduces small retrieval fees).</li>
-            <li><strong>Glacier Archive Tier (90 - 365 days)</strong>: Transition logs to **S3 Glacier Flexible** for long-term backups (reduces storage costs by 80%, retrieval takes 1-5 hours).</li>
+            <li><strong>Active Tier (0 to 30 days)</strong>: Store new logs inside standard S3 buckets for instant sub-second retrieval.</li>
+            <li><strong>Infrequent Access Tier (30 to 90 days)</strong>: Automatically transition logs to <strong>S3 Standard-IA</strong> (Infrequent Access), which has a lower per-GB price than Standard (roughly 40 to 50 percent lower at typical list prices) but adds per-GB retrieval fees.</li>
+            <li><strong>Glacier Archive Tier (90 to 365 days)</strong>: Transition logs to <strong>S3 Glacier Flexible Retrieval</strong> for long-term backups (storage is far cheaper, often over 80 percent below Standard at list prices, and standard retrieval takes hours, with faster paid tiers measured in minutes).</li>
             <li><strong>Permanent Deletion (365+ days)</strong>: Configure strict deletion policies to purge expired log files, keeping storage footprint bounded.</li>
           </ol>
         </div>

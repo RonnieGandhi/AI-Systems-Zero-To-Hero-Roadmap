@@ -16,9 +16,9 @@ export const architectureAscii = `
 │  ┌────▼───────────┐           ┌──────▼───────────┐                     │
 │  │ Kafka          │           │ Kafka            │                     │
 │  │ driver-        │           │ ride-requests    │                     │
-│  │ locations      │           │ (partitioned by  │                     │
-│  │ (partitioned   │           │  H3 zone prefix) │                     │
-│  │  by zone)      │           └──────┬───────────┘                     │
+│  │ locations      │           │ (key = res 7     │                     │
+│  │ (key = res 7   │           │  zone id)        │                     │
+│  │  zone id)      │           └──────┬───────────┘                     │
 │  └────┬───────────┘                  │                                 │
 │       │                              │                                 │
 └───────│──────────────────────────────│─────────────────────────────────┘
@@ -31,25 +31,25 @@ export const architectureAscii = `
 │  │                                        │                            │
 │  │  1. Sliding Window (5 min, slide 1 min)│                            │
 │  │     - Count ride requests per zone     │                            │
-│  │     - Count available drivers per zone │                            │
+│  │     - Count DISTINCT available drivers │                            │
 │  │                                        │                            │
 │  │  2. Compute demand/supply ratio        │                            │
-│  │     - demand = requests / window_min   │                            │
-│  │     - supply = drivers / window_min    │                            │
+│  │     - ratio = reqs / max(drivers, 1)   │                            │
+│  │     - under 5 requests: stays 1.0x     │                            │
 │  │                                        │                            │
-│  │  3. Apply surge function               │                            │
-│  │     - Piecewise linear mapping         │                            │
-│  │     - Apply cap from surge_cap:{city}  │                            │
+│  │  3. Apply piecewise surge function     │                            │
+│  │     - Continuous slopes 0.5, 1.0, 1.5  │                            │
+│  │     - Max 8.0x (reached at ratio 6.5)  │                            │
 │  │                                        │                            │
 │  │  4. Exponential smoothing              │                            │
 │  │     - 0.7 * previous + 0.3 * new       │                            │
-│  │     - Read previous from Redis         │                            │
+│  │     - Up max 0.5x/min, down 0.3x/min   │                            │
+│  │     - Previous kept in Flink state     │                            │
 │  │                                        │                            │
-│  │  5. Neighbor blending                  │                            │
+│  │  5. Neighbor blending (H3 gridDisk)    │                            │
 │  │     - 0.6 * zone + 0.4 * avg(6 nbrs)   │                            │
-│  │     - Lookup neighbor zone IDs via H3  │                            │
 │  │                                        │                            │
-│  │  6. Write to Redis + ClickHouse        │                            │
+│  │  6. Write Redis + ClickHouse           │                            │
 │  └────┬───────────────────────────────────┘                            │
 │       │                                                                │
 └───────│────────────────────────────────────────────────────────────────┘
@@ -61,9 +61,9 @@ export const architectureAscii = `
 │  │    Redis     │     │ Surge API      │     │ Driver Incentive  │     │
 │  │ surge:{zone} │<────│ Service        │     │ Service           │     │
 │  │ = multiplier │     │ (lat,lng -> H3 │     │ (push high-surge  │     │
-│  │ TTL: 120s    │     │  -> Redis GET  │     │  zones to nearby  │     │
-│  │              │     │  -> return     │     │  drivers via push)│     │
-│  │ surge_cap:   │     │  multiplier)   │     │                   │     │
+│  │ TTL: 120s    │     │ -> GET zone +  │     │ zones to nearby   │     │
+│  │              │     │ city cap, take │     │ drivers via push) │     │
+│  │ surge_cap:   │     │ min of both)   │     │                   │     │
 │  │ {city} = cap │     └───────┬────────┘     └────────┬──────────┘     │
 │  └──────────────┘             │                       │                │
 │                               ▼                       ▼                │

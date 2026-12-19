@@ -52,6 +52,7 @@ class LiveCommentsService {
     private final ConcurrentHashMap<String, ConcurrentLinkedQueue<Comment>> commentsStore = new ConcurrentHashMap<>(); // VOD Replay store
     private final ConcurrentHashMap<String, ConcurrentLinkedDeque<Comment>> catchUpBuffers = new ConcurrentHashMap<>(); // Circular memory buffers for catch-up
     private final ConcurrentHashMap<String, AtomicLong> sequenceGenerators = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Object> streamLocks = new ConcurrentHashMap<>(); // one monitor per stream
     private final Set<String> moderationBlacklist = ConcurrentHashMap.newKeySet();
     private final int catchUpBufferSize = 50;
 
@@ -68,25 +69,30 @@ class LiveCommentsService {
             return new Comment(UUID.randomUUID().toString(), streamId, authorId, text, -1, ModerationStatus.REJECTED);
         }
 
-        // 2. Server-side atomic sequencing
-        long sequence = sequenceGenerators.computeIfAbsent(streamId, k -> new AtomicLong(0)).incrementAndGet();
-        String commentId = UUID.randomUUID().toString();
-        Comment comment = new Comment(commentId, streamId, authorId, text, sequence, ModerationStatus.APPROVED);
+        // Sequencing, storing and broadcasting happen under one per-stream lock,
+        // so archive order, buffer order and broadcast order all match the sequence numbers.
+        Object streamLock = streamLocks.computeIfAbsent(streamId, k -> new Object());
+        synchronized (streamLock) {
+            // 2. Server-side atomic sequencing
+            long sequence = sequenceGenerators.computeIfAbsent(streamId, k -> new AtomicLong(0)).incrementAndGet();
+            String commentId = UUID.randomUUID().toString();
+            Comment comment = new Comment(commentId, streamId, authorId, text, sequence, ModerationStatus.APPROVED);
 
-        // 3. Persist to VOD archive list
-        commentsStore.computeIfAbsent(streamId, k -> new ConcurrentLinkedQueue<>()).add(comment);
+            // 3. Persist to VOD archive list
+            commentsStore.computeIfAbsent(streamId, k -> new ConcurrentLinkedQueue<>()).add(comment);
 
-        // 4. Update circular catch-up buffer
-        ConcurrentLinkedDeque<Comment> buffer = catchUpBuffers.computeIfAbsent(streamId, k -> new ConcurrentLinkedDeque<>());
-        buffer.addLast(comment);
-        while (buffer.size() > catchUpBufferSize) {
-            buffer.pollFirst(); // evict oldest
+            // 4. Update circular catch-up buffer
+            ConcurrentLinkedDeque<Comment> buffer = catchUpBuffers.computeIfAbsent(streamId, k -> new ConcurrentLinkedDeque<>());
+            buffer.addLast(comment);
+            while (buffer.size() > catchUpBufferSize) {
+                buffer.pollFirst(); // evict oldest
+            }
+
+            // 5. Broadcast to online viewers
+            broadcastComment(comment);
+
+            return comment;
         }
-
-        // 5. Broadcast to online viewers
-        broadcastComment(comment);
-
-        return comment;
     }
 
     // Catch-up path for users joining stream
@@ -392,16 +398,55 @@ export const content: ProblemContent = {
       "ModerationStatus",
     ],
     patterns: [
-      { pattern: "Chain of Responsibility", where: "Moderation is a chain of checks. Today it is the blacklist scan in `runModerationFilter()`, and a deeper NLP screen could chain behind it." },
-      { pattern: "Iterator or Cursor", where: "Replay pulls paginated chunks from the archive instead of loading a whole stream at once." },
-      { pattern: "Single Responsibility", where: "Text analysis, sequence assignment and VOD persistence are kept as separate concerns." },
+      { pattern: "Server-side sequencer", where: "`ingestComment()` stamps each approved comment with a per-stream `AtomicLong` sequence number." },
+      { pattern: "Bounded buffer", where: "`catchUpBuffers` keeps only the last `catchUpBufferSize` comments per stream and evicts the oldest." },
+      { pattern: "Moderation gate", where: "`runModerationFilter()` runs before sequencing, so rejected comments are never stored or numbered." },
     ],
     keyIdea: "Decide order at one point. The server stamps a monotonic per-stream sequence number after moderation, so rejects never spend a number and every viewer renders the same despite client clock drift. A bounded deque serves joiners and a full archive serves replay.",
-    hazard: "Two threads ingesting on one stream could get the same sequence number. Each stream owns an `AtomicLong` used via `incrementAndGet()`, and the catch-up buffer is a `ConcurrentLinkedDeque` so appends and oldest-first evictions stay safe.",
+    hazard: "Two threads ingesting on one stream could get duplicate or out-of-order sequence numbers. Each stream owns an `AtomicLong`, and a per-stream lock keeps numbering, archive append, buffer eviction and broadcast in the same order.",
     extensions: [
       "Chain a heavier check such as an NLP screen behind the blacklist scan so only comments that pass the fast path pay for it.",
       "Resume after reconnect: the client sends its last seen `sequenceNumber` and gets only newer comments from the catch-up deque.",
       "Cursor-based pagination on `sequenceNumber` for `getVODReplayRange()` instead of returning the whole window.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Each stream already has an AtomicLong, so why does ingestComment also need synchronized on a per stream lock?",
+        answer: "The AtomicLong guarantees unique numbers, but not order of the steps that follow. Without the lock, thread A can take number 1 and thread B number 2, then B appends to commentsStore and calls broadcastComment first. Viewers would see 2 before 1. The synchronized block on the object from streamLocks covers the number, the archive add, the buffer eviction and the broadcast, so all four orders match. Different streams use different lock objects and never wait for each other. The cost is that a slow broadcast now blocks that one stream.",
+        level: "senior",
+      },
+      {
+        question: "Why does moderation run before sequencing, and what is the weakness of runModerationFilter?",
+        answer: "A rejected comment returns early with sequenceNumber -1, so it never takes a number, never enters commentsStore and never reaches the buffer. That keeps the sequence for a stream dense with no gaps, so a client can detect a missing comment by a jump in numbers. The weakness is that the filter uses lowerContent.contains(badWord), so a short banned word also blocks harmless words that contain it. It also checks only the words present at that instant, so a word added by addBlacklistWord later does not affect comments already stored. Matching on word boundaries fixes the first problem.",
+        level: "senior",
+      },
+      {
+        question: "How would you prove the ordering guarantee under concurrency with a test?",
+        answer: "Start 8 threads released by one CountDownLatch, each calling ingestComment on the same stream 1000 times. Then read getVODReplayRange over a wide window and assert the sequence numbers are exactly 1 to 8000 with no gaps or repeats, and that the archive order already matches. To check broadcast order too, replace the println in broadcastComment with a listener that records sequence numbers and assert it is strictly increasing. Comment reads System.currentTimeMillis in its constructor, so for time window tests I would pass the timestamp or a Clock into Comment.",
+        level: "senior",
+      },
+      {
+        question: "getVODReplayRange gets slow on a long stream. Where is the cost and what do you change?",
+        answer: "It streams the whole commentsStore queue, filters by timestampMs, and then sorts by sequenceNumber. The sort is wasted work, because the queue is appended under the stream lock and is already in sequence order. The scan is the real cost, since a one minute window reads every comment of a three hour stream. I would keep the archive in an indexed list or a time bucketed structure so the start can be found by binary search, and page with a cursor on sequenceNumber, as the card suggests. The cost is more bookkeeping on every append.",
+        level: "senior",
+      },
+      {
+        question: "A viewer joins and calls getJoinerCatchUpSnapshot, then subscribes to broadcasts. What can go wrong between those two steps?",
+        answer: "Comments can be lost or shown twice. The snapshot is copied from catchUpBuffers without taking the stream lock, and the blueprint has no subscriber list, so any comment broadcast after the copy but before the viewer subscribes is missed. Subscribing first and snapshotting after avoids the gap but can deliver duplicates. The fix is to subscribe first, hold new comments in a small queue, take the snapshot, then drop anything whose sequenceNumber is not above the snapshot's highest. This is the same resume logic as the reconnect extension.",
+        level: "staff",
+      },
+      {
+        question: "A single stream gets 50000 comments per second and thousands of viewers. What fails first?",
+        answer: "broadcastComment runs inside synchronized, so with real network sends one slow viewer would stall ingestion for the whole stream. Hold the lock only for the number, archive append and buffer update, then hand the comment to a per stream dispatcher queue that fans out after leaving the lock, preserving order because the queue is filled in sequence order. Add a bounded queue per viewer and drop or skip for slow ones, since they can resume from their last sequenceNumber. The cost is a delay before delivery and a policy for what a slow viewer misses.",
+        level: "staff",
+      },
+      {
+        question: "The service runs on several servers or restarts. What happens to sequence numbers and the archive?",
+        answer: "sequenceGenerators and commentsStore are in process memory, so a restart resets a stream to 1 and duplicates numbers, and two servers handling one stream would each hand out their own sequence. Pick one owner per stream by hashing streamId, for example a partitioned log keyed by stream, so one writer orders each stream and the log offset becomes the sequence number. The archive moves to durable storage and only the catch-up buffer stays in memory. The cost is a failover step when the owner dies, during which that stream briefly accepts no comments.",
+        level: "staff",
+      },
     ],
   },
   title: "Live Comments System",
@@ -417,7 +462,7 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Strict Server-Side Comment Sequencing</strong>: Assigns monotonic sequence IDs to prevent out-of-order comments.</li>
-              <li><strong>Synchronous Word Filtering</strong>: Moderates content using quick, lock-free keyword matching algorithms.</li>
+              <li><strong>Synchronous Word Filtering</strong>: Moderates content using a quick blacklist keyword scan.</li>
               <li><strong>In-Memory Catch-Up buffers</strong>: Keeps circular caches of the last 50 approved comments to bootstrap joining viewers.</li>
               <li><strong>Historical VOD replay aggregates</strong>: Archives approved content to support indexed replays at specific stream times.</li>
             </ul>
@@ -449,6 +494,7 @@ Live Comments System  ·  UML Class Diagram
           │ - commentsStore: Map<String, Queue<Comment>>                  │
           │ - catchUpBuffers: Map<String, Deque<Comment>>                 │
           │ - sequenceGenerators: Map<String, AtomicLong>                 │
+  │ - streamLocks: Map<String, Object>                            │
           │ - moderationBlacklist: Set<String>                            │
           │ - catchUpBufferSize: int                                      │
           ├───────────────────────────────────────────────────────────────┤
@@ -493,9 +539,10 @@ Live Comments System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Chain of Responsibility Pattern</strong>: Structures moderation filters as a chain of checks (e.g. blacklist checking followed by deep NLP screening).</li>
-            <li><strong>Iterator / Cursor Pattern</strong>: Provides clean iteration mechanics to pull paginated comment chunks from VOD stores.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates text analysis, sequence number assignment, and VOD persistence.</li>
+            <li><strong>Server-Side Sequencer</strong>: One per-stream counter decides comment order, so clients never rely on their own clocks.</li>
+            <li><strong>Bounded Buffer</strong>: The catch-up deque evicts its oldest comment once it passes a fixed size, which keeps join latency and memory constant.</li>
+            <li><strong>Moderation Gate</strong>: A single blacklist check runs before sequencing. A heavier screen could later be chained behind it, but the blueprint contains only the one check.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>Comment</code> is immutable data, and <code>LiveCommentsService</code> owns moderation, sequencing and storage as private steps. A larger system would split them into separate classes.</li>
           </ul>
         </div>
       ),
@@ -532,17 +579,17 @@ Live Comments System  ·  UML Class Diagram
           <ol>
             <li><strong>Ordered Comment Ingestion</strong>:
               <ol type="a">
-                <li>Run content text through active word-blocking filters. If violations are found, reject immediately.</li>
-                <li>Acquire the next sequence number from the stream's counter.</li>
+                <li>Run content text through the word-blocking filter and reject immediately if a banned word is found.</li>
+                <li>Take the stream's lock and acquire the next sequence number from its counter.</li>
                 <li>Write the comment to the persistent store and insert it into the circular buffer.</li>
-                <li>Broadcast the comments in correct sequential order to prevent jitter.</li>
+                <li>Broadcast the comment while still holding the lock, so broadcasts leave in sequence order.</li>
               </ol>
             </li>
             <li><strong>New Viewer Bootstrap (Join Feed)</strong>:
               <ol type="a">
                 <li>When a new viewer joins the stream, retrieve the recent comment buffer snapshot.</li>
                 <li>Send this snapshot immediately for initial rendering.</li>
-                <li>Subscribe the viewer to the broadcast queue to start receiving live updates.</li>
+                <li>In a full system, subscribe the viewer to the broadcast channel. The blueprint only prints broadcasts and has no subscriber list.</li>
               </ol>
             </li>
           </ol>
@@ -556,11 +603,13 @@ Live Comments System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing comment streams under concurrent ingestion and moderation sweeps:
+            Many threads can ingest comments on the same stream, and joiners read the buffers while writes continue.
           </p>
           <ul>
-            <li><strong>Atomic Sequence Assignment</strong>: Sequence generators use atomic counters to prevent duplicate sequence numbers during concurrent writes.</li>
-            <li><strong>Concurrent Deques</strong>: Catch-up buffers use thread-safe deques to protect historical data during simultaneous writes and evictions.</li>
+            <li><strong>Atomic Sequence Assignment</strong>: Each stream has an <code>AtomicLong</code>, so two comments never share a number.</li>
+            <li><strong>Per-Stream Lock</strong>: Java wraps sequencing, archive append, buffer eviction and broadcast in one <code>synchronized</code> block per stream. Without it two threads could take numbers 1 and 2 but append and broadcast them as 2 then 1. Different streams never contend.</li>
+            <li><strong>Concurrent Collections</strong>: The archive queue and catch-up deque are concurrent, so joiners and replay readers copy a snapshot without taking the stream lock.</li>
+            <li><strong>Other Languages</strong>: Python holds one re-entrant lock for the whole ingest path, which is simpler but serializes all streams together. TypeScript runs on a single event loop thread and needs no locking.</li>
           </ul>
         </div>
       ),
@@ -590,13 +639,13 @@ Live Comments System  ·  UML Class Diagram
           <h3>Related Machine Coding Problems</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/problems/72-live-reactions" className="content-internal-link">Live Reactions</Link> shares the high-volume streaming ingest path.</li>
-            <li><Link prefetch={false} href="/machine-coding/problems/71-mentions-tagging" className="content-internal-link">Mentions & Tagging</Link> shares content moderation and parsing.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/71-mentions-tagging" className="content-internal-link">Mentions & Tagging</Link> shares user text parsing and notification of other users.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/76-realtime-dashboard" className="content-internal-link">Realtime Dashboard</Link> shares live broadcast delivery concerns.</li>
           </ul>
-          <h3>Design Patterns Used Here</h3>
+          <h3>Design Patterns Worth Knowing</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> composes moderation checks.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates moderation, sequencing, and storage.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> is how a heavier moderation screen could be added behind the blacklist check.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> is the guide for splitting moderation, sequencing and storage into classes.</li>
           </ul>
         </div>
       ),

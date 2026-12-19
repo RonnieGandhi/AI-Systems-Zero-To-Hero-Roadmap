@@ -76,13 +76,15 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <p>No problem blueprint on this site needs an Abstract Factory, which is why the pattern is rare in machine coding. Every factory in the problems creates a single kind of product, so they are simple factories.</p>
+          <p>The <Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> uses a real Abstract Factory. <code>VehicleFamilyFactory</code> declares <code>createSpot</code> and <code>createPricing</code>, and <code>MotorcycleFamilyFactory</code>, <code>CarFamilyFactory</code> and <code>TruckFamilyFactory</code> each return a matching pair. The motorcycle family makes a motorcycle <code>ParkingSpot</code> with a $2 per hour <code>HourlyPricing</code>, the car family a compact spot at $5, and the truck family a large spot at $12.</p>
+          <p><code>ParkingLot.provisionSpot</code> takes one family, adds its spot to a floor, and registers its pricing under that spot type. Checkout then looks up the fee rule from the spot the vehicle used, so a spot and its rate always match. The driver provisions three families on one floor and shows the car and the motorcycle paying different fees.</p>
+          <p>The other factories in the problems create a single kind of product, so they are simple factories with no second related product to keep consistent.</p>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> has a <code>PaymentFactory</code> whose <code>createPayment</code> returns a cash, card or UPI <code>Payment</code> for a given type.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> also has a <code>PaymentFactory</code> whose <code>createPayment</code> returns a cash, card or UPI <code>Payment</code> for a given type.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> has an <code>ExpenseSplitStrategyFactory</code> that returns the equal, exact or percent split strategy for a <code>SplitType</code>.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> has a <code>ChannelFactory</code> that returns the SMS, email or push <code>NotificationChannel</code> for a <code>ChannelType</code>.</li>
           </ul>
-          <p>Each of these returns one product per call, with no second related product that has to match it. Reach for Abstract Factory when a prompt explicitly asks for themes, skins, cross platform support or multiple rendering styles, because that is the signal that several parts must change together.</p>
+          <p>Reach for Abstract Factory when a prompt explicitly asks for themes, skins, cross platform support or multiple rendering styles, or when two objects must change together as the parking lot does here.</p>
         </div>
       ),
     },

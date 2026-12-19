@@ -923,6 +923,50 @@ export const content: ProblemContent = {
       "Persist claims before payment so a crashed checkout can be compensated on restart.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Marketing wants a tiered promotion, such as 5 percent over 100 dollars and 10 percent over 200. What changes?",
+        answer: "Add a TieredPercentageStrategy that implements DiscountStrategy, add a TIERED constant to PromotionType, and register the strategy in the DiscountEngine constructor map. calculateBestDiscounts and checkout do not change, because they only look up a strategy by type. The tier table has to live somewhere, and Promotion has only a single value field, so either add a tiers field to Promotion or give the strategy its own config. The cost is one more enum entry and a field that most promotions leave empty.",
+        level: "senior",
+      },
+      {
+        question: "StackingGroup exists on every Promotion. Is it used, and how would you make it mean one per group?",
+        answer: "It is not used. calculateBestDiscounts never calls getStackingGroup, so a CART_TOTAL and an ITEM_LEVEL promotion stack, and so do two CART_TOTAL promotions. To enforce one promotion per group, build a map from StackingGroup to the best DiscountResult while collecting the non exclusive results, and then use the map values as the stack. That edit sits entirely inside the ADDITIVE and BEST_DEAL branches. The cost is a policy choice, because the best by amount can differ from the best for the customer after other discounts apply.",
+        level: "senior",
+      },
+      {
+        question: "Can the stacked discounts add up to more than the order total?",
+        answer: "Yes. Each strategy prices against the original subtotal, and nothing caps the sum. A 100 percent PercentageDiscountStrategy promotion stacked with a flat promotion discounts more than the cart, because only FlatDiscountStrategy clamps itself to the subtotal. Free shipping adds the shipping cost on top. Add a final pass in calculateBestDiscounts that limits the total to the subtotal plus shipping and trims the last results. You must also decide an application order, because percent after flat gives a different amount than percent before flat.",
+        level: "staff",
+      },
+      {
+        question: "A client retries checkout with the same order after a lost response. What happens today?",
+        answer: "The first call succeeded and left the user redemption recorded in UsageGuard for good, so the retry fails checkAndTrackUserLimit and checkout returns false. The customer is told their paid order failed. Add an outcome map keyed by orderId in DiscountEngine and claim the key with putIfAbsent before any promotion is acquired. A retry returns the stored outcome. On rollback, remove the key so a real retry can run. The cost is a map that needs expiry.",
+        level: "senior",
+      },
+      {
+        question: "Two checkouts compete for the last use of P1. One then fails on P2 and releases P1. What does the other one see?",
+        answer: "While the first checkout holds the claim, tryAcquireUsage on the other checkout sees zero and returns false, so the second order is rejected even though the use is handed back moments later. There is no lock, so this is the price of never blocking. Reduce it by checking all promotions first and retrying the whole checkout once after a short pause. A full fix holds claims as reservations that are only visible as spent after payment. Also, releaseUsage has no upper bound, so a double rollback would raise a counter above its limit.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the payment failure rollback?",
+        answer: "processPayment is a private method that always returns true, so a test cannot reach the failure branch. Extract a PaymentGateway interface and pass it to the DiscountEngine constructor, then use a fake that returns false or throws. After checkout, assert it returns false, getRemainingLimit is back at its starting value, and a second checkout by the same user for the same promotion succeeds, which proves releaseUserRedemption ran. Add a 200 thread test on a promotion with limit one and assert one success.",
+        level: "senior",
+      },
+      {
+        question: "The cap and the per user limit move to a database shared by many servers. What replaces the CAS loop and the saga?",
+        answer: "tryAcquireUsage becomes one conditional update that lowers the remaining count only where it is above zero, and the affected row count says whether the claim won. UsageGuard becomes a unique key on user and promotion, where a duplicate insert means a repeat. The in memory rollback no longer survives a crash between claim and payment, so store each claim as a reservation with an expiry that a successful payment confirms and a sweeper releases. The price is a round trip per promotion at checkout.",
+        level: "staff",
+      },
+      {
+        question: "The minimum spend check is repeated in the strategies. Is that a problem?",
+        answer: "Yes. PercentageDiscountStrategy, FlatDiscountStrategy and FreeShippingStrategy each repeat the same check, and BogoStrategy skips it, so a BOGO promotion with a minimum spend applies to any cart. The percentage strategy also compares the whole cart subtotal for a category promotion, not the category total. Move eligibility into one step that the engine runs before calling a strategy, either as a method on Promotion or a small list of rule objects. Strategies then only price. The cost is that the engine now knows about eligibility.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Discount Engine",
   order: 90,
   sections: [

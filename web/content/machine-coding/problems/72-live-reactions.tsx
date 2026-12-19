@@ -468,7 +468,7 @@ export const content: ProblemContent = {
     patterns: [
       { pattern: "Sharded counter", where: "`StreamReactionBuffer` routes each reaction to a random `CounterShard` of atomic counters." },
       { pattern: "Aggregator", where: "A scheduled job flushes every shard each 100ms into cumulative totals and a time-series window." },
-      { pattern: "Observer", where: "`broadcastDeltaSnapshot()` pushes only the per-window delta to viewers." },
+      { pattern: "Delta broadcast", where: "`broadcastDeltaSnapshot()` sends only the per-window delta and skips windows with no reactions." },
     ],
     keyIdea: "A count is associative, so a hot counter can be split. Each reaction bumps a random shard, and every 100ms the aggregator sums the shards into a delta and broadcasts only that delta, skipping empty windows.",
     hazard: "Losing or double counting reactions during a flush. `CounterShard.flushAndGet()` does an atomic `getAndSet(0)` per emoji, so increments arriving mid-flush land in the zeroed counter and appear in the next window.",
@@ -476,6 +476,50 @@ export const content: ProblemContent = {
       "Rate limit per user before `submitReaction()` so one client cannot dominate a stream.",
       "Choose shard count per stream from its write rate instead of a fixed `defaultShardCount`.",
       "Trim `timeSeriesStore` to a rolling window or move history to a time-series database.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A reaction arrives in the middle of flushAllBuffers. How can it be neither lost nor counted twice?",
+        answer: "CounterShard.flushAndGet calls getAndSet(0) on each AtomicLong, which reads the old value and writes zero as one atomic step. An increment that runs just before it is included in the returned snapshot, and one that runs just after goes into the fresh zero and is returned in the next tick. Each increment is therefore counted in exactly one window. The flush is not a snapshot of all six emoji at one instant, so a delta may show a LIKE from just after a HEART was read, which is fine because only the totals matter.",
+        level: "senior",
+      },
+      {
+        question: "What can a reader see through getCumulativeStats while the aggregator is updating totals?",
+        answer: "It returns the live inner map from cumulativeTotals, not a copy. flushAllBuffers updates it with one put per emoji inside a loop, so a reader can see FIRE already raised by this window while HEART still has the old value. Because the flusher is a single thread the numbers are never lost, but the view is not one consistent window and the caller could even mutate the map. Build a new immutable map each tick and replace it in one put, so readers always get a whole window. The cost is a small allocation every 100 milliseconds per active stream.",
+        level: "senior",
+      },
+      {
+        question: "broadcastDeltaSnapshot starts throwing because a socket layer fails. What happens to aggregation?",
+        answer: "The flush runs through scheduleAtFixedRate, and when a scheduled task throws, later runs are silently cancelled. One exception from flushAllBuffers would stop every stream from being aggregated, while submitReaction keeps incrementing shard counters with nobody draining them. Wrap the body of the per stream loop in try and catch so a failed broadcast for one stream is logged and the others continue. Also do the totals and history update before broadcast, as the code already does, so a failed broadcast loses only the push and not the count.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the no loss property without sleeping for the 100 millisecond timer?",
+        answer: "The demo sleeps 250 milliseconds and reads the totals. For a real test I would make flushAllBuffers package visible and let the constructor skip scheduling, or pass in the scheduler. Then start 8 threads that each submit 100000 reactions while a ninth thread calls flushAllBuffers in a loop. After the writers stop, flush once more and assert the cumulative totals sum to exactly 800000, and that the sum of timeSeriesStore deltas matches. Because flushing is manual there is no timing in the assertion.",
+        level: "senior",
+      },
+      {
+        question: "Why not drop CounterShard and use one LongAdder per emoji in Java?",
+        answer: "LongAdder already stripes its value across cells by thread and sums on read, so it solves the same hot counter problem with less code and handles false sharing for you. sumThenReset also loses nothing, though it is weakly atomic like the six getAndSet calls here. The blueprint keeps explicit shards because it shows the associative idea and the same code ports to Python and TypeScript, which lack LongAdder. In production Java I would use LongAdder per emoji inside StreamReactionBuffer and delete the random routing. The cost is less control over shard placement.",
+        level: "senior",
+      },
+      {
+        question: "A client wants a chart of reactions per second. Why is timeSeriesStore not enough?",
+        answer: "Each entry is a bare HashMap of counts. It holds no timestamp or window number, and flushAllBuffers skips windows with no reactions, so list position cannot be mapped to time and quiet seconds vanish. The same problem hits a late joiner who reads getCumulativeStats and then subscribes to deltas, since a delta may be missed or applied twice. I would store a WindowDelta with windowId, startMs and counts, broadcast that, and let clients ignore ids at or below their total. The cost is a few extra bytes per window and some bookkeeping.",
+        level: "staff",
+      },
+      {
+        question: "Traffic grows 10x and the service runs on many nodes. Which parts of this design stop scaling?",
+        answer: "Each node has its own streamBuffers, so a stream's reactions are split across nodes and no single node knows the total. Have every node flush its shards on the tick as now, then send only the small delta to a per stream aggregator that sums them, so network cost depends on nodes and not on reactions. Memory also grows, because streamBuffers entries are never removed and timeSeriesStore is an unbounded queue per stream, so trim to a rolling window as the card suggests. The cost is that totals lag by one hop.",
+        level: "staff",
+      },
+      {
+        question: "One bot sends a million LIKE reactions a second. Where does user level protection go?",
+        answer: "submitReaction takes a userId but never uses it, and ReactionEvent is only a shape that is never stored. So there is no per user check and the shards only count totals. Put a limiter before buffer.recordReaction, for example a token bucket per userId in a ConcurrentHashMap, and drop excess calls silently. The cost is that the limiter map becomes its own hot structure and needs expiry of idle users. For very large audiences use a cheap approximate check, since losing a few legitimate reactions is better than slowing the write path.",
+        level: "staff",
+      },
     ],
   },
   title: "Live Reactions System",
@@ -521,7 +565,7 @@ Live Reactions System  ·  UML Class Diagram
   │                    LiveReactionsService                    │
   ├────────────────────────────────────────────────────────────┤
   │ - streamBuffers: Map<String, StreamReactionBuffer>         │
-  │ - timeSeriesStore: Map<String, Queue<Map>>                 │
+  │ - timeSeriesStore: Map<String, Queue<Map<EmojiType,Long>>> │
   │ - cumulativeTotals: Map<String, Map<EmojiType, Long>>      │
   │ - aggregatorScheduler: ScheduledExecutorService            │
   │ - defaultShardCount: int                                   │
@@ -533,7 +577,7 @@ Live Reactions System  ·  UML Class Diagram
   └─────────────┬──────────────────────────────────────────────┘
                 │
                 ├──────────────────────────────────┬───────────────────────────────┐
-                │ owns per stream                  │ event                         │ emoji kinds
+                │ owns per stream                  │ input shape (not stored)      │ emoji kinds
                 ▼                                  ▼                               ▼
   ┌───────────────────────────┐     ┌─────────────────────────────┐     ┌─────────────────────┐
   │   StreamReactionBuffer    │     │        ReactionEvent        │     │       «enum»        │
@@ -579,9 +623,9 @@ Live Reactions System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Aggregator Pattern</strong>: Batches transient client reaction events in-memory to prevent database bottlenecks.</li>
-            <li><strong>Lock-Free Sharding Pattern</strong>: Mitigates write hot-spots on high-traffic streams by sharding concurrent counters.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples count sharding, window aggregation, and event broadcasting.</li>
+            <li><strong>Aggregator Pattern</strong>: A scheduled job batches in-memory counts into per-window deltas, cumulative totals and a time series, so no database sits on the write path.</li>
+            <li><strong>Sharded Counter Pattern</strong>: Each stream splits its hot counters across several shards. Java uses lock-free atomics, Python uses one small lock per shard, and TypeScript needs no protection on its single thread.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>CounterShard</code> only counts, <code>StreamReactionBuffer</code> only routes and sums shards, and <code>LiveReactionsService</code> owns the flush schedule, history and broadcast.</li>
           </ul>
         </div>
       ),
@@ -641,11 +685,13 @@ Live Reactions System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing massive event counters under heavy write load:
+            Many writers hit the same stream while a flush runs in the background, so counters must never lose or double count a reaction.
           </p>
           <ul>
-            <li><strong>Atomic Resets</strong>: Counter flushes use atomic <code>getAndSet</code> operations to ensure no events are lost during resets.</li>
-            <li><strong>Sharded Locks</strong>: Sharded write paths reduce lock contention on popular streams, allowing parallel writers to scale without bottlenecks.</li>
+            <li><strong>Atomic Resets</strong>: In Java each flush uses <code>AtomicLong.getAndSet(0)</code>, so an increment arriving mid-flush lands in the zeroed counter and shows up in the next window.</li>
+            <li><strong>Sharded Writes</strong>: Random shard selection spreads writers across independent counters, so two threads rarely touch the same one. Java stays lock-free, while Python takes a short lock per shard and a service lock only to create a stream buffer.</li>
+            <li><strong>Single Flusher</strong>: One scheduler thread in Java owns cumulative totals and the history queue, so only one thread ever updates them.</li>
+            <li><strong>Known Limits</strong>: The Python and TypeScript blueprints expect the caller to run <code>flush_all_buffers()</code> or <code>flushAllBuffers()</code> on a timer. Python reads cumulative stats and history without a lock, which is acceptable for an approximate display. TypeScript runs on one event loop thread and needs no locks.</li>
           </ul>
         </div>
       ),
@@ -656,7 +702,7 @@ Live Reactions System  ·  UML Class Diagram
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating lock-free sharding, periodic flushing, time-series history tracking, and delta broadcasting in Java, TypeScript, and Python.</p>
+          <p>Production reference implementations demonstrating sharded counters, periodic flushing, time-series history tracking, and delta broadcasting in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
             typescript={typescriptCode}
@@ -674,14 +720,14 @@ Live Reactions System  ·  UML Class Diagram
           <p>Live reactions is a high-write aggregation problem, so it connects to other counter, metrics, and real-time designs.</p>
           <h3>Related Machine Coding Problems</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/problems/74-like-count-sharded" className="content-internal-link">Sharded Like Count</Link> uses the same sharded-counter idea for durable likes.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/74-like-count-sharded" className="content-internal-link">Sharded Like Count</Link> uses the same sharded-counter idea for like counts.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares windowed flush-and-aggregate mechanics.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/76-realtime-dashboard" className="content-internal-link">Realtime Dashboard</Link> consumes these broadcast deltas.</li>
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates sharding, aggregation, and broadcast.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> pushes delta snapshots to subscribers.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> is the alternative to sharding when reads dominate writes.</li>
           </ul>
         </div>
       ),

@@ -6,7 +6,7 @@ export const diagram1 = `
   │ message User {       │             │ message User {       │
   │   int32 id = 1;      │             │   int32 id = 1;      │
   │   string name = 2;   │             │   string name = 2;   │
-  │ }                    │             │   string email = 3;│  ← new field
+  │ }                    │             │   string email = 3;   │  ← new field
   └──────────────────────┘             │ }                    │
            │                           └──────────────────────┘
            │  bytes on wire                      │

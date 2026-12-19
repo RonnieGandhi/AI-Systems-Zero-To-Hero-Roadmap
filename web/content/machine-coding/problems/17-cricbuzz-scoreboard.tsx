@@ -71,21 +71,32 @@ class DefensiveMatchProjector implements ProjectionStrategy {
 }
 
 interface ScoreObserver {
-    void onScoreUpdate(String matchId, int runs, int wickets, double overs, int projectedScore, String commentary);
+    // sequence is 1, 2, 3 ... per match, so an observer can detect a gap or a repeat.
+    void onScoreUpdate(String matchId, long sequence, int runs, int wickets, double overs, int projectedScore, String commentary);
 }
 
 class WebDashboardObserver implements ScoreObserver {
+    private long lastSequence = 0;
+    private boolean inOrder = true;
+
     @Override
-    public void onScoreUpdate(String matchId, int runs, int wickets, double overs, int projectedScore, String commentary) {
-        System.out.println(String.format("[Web Dashboard] Match: %s | Score: %d/%d (%.1f overs) | Projected Score: %d | Last Action: %s",
-                matchId, runs, wickets, overs, projectedScore, commentary));
+    public void onScoreUpdate(String matchId, long sequence, int runs, int wickets, double overs, int projectedScore, String commentary) {
+        if (sequence != lastSequence + 1) {
+            inOrder = false;
+        }
+        lastSequence = sequence;
+        System.out.println(String.format("[Web Dashboard] #%d Match: %s | Score: %d/%d (%.1f overs) | Projected Score: %d | Last Action: %s",
+                sequence, matchId, runs, wickets, overs, projectedScore, commentary));
     }
+
+    public boolean sawEveryUpdateInOrder() { return inOrder; }
+    public long getLastSequence() { return lastSequence; }
 }
 
 class FantasySportsObserver implements ScoreObserver {
     @Override
-    public void onScoreUpdate(String matchId, int runs, int wickets, double overs, int projectedScore, String commentary) {
-        System.out.println(String.format("[Fantasy Platform] Syncing points for Match %s. Live score runs: %d", matchId, runs));
+    public void onScoreUpdate(String matchId, long sequence, int runs, int wickets, double overs, int projectedScore, String commentary) {
+        System.out.println(String.format("[Fantasy Platform] #%d Syncing points for Match %s. Live score runs: %d", sequence, matchId, runs));
     }
 }
 
@@ -99,6 +110,28 @@ class MatchScorecard {
     private final List<ScoreObserver> observers = new CopyOnWriteArrayList<>();
     private ProjectionStrategy projectionStrategy;
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    // Ordered delivery: updates are numbered and queued under the write lock, and one thread at a time drains the queue.
+    private final Queue<Update> pending = new ArrayDeque<>();
+    private long nextSequence = 0;
+    private boolean draining = false;
+
+    private static final class Update {
+        final long sequence;
+        final int runs;
+        final int wickets;
+        final double overs;
+        final int projected;
+        final String commentary;
+
+        Update(long sequence, int runs, int wickets, double overs, int projected, String commentary) {
+            this.sequence = sequence;
+            this.runs = runs;
+            this.wickets = wickets;
+            this.overs = overs;
+            this.projected = projected;
+            this.commentary = commentary;
+        }
+    }
 
     public MatchScorecard(String matchId, ProjectionStrategy initialStrategy) {
         this.matchId = matchId;
@@ -123,11 +156,6 @@ class MatchScorecard {
     }
 
     public void recordBall(int over, int ball, String bowler, String batsman, int runs, OutcomeType type, String extraCommentary) {
-        int runsSnapshot;
-        int wicketsSnapshot;
-        double overs;
-        int projected;
-        String commentary;
         lock.writeLock().lock();
         try {
             int runsScored = runs;
@@ -142,7 +170,7 @@ class MatchScorecard {
                 ballsBowled++;
             }
 
-            commentary = String.format("Over %d.%d: %s to %s -> %s (Runs: %d)",
+            String commentary = String.format("Over %d.%d: %s to %s -> %s (Runs: %d)",
                 over, ball, bowler, batsman, type, runsScored);
             if (extraCommentary != null && !extraCommentary.isEmpty()) {
                 commentary += " | " + extraCommentary;
@@ -151,21 +179,53 @@ class MatchScorecard {
             Delivery delivery = new Delivery(over, ball, bowler, batsman, runsScored, type, commentary);
             deliveries.add(delivery);
 
-            overs = (ballsBowled / 6) + ((ballsBowled % 6) / 10.0);
-            projected = projectionStrategy.projectFinalScore(totalRuns, ballsBowled, totalBalls, wickets);
+            double overs = (ballsBowled / 6) + ((ballsBowled % 6) / 10.0);
+            int projected = projectionStrategy.projectFinalScore(totalRuns, ballsBowled, totalBalls, wickets);
 
-            // Decide inside the lock what to publish, but call the observers only after unlocking
-            runsSnapshot = totalRuns;
-            wicketsSnapshot = wickets;
+            // The sequence number is taken in the same critical section as the state change,
+            // so the queue order is exactly the order in which balls were applied.
+            pending.add(new Update(++nextSequence, totalRuns, wickets, overs, projected, commentary));
         } finally {
             lock.writeLock().unlock();
         }
-        notifyObservers(runsSnapshot, wicketsSnapshot, overs, projected, commentary);
+        drainPending();
     }
 
-    private void notifyObservers(int runsSnapshot, int wicketsSnapshot, double overs, int projected, String commentary) {
-        for (ScoreObserver obs : observers) {
-            obs.onScoreUpdate(matchId, runsSnapshot, wicketsSnapshot, overs, projected, commentary);
+    // Only one thread drains at a time, so observers see updates in sequence order even
+    // when several scorers race. The scorecard lock is never held while an observer runs.
+    private void drainPending() {
+        lock.writeLock().lock();
+        try {
+            if (draining) return;
+            draining = true;
+        } finally {
+            lock.writeLock().unlock();
+        }
+        try {
+            while (true) {
+                Update update;
+                lock.writeLock().lock();
+                try {
+                    update = pending.poll();
+                    if (update == null) {
+                        draining = false;
+                        return;
+                    }
+                } finally {
+                    lock.writeLock().unlock();
+                }
+                for (ScoreObserver obs : observers) {
+                    obs.onScoreUpdate(matchId, update.sequence, update.runs, update.wickets, update.overs, update.projected, update.commentary);
+                }
+            }
+        } catch (RuntimeException e) {
+            lock.writeLock().lock();
+            try {
+                draining = false;
+            } finally {
+                lock.writeLock().unlock();
+            }
+            throw e;
         }
     }
 }
@@ -175,7 +235,7 @@ public class Main {
         System.out.println("=== Cricbuzz Scoreboard Concurrent Simulation ===");
         MatchScorecard scorecard = new MatchScorecard("IND-vs-AUS-2026", new CurrentRunRateProjector());
         
-        ScoreObserver dashboard = new WebDashboardObserver();
+        WebDashboardObserver dashboard = new WebDashboardObserver();
         ScoreObserver fantasy = new FantasySportsObserver();
         scorecard.addObserver(dashboard);
         scorecard.addObserver(fantasy);
@@ -198,6 +258,8 @@ public class Main {
         System.out.println("\\n--- Switching Scorecard to Defensive Projection Strategy ---");
         scorecard.setProjectionStrategy(new DefensiveMatchProjector());
         scorecard.recordBall(1, 4, "Mitchell Starc", "Shubman Gill", 6, OutcomeType.RUNS, "Massive pull shot!");
+
+        System.out.println("Dashboard received updates 1.." + dashboard.getLastSequence() + " in order: " + dashboard.sawEveryUpdateInOrder());
     }
 }
 `;
@@ -245,18 +307,26 @@ export class DefensiveMatchProjector implements ProjectionStrategy {
 }
 
 export interface ScoreObserver {
-  onScoreUpdate(matchId: string, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void;
+  // sequence is 1, 2, 3 ... per match, so an observer can detect a gap or a repeat.
+  onScoreUpdate(matchId: string, sequence: number, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void;
 }
 
 export class WebDashboardObserver implements ScoreObserver {
-  public onScoreUpdate(matchId: string, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void {
-    console.log(\`[Web Dashboard] Match \${matchId}: \${runs}/\${wickets} (\${overs.toFixed(1)} overs) | Projected: \${projectedScore} | \${commentary}\`);
+  public lastSequence = 0;
+  public inOrder = true;
+
+  public onScoreUpdate(matchId: string, sequence: number, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void {
+    if (sequence !== this.lastSequence + 1) {
+      this.inOrder = false;
+    }
+    this.lastSequence = sequence;
+    console.log(\`[Web Dashboard] #\${sequence} Match \${matchId}: \${runs}/\${wickets} (\${overs.toFixed(1)} overs) | Projected: \${projectedScore} | \${commentary}\`);
   }
 }
 
 export class FantasySportsObserver implements ScoreObserver {
-  public onScoreUpdate(matchId: string, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void {
-    console.log(\`[Fantasy Platform] Live Sync Match \${matchId}: \${runs} runs, \${wickets} wkts. Updating fantasy team points...\`);
+  public onScoreUpdate(matchId: string, sequence: number, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void {
+    console.log(\`[Fantasy Platform] #\${sequence} Live Sync Match \${matchId}: \${runs} runs, \${wickets} wkts. Updating fantasy team points...\`);
   }
 }
 
@@ -267,6 +337,10 @@ export class MatchScorecard {
   private readonly deliveries: Delivery[] = [];
   private readonly observers: ScoreObserver[] = [];
   private totalBalls = 300;
+  // Ordered delivery: updates are numbered and queued as they are applied, and one drain loop publishes them.
+  private nextSequence = 0;
+  private readonly pending: Array<{ sequence: number; runs: number; wickets: number; overs: number; projected: number; commentary: string }> = [];
+  private draining = false;
 
   constructor(
     public readonly matchId: string,
@@ -317,13 +391,25 @@ export class MatchScorecard {
     const overs = Math.floor(this.ballsBowled / 6) + (this.ballsBowled % 6) / 10;
     const projected = this.projectionStrategy.projectFinalScore(this.totalRuns, this.ballsBowled, this.totalBalls, this.wickets);
 
-    // Capture the snapshot first, then publish it. An observer that calls back into the
-    // scorecard cannot change the values the remaining observers receive.
-    this.notifyObservers(this.totalRuns, this.wickets, overs, projected, commentary);
+    // Capture the snapshot with its sequence number first, then publish it. An observer that calls back
+    // into recordBall only appends to the queue, so the remaining observers still get updates in order.
+    this.pending.push({ sequence: ++this.nextSequence, runs: this.totalRuns, wickets: this.wickets, overs, projected, commentary });
+    this.drainPending();
   }
 
-  private notifyObservers(runsSnapshot: number, wicketsSnapshot: number, overs: number, projected: number, commentary: string): void {
-    [...this.observers].forEach((obs) => obs.onScoreUpdate(this.matchId, runsSnapshot, wicketsSnapshot, overs, projected, commentary));
+  private drainPending(): void {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      let update = this.pending.shift();
+      while (update !== undefined) {
+        const u = update;
+        [...this.observers].forEach((obs) => obs.onScoreUpdate(this.matchId, u.sequence, u.runs, u.wickets, u.overs, u.projected, u.commentary));
+        update = this.pending.shift();
+      }
+    } finally {
+      this.draining = false;
+    }
   }
 }
 
@@ -345,6 +431,8 @@ export function runDriver(): void {
   console.log("\\n--- Switching Projection Strategy to DefensiveMatchProjector ---");
   scorecard.setProjectionStrategy(new DefensiveMatchProjector());
   scorecard.recordBall(0, 4, "Mitchell Starc", "Shubman Gill", 6, OutcomeType.RUNS, "Pulled over deep square leg! Massive six!");
+
+  console.log("Dashboard received updates 1.." + webDashboard.lastSequence + " in order: " + webDashboard.inOrder);
 }
 
 
@@ -354,6 +442,7 @@ runDriver();
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
 import threading
+from collections import deque
 from enum import Enum
 import math
 
@@ -393,16 +482,24 @@ class DefensiveMatchProjector(ProjectionStrategy):
         return current_runs + round(remaining_overs * expected_rate)
 
 class ScoreObserver:
-    def on_score_update(self, match_id: str, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
+    # sequence is 1, 2, 3 ... per match, so an observer can detect a gap or a repeat.
+    def on_score_update(self, match_id: str, sequence: int, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
         pass
 
 class WebDashboardObserver(ScoreObserver):
-    def on_score_update(self, match_id: str, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
-        print(f"[Web Dashboard] Match {match_id}: {runs}/{wickets} ({overs:.1f} overs) | Projected: {projected_score} | {commentary}")
+    def __init__(self):
+        self.last_sequence = 0
+        self.in_order = True
+
+    def on_score_update(self, match_id: str, sequence: int, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
+        if sequence != self.last_sequence + 1:
+            self.in_order = False
+        self.last_sequence = sequence
+        print(f"[Web Dashboard] #{sequence} Match {match_id}: {runs}/{wickets} ({overs:.1f} overs) | Projected: {projected_score} | {commentary}")
 
 class FantasySportsObserver(ScoreObserver):
-    def on_score_update(self, match_id: str, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
-        print(f"[Fantasy Platform] Live Sync Match {match_id}: {runs} runs, {wickets} wkts. Updating fantasy stats.")
+    def on_score_update(self, match_id: str, sequence: int, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
+        print(f"[Fantasy Platform] #{sequence} Live Sync Match {match_id}: {runs} runs, {wickets} wkts. Updating fantasy stats.")
 
 class MatchScorecard:
     def __init__(self, match_id: str, projection_strategy: ProjectionStrategy):
@@ -415,6 +512,10 @@ class MatchScorecard:
         self.deliveries = []
         self.observers = []
         self._lock = threading.Lock()
+        # Ordered delivery: updates are numbered and queued under the lock, and one thread at a time drains the queue.
+        self._next_sequence = 0
+        self._pending = deque()
+        self._draining = False
 
     def add_observer(self, observer: ScoreObserver):
         with self._lock:
@@ -452,16 +553,35 @@ class MatchScorecard:
             overs = (self.balls_bowled // 6) + (self.balls_bowled % 6) / 10.0
             projected = self.projection_strategy.project_final_score(self.total_runs, self.balls_bowled, self.total_balls, self.wickets)
 
-            # Decide inside the lock what to publish, but call the observers only after unlocking
-            runs_snapshot = self.total_runs
-            wickets_snapshot = self.wickets
-            observers_snapshot = list(self.observers)
+            # The sequence number is taken in the same critical section as the state change,
+            # so the queue order is exactly the order in which balls were applied.
+            self._next_sequence += 1
+            self._pending.append((self._next_sequence, self.total_runs, self.wickets, overs, projected, commentary))
 
-        self._notify_observers(observers_snapshot, runs_snapshot, wickets_snapshot, overs, projected, commentary)
+        self._drain_pending()
 
-    def _notify_observers(self, observers, runs: int, wickets: int, overs: float, projected: int, commentary: str):
-        for observer in observers:
-            observer.on_score_update(self.match_id, runs, wickets, overs, projected, commentary)
+    def _drain_pending(self):
+        # Only one thread drains at a time, so observers see updates in sequence order even
+        # when several scorers race. The scorecard lock is never held while an observer runs.
+        with self._lock:
+            if self._draining:
+                return
+            self._draining = True
+        try:
+            while True:
+                with self._lock:
+                    if not self._pending:
+                        self._draining = False
+                        return
+                    update = self._pending.popleft()
+                    observers_snapshot = list(self.observers)
+                sequence, runs, wickets, overs, projected, commentary = update
+                for observer in observers_snapshot:
+                    observer.on_score_update(self.match_id, sequence, runs, wickets, overs, projected, commentary)
+        except BaseException:
+            with self._lock:
+                self._draining = False
+            raise
 
 # Driver Execution
 if __name__ == "__main__":
@@ -474,6 +594,8 @@ if __name__ == "__main__":
     
     scorecard.record_ball(0, 1, "Mitchell Starc", "Rohit Sharma", 4, OutcomeType.RUNS, "Cover drive boundary!")
     scorecard.record_ball(0, 2, "Mitchell Starc", "Rohit Sharma", 0, OutcomeType.WICKET, "Clean bowled!")
+
+    print(f"Dashboard received updates 1..{web_observer.last_sequence} in order: {web_observer.in_order}")
 `;
 
 export const content: ProblemContent = {
@@ -495,11 +617,50 @@ export const content: ProblemContent = {
       { pattern: "Strategy", where: "`ProjectionStrategy` swaps `CurrentRunRateProjector` and `DefensiveMatchProjector` at runtime via `setProjectionStrategy`." },
     ],
     keyIdea: "Track runs and legal balls as two independent counters. A wide or no-ball adds a run but is not a legal delivery, so `ballsBowled` stays put and the over count and run rate stay honest.",
-    hazard: "A slow or re-entrant observer stalling the scorer. `recordBall` changes state under the write lock, copies a snapshot, and calls observers only after unlocking. Concurrent scorers may notify out of order.",
+    hazard: "Slow observers stalling scorers, and racing scorers delivering out of order. `recordBall` numbers each update under the write lock, and one drain loop delivers the queue in sequence after unlocking.",
     extensions: [
       "Add a bowler and batsman stats observer that aggregates from each `Delivery`.",
-      "Stamp each snapshot with a sequence number so observers can discard an update that arrives after a newer one.",
+      "Give each observer its own queue and thread so one slow dashboard cannot delay the others.",
       "Support a second innings with a target and a required-run-rate projection as a new `ProjectionStrategy`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants a second innings with a target and a required run rate. What do you touch?",
+        answer: "Add a ChaseProjector that implements ProjectionStrategy, and swap it in with setProjectionStrategy when the innings changes. The catch is that the interface only receives runs, balls, total balls and wickets, so the target has to be passed into the ChaseProjector constructor. MatchScorecard also needs an innings reset or a second MatchScorecard per innings, because its counters and the sequence only go up. The failure mode is reusing one scorecard and mixing both innings in deliveries.",
+        level: "senior",
+      },
+      {
+        question: "A wide is bowled. Walk through what changes and what does not.",
+        answer: "In recordBall, EXTRA_WIDE and EXTRA_NO_BALL add one to runsScored and add it to totalRuns, but ballsBowled is not incremented. So the over count stays put and the current run rate uses legal balls only. The risk is the caller. Over and ball come from the scorer, not from the scorecard, so a wrong ball number in a Delivery commentary is possible even though the counters are right.",
+        level: "senior",
+      },
+      {
+        question: "Two scorers call recordBall at once. How do observers still see updates in order?",
+        answer: "recordBall takes the write lock, applies the ball, takes the next sequence number and adds an Update to the pending queue, all in one critical section. After unlocking it calls drainPending, where a draining flag lets only one thread publish. So queue order is application order, and WebDashboardObserver sees sequence 1, 2, 3. The cost is that the thread which wins the drain also delivers the other threads updates, so its recordBall call can take longer.",
+        level: "senior",
+      },
+      {
+        question: "One observer throws a RuntimeException. What exactly happens in drainPending?",
+        answer: "The catch block resets draining to false under the write lock and rethrows. The update being delivered is already polled, so observers registered after the thrower never get that sequence. A WebDashboardObserver placed after it then sees a gap on the next update, and sawEveryUpdateInOrder turns false. Updates still in the queue stay there until the next recordBall drains them. A fix is to wrap each onScoreUpdate call in its own try and catch, log the failure and keep going.",
+        level: "staff",
+      },
+      {
+        question: "Millions of fans watch the same match. What breaks first in this design?",
+        answer: "The synchronous loop in drainPending. Every observer runs on the draining thread, so one slow dashboard delays all others and the next ball. At this scale each consumer gets its own bounded queue and thread, which is the extension in the quick card, and the scorecard publishes only to a few fan-out gateways. The trade is that observers now lag at different speeds, so each one must use the sequence number to detect gaps and ask for a replay from deliveries.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the ordering guarantee without flaky sleeps?",
+        answer: "Register a WebDashboardObserver and a test observer that blocks on a latch during sequence 1. Start a second scorer thread, let it call recordBall, then release the latch. Because the second thread sees draining as true and returns, the first thread must deliver sequence 2 after sequence 1, and sawEveryUpdateInOrder must be true. Also test a throwing observer to confirm draining resets. No Thread.sleep is needed because the latch controls the interleaving.",
+        level: "staff",
+      },
+      {
+        question: "Why Observer with a pushed snapshot, instead of dashboards polling a getter?",
+        answer: "Pushing means each ScoreObserver gets runs, wickets, overs, projection and sequence at the moment of the ball, with no read between two balls that shows a half applied state. Polling would need a getter under the read lock, which the blueprint does not have yet, and every poll costs a lock acquire. The cost of push is coupling to the observer signature, so adding a field means changing every ScoreObserver implementation.",
+        level: "senior",
+      },
     ],
   },
   title: "Cricbuzz Scoreboard",
@@ -552,11 +713,12 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
                                   │ - observers: List<ScoreObserver>                                            │
                                   │ - projectionStrategy: ProjectionStrategy                                    │
                                   │ - lock: ReadWriteLock                                                       │
+  │ - pending: Queue<Update>, nextSequence: long, draining: boolean             │
                                   ├─────────────────────────────────────────────────────────────────────────────┤
                                   │ + recordBall(over, ball, bowler, batsman, runs, type, note): void  «write»  │
                                   │ + addObserver / removeObserver(o): void                                     │
                                   │ + setProjectionStrategy(s): void                                            │
-                                  │ - notifyObservers(runs, wkts, overs, proj, note): void                      │
+                                  │ - drainPending(): void  «ordered delivery»                                  │
                                   └──────────────────────────────────────┬──────────────────────────────────────┘
                                                                          │
                  ┌───────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────┐
@@ -656,11 +818,11 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
                 <li>Increment <code>ballsBowled</code> only for a legal delivery, which excludes a Wide or No Ball.</li>
                 <li>Instantiate the new <code>Delivery</code> object and append it to the delivery history.</li>
                 <li>Execute the selected <code>ProjectionStrategy</code> to estimate the final innings score.</li>
-                <li>Copy the total runs, wickets, overs, projection and commentary into local variables. This is the snapshot to publish.</li>
+                <li>Take the next sequence number and append an update holding the total runs, wickets, overs, projection and commentary to the pending queue. Because this happens inside the lock, queue order is the order in which balls were applied.</li>
               </ol>
             </li>
             <li>Release the write lock.</li>
-            <li>Loop over the registered observers and send each one the snapshot. No scorecard lock is held, so a slow observer does not block the next ball and an observer that calls back into the scorecard cannot deadlock.</li>
+            <li>Drain the queue. If another thread is already draining, return and let it deliver this update. Otherwise take updates off the queue one at a time and send each to every registered observer along with its sequence number. No scorecard lock is held while observers run, so a slow observer does not block the next ball and an observer that calls back into the scorecard cannot deadlock.</li>
           </ol>
         </div>
       ),
@@ -676,8 +838,8 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Read-Write Locks (ReentrantReadWriteLock)</strong>: <code>recordBall()</code> takes the write lock so the runs, wickets, <code>ballsBowled</code>, delivery list, and projection change together. The blueprint has no polling getter yet, so nothing takes the read lock today. A getter for a polling endpoint would take it, letting many pollers read in parallel between balls.</li>
-            <li><strong>Publish After Unlocking</strong>: Inside the critical section <code>recordBall()</code> copies the total runs, wickets, overs, projection, and commentary into local variables. It releases the write lock and only then calls each observer with that snapshot. Observers are arbitrary code, so calling them under the lock would let a slow dashboard stall every scorer, and a dashboard that calls back into the scorecard (for example to switch the projection) could deadlock, notably on the non-reentrant Python lock. The trade-off is ordering. Two scorers recording balls at once may have their notifications delivered in the opposite order, which is why each one carries a full snapshot and a sequence number is listed as an extension. This matches the fix described on the <Link prefetch={false} href="/machine-coding/problems/24-inventory-management" className="content-internal-link">Inventory Management</Link> page.</li>
-            <li><strong>Copy-On-Write Observers</strong>: Manage observer registers using safe collection wrappers (<code>CopyOnWriteArrayList</code>) to prevent thread collision during updates. Because the observers run outside the lock, the Python blueprint copies its observer list inside the lock and iterates the copy, and the TypeScript blueprint iterates a copy so an observer that unsubscribes mid-notification skips nobody.</li>
+            <li><strong>Ordered Delivery After Unlocking</strong>: Inside the critical section <code>recordBall()</code> takes the next sequence number and appends an update with the total runs, wickets, overs, projection and commentary to a pending queue. It releases the write lock and then calls <code>drainPending()</code>. Only one thread drains at a time, guarded by a <code>draining</code> flag that is checked and cleared under the lock, so a thread that finds a drain in progress simply returns and the active drainer delivers its update. Every observer therefore receives the updates of a match in sequence order, even when scorers race, and a dashboard can check that each sequence number is exactly one more than the last. Observers still run outside the lock, so a slow dashboard cannot stall the next scorer and a dashboard that calls back into the scorecard (for example to switch the projection) cannot deadlock, notably on the non-reentrant Python lock. The costs are that the thread that happens to be draining pays for other scorers' deliveries, so a scorer's call can return before its own update has reached the observers, and one slow observer delays all later updates. If an observer throws, the drainer clears the flag and rethrows, and the remaining updates are delivered by the next call. The TypeScript blueprint has no threads but uses the same queue, which keeps order when an observer calls <code>recordBall</code> from inside a notification.</li>
+            <li><strong>Copy-On-Write Observers</strong>: Manage observer registers using safe collection wrappers (<code>CopyOnWriteArrayList</code>) to prevent thread collision during updates. Because the observers run outside the lock, the Python blueprint copies its observer list inside the lock for each delivered update and iterates the copy, and the TypeScript blueprint iterates a copy so an observer that unsubscribes mid-notification skips nobody.</li>
           </ul>
         </div>
       ),

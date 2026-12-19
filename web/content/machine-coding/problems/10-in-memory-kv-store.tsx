@@ -585,6 +585,50 @@ export const content: ProblemContent = {
       "Add durability by appending each committed command to a write-ahead log and replaying it on startup.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "A parent transaction deletes a key and a nested transaction reads it. How does the code return null and not the global value?",
+        answer: "InMemoryKVStore.get asks the active Transaction for the value. Transaction.get returns null for a key in deletedKeys, but null also means not found, so get cannot tell the two apart. That is why it also calls isDeleted, which walks the parent chain and stops at a local buffer hit. If any level deleted the key, get returns null and never reads globalStore. Without isDeleted the deleted key would reappear from the global map.",
+        level: "senior",
+      },
+      {
+        question: "What exactly happens to the parent when a nested transaction commits, and what ordering bug could appear?",
+        answer: "commit pops the child, then replays its deletedKeys as DeleteCommand and its localBuffer as PutCommand into the parent through applyCommand. Deletes go first, then puts. Order matters only if a key is in both sets, and it cannot be, because PutCommand removes the key from deletes and DeleteCommand removes it from the buffer. So each key lands in exactly one set and the replay is safe in either order.",
+        level: "senior",
+      },
+      {
+        question: "Two threads each begin a transaction and write the same key. What is the outcome and what isolation level is this?",
+        answer: "Each thread has its own Stack in the ThreadLocal, so neither sees the other's writes before commit. Whoever commits last overwrites the other, because the outermost commit does remove and putAll under the write lock with no version check. That is a lost update, and reads of the global map are read committed, not repeatable. To fix it I would store a version per key and compare at commit, aborting on a mismatch.",
+        level: "senior",
+      },
+      {
+        question: "How do you test rollback and nested commit deterministically?",
+        answer: "Everything for one thread is plain sequential code, so a test can call begin, set, begin, set, rollback and assert get on each step, as the driver does for key b going from 400 back to 300. For the threaded isolation case, use two latches instead of Thread.sleep so thread two commits only after thread one has read. The println calls in each method add noise, so I would move logging behind an injectable listener.",
+        level: "senior",
+      },
+      {
+        question: "A reader must never see half of a large commit. Does the current design guarantee that?",
+        answer: "Yes for committed state. The outermost commit holds globalLock.writeLock while it removes deleted keys and calls putAll, and get takes the readLock, so a reader sees all of it or none. The weak point is a non-transactional reader that bypasses the lock. Also globalStore is a ConcurrentHashMap, so the lock is what gives multi key atomicity, not the map. The cost is that one long commit blocks every reader.",
+        level: "staff",
+      },
+      {
+        question: "Add durability. Where does a write ahead log go and what is the failure mode?",
+        answer: "At the outermost commit, before the write lock section changes globalStore, append the transaction's deletes and puts to a log file and flush. On startup, replay the log into globalStore. The Command objects already describe each change, so I would give DatabaseCommand a serialise method. The failure mode is a crash between the append and the map update, which replay fixes, and a torn last record, which needs a checksum so replay can stop cleanly.",
+        level: "staff",
+      },
+      {
+        question: "The store has to serve a dataset too large for one lock. What breaks and how do you shard?",
+        answer: "Every outermost commit and every non transactional set takes the single globalLock write lock, so writers serialise even on unrelated keys. I would split globalStore into shards, each with its own ReentrantReadWriteLock, and route by key hash. A commit touching several shards must take all their write locks in a fixed shard order to avoid deadlock. The cost is that commit atomicity now depends on that ordering and holds longer for wide transactions.",
+        level: "staff",
+      },
+      {
+        question: "Why layered buffers with a parent pointer and not a full snapshot copy per BEGIN?",
+        answer: "A copy of globalStore on every begin costs memory and time proportional to store size, even for a one key change. A Transaction only holds its own localBuffer and deletedKeys, so begin is O(1) and rollback is a pop of the stack. The price is that get may walk several parents, one hop per nesting level, and the transaction does not see a frozen view of global data, since other commits show through.",
+        level: "staff",
+      },
+    ],
+  },
   title: "In-Memory Key-Value Store",
   order: 10,
   sections: [

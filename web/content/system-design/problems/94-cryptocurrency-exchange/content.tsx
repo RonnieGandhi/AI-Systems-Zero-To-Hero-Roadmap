@@ -6,191 +6,258 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Registered users", calculation: "Given", value: "50M" },
-  { metric: "DAU", calculation: "Given", value: "5M" },
+  { metric: "Registered users / daily active users", calculation: "Given", value: "50M / 5M" },
   { metric: "Trading pairs", calculation: "Given", value: "500" },
-  { metric: "Orders / sec (peak)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100K" },
-  { metric: "Trades / sec (peak)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "Average orders / sec", calculation: "Assumed 40 orders per daily active user (bots and market makers dominate): 5M x 40 = 200M orders/day, then 200M ÷ 86,400", value: "~2.3K" },
+  { metric: "Peak orders / sec", calculation: "Given (a volatility burst, about 43x the average of 2.3K)", value: "100K" },
+  { metric: "Orders / sec on an average pair", calculation: "100K ÷ 500 pairs", value: "200" },
+  { metric: "Orders / sec on the busiest pair", calculation: "Assumed 20% of peak traffic lands on BTC_USDT, since volume is heavily skewed", value: "20K" },
+  { metric: "Peak trades / sec", calculation: "Given (half of peak orders fill, the rest rest on the book or cancel)", value: "50K" },
+  { metric: "Balance rows written at peak settlement", calculation: "50K trades x 4 rows (buyer and seller, base and quote currency)", value: "200K / sec" },
+  { metric: "Settlement and reserve writes per balance shard", calculation: "(200K settlement rows + 100K reserves) ÷ 16 user shards", value: "~19K / sec" },
+  { metric: "Storage / day", calculation: "200M orders x ~200 B + 100M trades x ~150 B (assumed daily trade count) + 100M trades x 4 ledger rows x ~100 B (assumed row size, fees and deposits excluded) = 40 GB + 15 GB + 40 GB", value: "95 GB" },
+  { metric: "Storage / year", calculation: "95 GB x 365", value: "~35 TB" },
   { metric: "WebSocket connections", calculation: "Given", value: "2M concurrent" },
-  { metric: "Wallet transactions / day", calculation: "1M ÷ 86400", value: "1M" },
-  { metric: "Hot wallet balance", calculation: "Given", value: "5% of total assets" },
+  { metric: "Public market data messages / sec", calculation: "2M connections x 2 subscribed pairs x 4 messages/sec (updates conflated to 250 ms)", value: "16M" },
+  { metric: "Market data bandwidth", calculation: "16M msgs/sec x ~200 B = 3.2 GB/s, spread over 200 gateways (10K connections each)", value: "~26 Gbps total, ~128 Mbps per gateway" },
+  { metric: "On-chain wallet transactions / day", calculation: "Given 1M deposits and withdrawals, then 1M ÷ 86,400", value: "1M (~12 / sec)" },
+  { metric: "Hot wallet share of assets", calculation: "Given target, with a refill floor of 2%", value: "5%" },
 ];
 
-const orderLifecycle = `1. User submits order: POST /api/orders {pair:BTC_USDT, side:buy, price:50000, qty:0.5}
-2. Order Service:
-   a. Validate: user authenticated, pair exists, qty > min
-   b. Reserve funds: Lua script in Redis → USDT_available -= 25000
-   c. If Redis reserve fails → reject immediately
-   d. Persist order (status=open) to PostgreSQL
-   e. Route to matching engine for this pair
+const orderLifecycle = `1. POST /api/v1/orders {pair: BTC_USDT, side: buy, type: limit, price: 50000, quantity: 0.5}
+   with Idempotency-Key = client_order_id
 
-3. Matching Engine (single-threaded, in-memory per pair):
-   a. Insert order into order book (TreeMap of price levels)
-   b. Match against opposite side: buy $50K vs best ask $49,950 → MATCH at $49,950
-   c. Generate trade event. Write to WAL before returning.
-   d. Publish trade event to Kafka
+2. Order Service validates: user authenticated, pair active, price on the tick grid, quantity above the minimum,
+   price inside the pair's price band
 
-4. Post-Trade Settlement (async from Kafka):
-   a. Update balances, deduct fees (maker 0.1%, taker 0.15%)
-   b. All inside PostgreSQL transaction
+3. Reserve funds in ONE PostgreSQL transaction on the user's shard (user_id mod 16):
+   UPDATE balances SET available = available - 25037.50, reserved = reserved + 25037.50
+    WHERE user_id = ? AND currency = 'USDT' AND available >= 25037.50
+   INSERT INTO orders (..., status = 'open')    -- UNIQUE (user_id, client_order_id) rejects a duplicate
+   (25,037.50 = 0.5 x 50,000 plus the worst-case 0.15% taker fee of 37.50. Zero rows updated means reject with 422.)
 
-5. WebSocket broadcast: order book update, trade feed, user events`;
+4. Send the order to the pair's engine. The sequencer stamps the next sequence number, appends to the journal,
+   replicates it to the hot standby, and only then acknowledges "accepted" to the client.
 
-const matchingEngine = `Data structure: Two TreeMaps (Red-Black Trees) per pair
-  Bids: sorted by price DESC (highest first), then time ASC
-  Asks: sorted by price ASC (lowest first), then time ASC
+5. Matching engine (single thread for this pair):
+   a. Cross against the best ask: buy at 50,000 meets the ask at 49,950, so the trade executes at the maker's price 49,950
+   b. Cost is 0.5 x 49,950 = 24,975. Taker fee 0.15% x 24,975 = 37.46. The unused 25,037.50 - 24,975 - 37.46 = 25.04 is released.
+   c. Emit trade(pair, seq, trade_id, price, qty, maker_order_id, taker_order_id) to the output stream
 
-Price-Time Priority: same price → earlier order fills first (FIFO)
+6. The output stream is published to Kafka (trade-events, order-events). Settlement and market data consume from there.
 
-Single-threaded: ONE thread per trading pair
-  No locks needed → predictable µs latency
-  100 pairs yields 100 independent threads
+7. Settlement (asynchronous, typically within tens of milliseconds): moves balances, charges fees, releases price improvement.
+   Newly bought coins become sellable when settlement lands.`;
 
-WAL: Every match written to append-only file BEFORE publish
-  On crash → replay WAL → rebuild order book state
+const matchingEngine = `Order book for one pair
+  Bids: sorted map of price level to FIFO queue, best (highest) price first
+  Asks: sorted map of price level to FIFO queue, best (lowest) price first
+  Index: hash map order_id to its node in the queue, so a cancel is O(1)
+  Cached best bid and best ask pointers, so the common match touches no tree at all
 
-Performance: 100K+ matches/sec per pair (in-memory, single-threaded)`;
+Cost: matching at the best level is O(1) per fill. Adding a new price level is O(log P) for P active levels.
+  Cancel is O(1) through the index. A market order sweeps levels from the best price outward.
 
-const depositWithdraw = `DEPOSIT:
-  1. Generate HD wallet address (unique per user per chain)
-  2. Blockchain Watcher detects incoming transaction
-  3. Wait for N confirmations (BTC:3, ETH:12, SOL:32)
-  4. Credit user: UPDATE balances SET available = available + amount
-  5. Edge case: chain reorg → reverse credit if tx disappears
+Price-time priority: best price first, and at the same price the earlier order fills first (FIFO).
+  The trade price is always the resting (maker) order's price.
 
-WITHDRAWAL:
-  1. User submits withdrawal (2FA required)
-  2. Deduct from available balance (PG transaction)
-  3. Hot wallet service signs transaction (HSM multi-sig 2-of-3)
-  4. Broadcast to blockchain
-  5. Monitor for confirmation
-  6. If hot wallet balance < withdrawal amount: queue and trigger cold-to-hot replenishment`;
+Threading: ONE thread owns each book, so there are no locks and no cache-line contention.
+  500 books are packed onto a few dozen cores, and the busiest pairs (20K orders/sec) get a pinned core each.
+  A well-built single-threaded book handles far more than the 20K/sec assumed for the busiest pair.
 
-const exchangeHackPrevention = `1. Hot wallet = 5% of assets → limits blast radius
-2. Multi-sig: hot=2-of-3, cold=3-of-5 → no single key compromise
-3. HSM (Hardware Security Module) → keys never in software memory
-4. Withdrawal anomaly detection → auto-freeze + human review
-5. IP whitelisting for withdrawal addresses (user-configurable)
-6. 24h withdrawal lock after password change
-7. Circuit breaker: unusual trading volume → halt market
-8. Proof of Reserves: Merkle tree of all balances → public audit`;
+Determinism: the engine is a pure state machine over the sequenced input journal.
+  Same journal in, same trades out. That one property gives crash recovery, hot standby and shadow testing.
 
-const inMemoryVsDb = `Option 1: Database-backed (naive)
-  Order book in PostgreSQL: SELECT top bid, ask WHERE bid >= ask
-  ✓ Durable (ACID)
-  ✗ Throughput: 10K TPS max (DB lock contention)
-  ✗ Latency: 5-20ms per match
+Cancels travel through the same journal, so a cancel racing a match is ordered by sequence number.
+  If the order already filled, the cancel is rejected. If it partially filled, the remainder is cancelled.
 
-Option 2: In-memory matching engine (Binance, Kraken)
-  Bids: max-heap by price DESC. Asks: min-heap by price ASC.
-  ✓ Microsecond latency, 1M+ orders/sec
-  → State lost on crash
-  Mitigation: WAL to Kafka + periodic snapshots to S3
+Order types: limit, market, stop (held in a separate stop book and converted when the last trade price crosses
+  the trigger), plus post-only (rejected if it would cross), IOC and FOK.`;
 
-Option 3: Hybrid (production-grade)
-  In-memory for active order book
-  PostgreSQL for trade records, order history
-  Kafka as durable event log (source of truth for recovery)`;
+const depositWithdraw = `DEPOSIT
+  1. Derive a unique address per user per chain from an HD wallet (BIP-32), so no key is stored per user
+  2. The Blockchain Watcher scans each new block for payments to deposit addresses
+  3. Show the deposit as pending with its confirmation count until the threshold is reached
+     (BTC 3 confirmations, about 30 min. ETH 12 blocks, about 2.4 min. SOL finalized commitment, about 13 sec)
+  4. Credit in one PostgreSQL transaction: INSERT the ledger row (UNIQUE on chain, tx_hash, output_index) and
+     UPDATE balances SET available = available + amount, so a re-scan can never credit twice
+  5. Batch-sweep the deposit address into the hot wallet (needed on account-based chains such as Ethereum)
 
-const raceConditions = `1. Double-Spend: User has 1 BTC, submits two sell orders simultaneously
-   Solution: Redis Lua atomic check-and-decrement (single-threaded, no race)
-   PostgreSQL: authoritative backup with SELECT FOR UPDATE
+WITHDRAWAL
+  1. User submits the request with 2FA and a whitelisted address. A 24h lock follows a password change.
+  2. One PostgreSQL transaction moves the amount from available to a pending withdrawal and writes the request row
+  3. Risk checks: per-user and global limits, address screening, anomaly score
+  4. Under the auto-approve limit (for example $10K) and covered by the hot wallet balance: sign right away.
+     Above it: manual review queue, then sign.
+  5. The hot wallet service builds the transaction and the HSMs produce 2-of-3 signatures
+  6. Broadcast, then track confirmations. On a stuck transaction, replace it with a higher fee.
+  7. Mark the withdrawal complete. A failed one returns the amount to available.
+  8. If the hot wallet holds less than the amount or falls below 2% of assets: queue the withdrawal and request a
+     cold-to-hot refill (3-of-5 signing ceremony, hours, with human approval)`;
 
-2. Order Cancel During Matching:
-   Solution: Single-threaded engine → cancel queued behind match
-   If order partially filled before cancel: fill matched, cancel remainder
+const exchangeHackPrevention = `1. Hot wallet holds 5% of assets, so a full breach loses at most that slice
+   (illustration: with $1B of customer assets the hot wallet holds $50M and refills when it drops under $20M)
+2. Signing needs a quorum: 2-of-3 for the hot wallet and 3-of-5 for cold. Bitcoin supports this natively as multi-sig.
+   Account-based chains such as Ethereum typically use threshold signing (MPC) or a smart-contract wallet instead.
+3. Keys live in HSMs (hardware security modules) and never appear in application memory
+4. Withdrawal anomaly detection freezes the account and opens a human review
+5. Address whitelisting with a delay before a new address can receive funds
+6. 24h withdrawal lock after a password or 2FA change
+7. Kill switch: one operator action stops all withdrawals and signing
+8. Proof of Reserves: Merkle tree of user balances published periodically for public audit`;
 
-3. Withdrawal After Balance Used in Trade:
-   Solution: Withdrawal deducts from available, trade from reserved (different balance pool)
-   PostgreSQL transaction ensures atomicity`;
+const inMemoryVsDb = `Option 1: Database-backed order book
+  Matching in PostgreSQL: SELECT the best opposite order FOR UPDATE, then insert the trade and update both orders
+  + Durable and simple to audit
+  - Every match takes row locks on the best price level, so the hot level serializes everything
+  - Each match is several round trips (milliseconds), so it saturates in the low thousands of matches per second per pair
+
+Option 2: Pure in-memory engine
+  Sorted price levels with FIFO queues, one thread per pair
+  + Microsecond matching and no lock contention
+  - State is lost on a crash unless every input is journaled first
+
+Option 3: In-memory engine plus a replicated input journal (what this design uses)
+  Journal every sequenced order and cancel, replicate to a hot standby, snapshot the book about every 1 second
+  + Microsecond matching with no acknowledged order lost
+  + Recovery is snapshot plus a short replay, and the standby is already warm
+  - Needs sequencing, fencing and an operations story for the journal
+  PostgreSQL still holds orders, trades and balances, but it is never on the match path.`;
+
+const raceConditions = `1. Double-spend: user holds 1 BTC and submits two sell orders of 1 BTC at once
+   Both run UPDATE balances SET available = available - 1 WHERE available >= 1 on the same row.
+   Row locking serializes them, so the second matches zero rows and is rejected. CHECK (available >= 0) is the backstop.
+
+2. Cancel during matching
+   Cancels are journaled like orders, so the sequence number decides who wins.
+   Cancel first: the order never fills. Fill first: the cancel is rejected, or cancels only the unfilled remainder.
+
+3. Withdraw while an order is open
+   The order holds its funds in reserved, and a withdrawal can only take from available.
+   Both live on the same balance row inside one PostgreSQL transaction.
+
+4. Replayed events
+   Settlement keys each half of a trade by (trade_id, side) under a UNIQUE constraint, so a Kafka redelivery
+   changes nothing the second time.`;
 
 const pgSchema = `CREATE TABLE balances (
-    user_id   UUID, currency  TEXT,
-    available DECIMAL(28,18) NOT NULL DEFAULT 0 CHECK (available >= 0),
-    reserved  DECIMAL(28,18) NOT NULL DEFAULT 0 CHECK (reserved >= 0),
+    user_id     UUID NOT NULL,
+    currency    TEXT NOT NULL,
+    available   DECIMAL(36,18) NOT NULL DEFAULT 0 CHECK (available >= 0),
+    reserved    DECIMAL(36,18) NOT NULL DEFAULT 0 CHECK (reserved >= 0),
     PRIMARY KEY (user_id, currency)
+);  -- 16 shards by user_id. A derived cache of ledger_entries, rebuilt in the daily reconciliation.
+
+CREATE TABLE ledger_entries (
+    entry_id    BIGSERIAL PRIMARY KEY,
+    user_id     UUID NOT NULL,
+    currency    TEXT NOT NULL,
+    delta       DECIMAL(36,18) NOT NULL,           -- signed change, immutable once inserted
+    ref_type    TEXT NOT NULL,                     -- 'trade', 'fee', 'deposit', 'withdrawal', 'release'
+    ref_id      TEXT NOT NULL,                     -- trade_id plus side, or chain tx hash
+    created_at  TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (ref_type, ref_id, user_id, currency)   -- makes every posting idempotent
 );
 
 CREATE TABLE orders (
-    order_id    UUID PRIMARY KEY, user_id UUID NOT NULL,
-    pair        TEXT NOT NULL, side TEXT NOT NULL,
-    order_type  TEXT NOT NULL, price DECIMAL(28,18),
-    quantity    DECIMAL(28,18) NOT NULL,
-    filled_qty  DECIMAL(28,18) DEFAULT 0,
-    status      TEXT DEFAULT 'open',
-    created_at  TIMESTAMPTZ DEFAULT NOW()
+    order_id         UUID PRIMARY KEY,
+    user_id          UUID NOT NULL,
+    client_order_id  TEXT NOT NULL,
+    pair             TEXT NOT NULL,
+    side             TEXT NOT NULL,
+    order_type       TEXT NOT NULL,
+    price            DECIMAL(36,18),
+    quantity         DECIMAL(36,18) NOT NULL,
+    filled_qty       DECIMAL(36,18) NOT NULL DEFAULT 0,
+    status           TEXT NOT NULL DEFAULT 'open',
+    created_at       TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (user_id, client_order_id)
 );
 
 CREATE TABLE trades (
-    trade_id    UUID PRIMARY KEY, pair TEXT NOT NULL,
-    buyer_id    UUID NOT NULL, seller_id UUID NOT NULL,
-    price       DECIMAL(28,18) NOT NULL,
-    quantity    DECIMAL(28,18) NOT NULL,
-    executed_at TIMESTAMPTZ DEFAULT NOW()
+    trade_id         UUID PRIMARY KEY,
+    pair             TEXT NOT NULL,
+    pair_seq         BIGINT NOT NULL,              -- the engine's sequence number, gap-free per pair
+    maker_order_id   UUID NOT NULL,
+    taker_order_id   UUID NOT NULL,
+    price            DECIMAL(36,18) NOT NULL,
+    quantity         DECIMAL(36,18) NOT NULL,
+    executed_at      TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (pair, pair_seq)
 );`;
 
-const exchangeApi = `POST /api/orders              → Place order {pair, side, type, quantity, price}
-DELETE /api/orders/{id}       → Cancel order
-GET /api/orders?status=open   → Open orders
-GET /api/orderbook/{pair}     → Order book snapshot
-GET /api/trades/{pair}        → Recent trades
-GET /api/wallet/balances      → Portfolio balances
-POST /api/wallet/withdraw     → Initiate withdrawal (2FA required)
+const exchangeApi = `POST /api/v1/orders HTTP/1.1
+Idempotency-Key: 7c1f2e9a-order-0001
+Content-Type: application/json
+
+{ "pair": "BTC_USDT", "side": "buy", "type": "limit", "time_in_force": "GTC",
+  "price": "50000.00", "quantity": "0.5" }
+
+HTTP/1.1 202 Accepted
+{ "order_id": "ord-123", "status": "open", "sequence": 88213412 }
+
+DELETE /api/v1/orders/{order_id}                  cancel (journaled, may race a fill)
+GET    /api/v1/orders?status=open&limit=100       open orders
+GET    /api/v1/orderbook/{pair}?depth=50          snapshot with a sequence number
+GET    /api/v1/trades/{pair}?limit=100            recent trades
+GET    /api/v1/wallet/balances                    available and reserved per currency
+POST   /api/v1/wallet/withdrawals                 requires 2FA, a whitelisted address and Idempotency-Key
 
 # WebSocket streams
-WS /ws/orderbook/{pair}       → Real-time order book
-WS /ws/trades/{pair}          → Real-time trades
-WS /ws/user                   → User order updates, balance changes`;
-
-
+WS /ws/v1/market/{pair}    public order book deltas (conflated to 250 ms) and trades, each with a sequence number
+WS /ws/v1/user             private order updates and balance changes, pushed immediately`;
 
 const kafkaEventDesign = `Topic: trade-events
-  Partitions: 128 (partition by trading_pair to preserve per-pair ordering)
-  Retention: compacted by trade_id (compliance; replay rebuilds order book state)
-  Producers: Matching Engine immediately after WAL append (before ACK to client)
-  Payload: {trade_id, pair, price, qty, buyer_id, seller_id, maker_order_id, taker_order_id}
-  Consumers: Settlement Service, WebSocket broadcaster, audit log, market data feed
+  Partitions: 128, key = trading pair (preserves per-pair order, a pair always lands in one partition)
+  Replication factor 3, acks=all, min.insync.replicas=2
+  Retention: 7 days. Compliance copies go to object storage and the trades table.
+  Payload: {trade_id, pair, pair_seq, price, qty, maker_order_id, taker_order_id, buyer_id, seller_id}
+  Producer: the engine's output publisher, after the journal entry is durable
+  Consumers: settlement, market data publisher, audit archive, surveillance
+  Dedupe: consumers track the last (pair, pair_seq) they applied and skip anything at or below it
 
 Topic: order-events
-  Partitions: 64 (partition by order_id)
-  Events: placed, partially_filled, cancelled, expired
-  Consumers: Order Service state sync, user notification WebSocket
+  Partitions: 64, key = order_id
+  Events: accepted, partially_filled, filled, cancelled, rejected
+  Consumers: Order Service state sync, private user WebSocket push
 
 Topic: wallet-events
-  Events: deposit_confirmed, withdrawal_submitted, withdrawal_broadcast, balance_adjusted
-  Consumers: Blockchain Watcher, AML monitoring, Proof-of-Reserves aggregator
+  Events: deposit_pending, deposit_confirmed, deposit_reversed, withdrawal_requested,
+          withdrawal_broadcast, withdrawal_confirmed
+  Consumers: Blockchain Watcher, AML monitoring, Proof of Reserves aggregator
 
-Match path: in-memory match → WAL fsync → publish trade-events → return fill to client
-  Settlement (balance update, fees) consumes trade-events asynchronously`;
+Path: journal append (replicated to the standby) -> match -> output stream -> Kafka -> settlement
+  A crash between the match and the publish is repaired by republishing from the last published pair_seq.`;
 
 const commonApiErrors = buildApiErrors([], []);
+
 export const content: ProblemContent = {
   slug: "94-cryptocurrency-exchange",
   quickCard: {
     kind: "hld",
-    archetype: "Two systems welded together: a single-threaded in-memory matching engine per pair and a hot/cold custodial wallet, with Kafka keeping settlement off the ack path.",
+    archetype: "Two systems welded together: a single-threaded matching engine per pair and a hot and cold wallet layer, with Kafka keeping settlement off the ack path.",
     decisions: [
-      { choice: "One single-threaded in-memory order book per trading pair", why: "No locks means predictable microsecond latency, and a cancel queues behind the match it races with." },
-      { choice: "Reserve funds in Redis with a Lua script before matching", why: "Atomic check-and-decrement rejects a bad order before it touches the book. PostgreSQL `SELECT FOR UPDATE` is the backup." },
-      { choice: "WAL fsync before the Kafka publish and the client ack", why: "A crash replays the WAL to rebuild the book, so an acknowledged trade is never lost." },
-      { choice: "Settlement consumes `trade-events` asynchronously", why: "Balance updates and fees never block the order ack, and partitioning by pair keeps per-book ordering." },
-      { choice: "Hot wallet at 5% of assets, cold behind 3-of-5 multi-sig", why: "A breach can only drain the hot tier, and HSMs keep keys out of software memory." },
+      { choice: "One single-threaded in-memory order book per trading pair", why: "No locks, so matching is predictable, and a cancel racing a fill is decided by journal sequence." },
+      { choice: "Reserve funds in PostgreSQL on the user's shard before matching", why: "A reservation that survives a crash means a matched trade can always settle. Redis could lose about a second." },
+      { choice: "Journal every order, replicate it to a hot standby, then acknowledge", why: "Recovery is a 1 second snapshot plus a short replay, and no acknowledged order is lost." },
+      { choice: "Settle asynchronously from `trade-events`, keyed by trade and side", why: "Balance updates never block the ack, and a redelivered event changes nothing the second time." },
+      { choice: "Hot wallet at 5% of assets, cold wallet behind 3-of-5 signing", why: "A breach drains only the hot slice, and HSMs keep keys out of memory." },
     ],
     numbers: [
       { label: "peak orders per second", value: "100K" },
       { label: "peak trades per second", value: "50K" },
       { label: "WebSocket connections", value: "2M concurrent" },
-      { label: "order matching latency target", value: "< 1ms" },
+      { label: "engine matching latency p99", value: "< 1 ms" },
     ],
     failures: [
-      { what: "A user double-spends with two simultaneous sell orders", fix: "Redis Lua atomic check-and-decrement moves funds from available to reserved, with PostgreSQL `SELECT FOR UPDATE` as the authoritative backup." },
-      { what: "The matching engine crashes mid-trade", fix: "Recover from the last WAL snapshot and replay, verify the book, and halt trading until recovery is confirmed." },
-      { what: "An exploit drains the hot wallet", fix: "Freeze all withdrawals, sweep remaining hot funds to cold, then replenish from cold via multi-sig after the investigation." },
+      { what: "A user double-spends with two simultaneous sell orders", fix: "Both run a conditional UPDATE on one balance row, so the second matches zero rows and is rejected." },
+      { what: "The matching engine primary crashes", fix: "Promote the hot standby under a new fencing epoch and republish from the last published sequence." },
+      { what: "An exploit drains the hot wallet", fix: "Pull the kill switch, sweep what is left to cold, and refill only after the investigation." },
     ],
     followUps: [
-      "A chain reorg erases a deposit you already credited. How do you reverse it safely?",
+      "A chain reorg erases a deposit you already credited and the user withdrew it. What do you do?",
       "A volatility spike floods 2M WebSocket connections with updates. How do you protect the broadcast tier?",
-      "How would a circuit breaker halt a market during a flash crash?",
+      "How would a circuit breaker halt a market during a flash crash, and how does it reopen?",
     ],
   },
   category: "fintech-payments",
@@ -201,63 +268,155 @@ export const content: ProblemContent = {
     "slug": "94-cryptocurrency-exchange",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "In-memory matching engine per pair. Hot wallet 5% of assets. WAL for durability.",
-      "arch50": "100K orders/sec peak, 50K trades/sec, 2M WebSocket connections. 500 trading pairs.",
-      "arch75": "Cold wallet multi-sig, blockchain confirmation tracking, withdrawal whitelist."
+      "arch25": "Draw two boxes with Kafka between them. A single-threaded in-memory book per pair that matches by price-time priority with a journal for durability, and a wallet layer with a hot wallet at 5% of assets and cold storage for the rest.",
+      "arch50": "Add the numbers: 100K orders per second and 50K trades per second at peak, balances reserved in PostgreSQL before the order reaches the book, asynchronous settlement from Kafka, confirmation thresholds for deposits, and 2M WebSocket connections fed by conflated market data.",
+      "arch75": "Go to staff depth with the hot standby and fencing epoch, idempotent half-trade settlement across 16 balance shards, reorg handling after a credit, withdrawal risk tiers and the 3-of-5 refill ceremony, and what breaks first at 10x."
     },
     "preamble": {
-      "prompt": "Design a cryptocurrency exchange handling 100K orders/sec peak across 500 trading pairs, with in-memory matching, hot/cold wallet architecture, and 2M concurrent WebSocket price feeds.",
+      "prompt": "Design a custodial cryptocurrency exchange with 50M registered users and 5M daily actives. It lists 500 trading pairs, takes up to 100K orders per second at peak, streams market data to 2M concurrent WebSocket connections, and moves funds on and off chain through hot and cold wallets.",
       "clarifyingQuestions": [
-        { "question": "Custodial (exchange holds keys) or non-custodial (user holds keys)?", "why": "Custodial requires hot/cold wallet security; non-custodial is DEX model." },
-        { "question": "Matching engine: price-time priority like a stock exchange?", "why": "100K orders/sec needs in-memory order book per pair with WAL." },
-        { "question": "How many blockchain confirmations before crediting deposit?", "why": "BTC: 3 confirmations (~30 min); ETH: 12 blocks (~3 min). Affects user experience." },
-        { "question": "Withdrawal limits and multi-sig for large amounts?", "why": "Hot wallet holds 5% of assets; large withdrawals need cold wallet multi-sig." }
+        { "question": "Is the exchange custodial, where it holds the keys, or a decentralized exchange where users keep them?", "why": "Custodial means trades are ledger entries inside the exchange and the hard problems are the matching engine and wallet security. A decentralized exchange moves settlement on chain and changes the whole design, so the answer sets the scope." },
+        { "question": "Which order types and which priority rule apply, and what happens during a flash crash?", "why": "Price-time priority with limit, market and stop orders fixes the data structure, and a price-band circuit breaker (for example more than 10% in 5 minutes halts the pair) decides how the engine behaves when the market goes wrong." },
+        { "question": "Which chains are supported and how many confirmations before a deposit is credited?", "why": "Confirmation depth sets the delay users see (Bitcoin at 3 confirmations is about 30 minutes, Ethereum at 12 blocks is about 2.4 minutes) and the size of the reorg risk that the exchange itself carries." },
+        { "question": "How much may leave automatically, and how large is the hot wallet?", "why": "A hot wallet at 5% of assets with an auto-approve limit per withdrawal bounds the loss from a breach, while anything larger needs review and a cold refill that takes hours." },
+        { "question": "Do traded coins have to be usable instantly, and is some delay between a fill and spendable balance acceptable?", "why": "Instant spendability would force settlement onto the match path. Accepting tens of milliseconds of lag lets settlement run asynchronously from Kafka and keeps matching under 1 ms." }
       ],
       "inScope": [
-        "Variant of stock exchange + wallet",
-        "Hot/cold wallet",
-        "Blockchain confirmation",
-        "Order matching",
-        "Capacity estimation with shown math"
+        "Limit, market and stop orders with price-time priority matching",
+        "Balance reservation, asynchronous settlement and fee charging",
+        "Crash recovery and failover for the matching engine",
+        "Deposits with confirmation thresholds and reorg handling",
+        "Withdrawals through hot and cold wallets with HSM signing",
+        "Order book and trade streaming to 2M WebSocket connections",
+        "Proof of Reserves and the circuit breaker"
       ],
       "outOfScope": [
-        "Fraud ML model training: rules engine is sufficient unless specifically asked",
-        "Merchant onboarding / KYC workflows",
-        "Building a PSP or bank from scratch"
+        "Fiat on-ramps and card payments",
+        "Margin, futures and lending products",
+        "Full KYC document verification (treated as a gate before account activation)",
+        "ML model training for fraud and wash trading detection"
       ],
       "assumptions": [
-        "Strong consistency required on money and inventory paths; clarify idempotency early",
-        "External PSP or bank APIs exist; design integration boundaries only",
-        "99.99% availability target for the commit/authorize path"
+        "100K orders per second at peak, about 43x the 2.3K average, with 50K trades per second",
+        "The busiest pair takes 20% of peak traffic, so 20K orders per second, while an average pair sees 200",
+        "16 PostgreSQL shards by user_id hold balances, orders and the ledger, about 19K row writes per second per shard at peak",
+        "A deposit is credited after 3 Bitcoin confirmations or 12 Ethereum blocks, and the hot wallet holds 5% of assets with a 2% refill floor",
+        "Engine matching p99 under 1 ms, order accept API p99 under 50 ms, availability 99.99% on the trading path"
       ]
     },
     "probes": [
-      { "question": "How does the in-memory matching engine achieve sub-ms latency at 100K orders/sec?", "answer": "Invariant: trades execute at best price with price-time priority. In-memory order book per trading pair (500 pairs). Buy/sell limit orders in sorted data structure (red-black tree). Match: highest bid ≥ lowest ask produces trade at maker's price. WAL persists every state change before ACK. 100K orders/sec, 50K trades/sec. WebSocket pushes trade and price updates to 2M connections.", "level": "senior" },
-      { "question": "How do hot/cold/warm wallet tiers limit blast radius on a breach?", "answer": "Invariant: 95% of assets safe in cold storage; 5% available for withdrawals. Hot wallet: online, automated withdrawals < $10K. Warm wallet: semi-online, $10K-$100K with 2-of-3 multi-sig. Cold wallet: air-gapped HSM, > $100K requires 3-of-5 multi-sig + 24h delay. Rebalance hot wallet when balance drops below 2% threshold.", "level": "senior" },
-      { "question": "When do you credit a deposit: on-chain or after N blockchain confirmations?", "answer": "Invariant: deposits credited only after sufficient confirmations. Monitor blockchain nodes for incoming transactions to deposit addresses. BTC: 3 confirmations (~30 min). ETH: 12 blocks (~3 min). Credit user balance after threshold. Show 'pending' status with confirmation count. 1M wallet transactions/day. Alert on blockchain node sync lag.", "level": "senior" },
-      { "question": "How do you prevent double-fills and lost orders during a matching-engine crash?", "answer": "Invariant: no order lost, no double-fill. Single-threaded matching per pair (avoid lock contention). Price-time priority: best price first, then earliest timestamp. Market orders sweep the book. WAL: log every order/trade before responding. Snapshot order book to disk every 1s for recovery. At 100K orders/sec across 500 pairs = ~200 orders/sec per pair.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "WebSocket fan-out: 2M connections receiving price updates on every trade (50K/sec x 500 pairs). Mitigation: throttle updates to 100ms batches, subscribe only to watched pairs, and deploy edge WebSocket servers. Alert on WebSocket message queue depth > 1000 per connection.", "level": "senior" },
-      { "question": "How do you roll out a schema or API change without downtime?", "answer": "Matching engine: dual-write to old and new order book format during migration. API: version endpoints (v1/v2 parallel). Wallet: add new address format support before deprecating old. Feature flag new matching logic; compare trade results in shadow mode before cutover. Rollback: flip flag within 5 minutes.", "level": "staff" }
+      {
+        "question": "How does one matching engine stay under 1 ms at 20K orders per second on the busiest pair, and what do you give up for it?",
+        "answer": "Each pair is one thread that owns its book, so there are no locks and nothing to contend on. The book is a sorted map from price level to a FIFO queue, plus a hash map from order_id to its queue node. Matching at the best level is O(1) per fill, a new price level costs O(log P), and a cancel is O(1) through the hash map. Price-time priority means best price first, then earliest arrival, and the trade executes at the resting maker's price, so a buy at 50,000 against an ask of 49,950 trades at 49,950. The 500 books share a few dozen cores and the busiest pairs get a pinned core each. The cost is that one pair cannot be spread over several threads, so its ceiling is one core, and a heap is the wrong structure because it cannot cancel from the middle or preserve FIFO within a level.",
+        "level": "senior"
+      },
+      {
+        "question": "Two sell orders for the same 1 BTC arrive together. How do you stop the user from spending it twice, and why not do the check in Redis?",
+        "answer": "The Order Service reserves funds before the order reaches the book, using one PostgreSQL transaction on the user's shard. It runs UPDATE balances SET available = available - 1, reserved = reserved + 1 WHERE available >= 1 and inserts the order row, so row locking serializes the two requests and the second updates zero rows and is rejected. CHECK (available >= 0) is the backstop. At 100K orders per second over 16 shards this is about 6K reserve transactions per second per shard, which a primary sustains and which fits the 50 ms API budget. I would not use a Redis Lua script as the authority. Redis with AOF everysec can lose about a second of reservations on a crash, and a matched order whose reservation vanished would fail to settle against the CHECK constraint, leaving the exchange to cover the gap. Redis stays as a read cache for balances and a cheap pre-check.",
+        "level": "senior"
+      },
+      {
+        "question": "The primary matching engine for BTC_USDT dies mid-flight. How do you avoid losing or double-filling an order?",
+        "answer": "Every order and cancel gets a sequence number from the pair's sequencer, is appended to a journal with group commit, and is replicated to a hot standby before the client sees accepted. The engine is deterministic, so the standby applying the same journal holds the identical book. The primary also snapshots the book about once a second, so a cold restart is the snapshot plus a short replay. On failure a lease expires and the standby is promoted under a higher fencing epoch, which the journal enforces so a zombie primary cannot append. Trade events carry pair_seq. After promotion the new primary republishes from the last sequence Kafka confirmed, and consumers skip anything at or below the sequence they already applied, so there are no double fills downstream. The cost is the replication round trip, about a few hundred microseconds inside one availability zone pair, added to every accepted order.",
+        "level": "senior"
+      },
+      {
+        "question": "When do you credit a deposit, and what happens if a chain reorganization removes it afterwards?",
+        "answer": "The Blockchain Watcher shows a deposit as pending with its confirmation count and credits at the threshold, which is 3 for Bitcoin (about 30 minutes) and 12 blocks for Ethereum (about 2.4 minutes), and the credit is one PostgreSQL transaction guarded by a UNIQUE key on (chain, tx_hash, output_index), so a rescan cannot credit twice. A reorg that removes a deposit before the threshold just resets it to pending. The dangerous case is a reorg deeper than the threshold after the credit. Then the credit is reversed, and if the user already withdrew the funds the balance goes negative and the account is frozen with the loss logged against a reserve fund. To make that rare, credited deposits above a size limit stay non-withdrawable until a deeper confirmation count, and the watcher compares block hashes continuously and alerts when its node falls more than 10 blocks behind.",
+        "level": "senior"
+      },
+      {
+        "question": "Walk through a withdrawal and explain how the hot and cold tiers limit the damage of a breach.",
+        "answer": "The request needs 2FA and a whitelisted address, and one PostgreSQL transaction moves the amount from available into a pending withdrawal. Risk checks run next. A withdrawal under the auto-approve limit (for example 10K dollars) that the hot wallet can cover is signed immediately, with HSMs producing 2-of-3 signatures, then broadcast and tracked to confirmation. Anything larger waits for a human. The hot wallet holds 5% of assets, so with 1B dollars of customer assets a full breach loses at most 50M, and a monitor refills it from cold when it falls under 2%. Cold storage is air-gapped and needs a 3-of-5 signing ceremony that takes hours, which is the price of safety. On Bitcoin that is native multi-sig, while Ethereum-style chains typically use MPC threshold signing or a contract wallet. A kill switch stops all signing in one action.",
+        "level": "senior"
+      },
+      {
+        "question": "Settlement runs asynchronously from Kafka. How do you keep balances exact when buyer and seller live on different shards?",
+        "answer": "Each trade is split into two half-settlements, buyer side and seller side, each routed to the user's own shard and applied in one local transaction. The ledger rows are keyed by (ref_type, ref_id, user_id, currency) under a UNIQUE constraint, so a Kafka redelivery or a consumer restart changes nothing, and no distributed transaction is needed, which is the saga idea of letting each side finish independently. Consumers read trade-events partitioned by pair, so each pair settles in sequence order, and they batch up to about 500 trades or 20 ms and net the deltas per user, which also turns the fee account, otherwise one hot row, into one update per batch. Peak is 50K trades per second, 200K balance rows per second, about 19K row writes per second per shard together with reservations. The visible side effect is that bought coins become sellable only when settlement lands, typically within tens of milliseconds, and the SLO is p99 under 500 ms. A daily job recomputes balances from the ledger and compares them with the on-chain totals.",
+        "level": "staff"
+      },
+      {
+        "question": "How do you push market data to 2M connections during a volatility spike without melting the gateways?",
+        "answer": "A market data publisher consumes trade-events once and builds one conflated book delta per pair every 250 ms, so the core work is about 500 pairs x 4 per second, around 2K publishes per second, regardless of how many users are watching. Edge gateways subscribe to the pairs their connections want and fan out locally. With 2M connections, two subscribed pairs each and 4 updates per second, that is 16M messages per second and about 3.2 GB/s, which is roughly 128 Mbps per gateway across 200 gateways of 10K connections. Every message carries a sequence number so a client that detects a gap fetches a snapshot, and a slow connection that falls behind is dropped to snapshot mode instead of buffering without bound. Private order and balance events skip conflation and go out immediately, so the private latency target is under 50 ms while the public feed lags up to about 300 ms.",
+        "level": "staff"
+      },
+      {
+        "question": "What breaks first at 10x traffic, 1M orders per second?",
+        "answer": "The PostgreSQL reservation and settlement tier breaks first. At 1M orders per second the 16 shards would each take about 60K reserve transactions per second, plus about 125K settlement row updates per second, far past what a disk-backed primary does. The first fix is more shards, about 160, but the next one is architectural, moving balances into an in-memory account service per user shard with its own journal, the same pattern as the matching engine, and keeping PostgreSQL as the asynchronous ledger. The busiest pair would then be at 200K orders per second, which is still one core of matching but strains the journal replication, so journal batching and a faster network path become the limit. The WebSocket tier scales with connections rather than orders, because conflation caps the message rate.",
+        "level": "staff"
+      },
+      {
+        "question": "How do you ship a new matching engine version without risking the books?",
+        "answer": "Because the engine is a deterministic state machine over the journal, a new build can run in shadow mode, consuming the live journal on a separate host and emitting trades that a comparer checks against the production stream, with the sequence number as the join key. Any divergence blocks the rollout. Then the standby is upgraded first, promoted under a new fencing epoch during a quiet window, and the old primary is upgraded as the new standby. A flag keeps the previous binary one promotion away, so a rollback is another failover of about seconds, not a data migration. Schema changes on the journal format are additive and versioned, and old journal files are replayed in the test suite on every build.",
+        "level": "staff"
+      }
     ],
     "evolution": [
-      { "phase": "Phase 1: Basic exchange", "description": "Single trading pair, PostgreSQL order book, manual wallet management.", "components": ["PostgreSQL order book", "Basic matching", "Manual deposits/withdrawals"], "trigger": "Volume exceeds 1K orders/sec or multiple trading pairs needed" },
-      { "phase": "Phase 2: High-frequency matching", "description": "In-memory matching per pair, WAL, WebSocket feeds. Hot/cold wallet tiers.", "components": ["In-memory order books (500 pairs)", "WAL + snapshots", "WebSocket price feeds", "Hot/cold wallet"], "trigger": "100K orders/sec or security audit requires cold storage" },
-      { "phase": "Phase 3: Institutional scale", "description": "2M WebSocket connections, multi-sig withdrawals, blockchain monitoring, compliance reporting.", "components": ["Edge WebSocket servers", "Multi-sig cold wallet", "Blockchain node cluster", "Compliance audit trail"], "trigger": "Regulatory requirements or hot wallet breach risk" }
+      {
+        "phase": "Phase 1: One pair on PostgreSQL",
+        "description": "A single trading pair matches inside PostgreSQL with row locks, balances and orders share one database, and wallet operations are manual. This is simple and fully auditable and is enough for a launch.",
+        "components": ["PostgreSQL order book", "Row-lock matching", "Manual deposits and withdrawals"],
+        "trigger": "Matching passes a few thousand trades per second, row locks on the best price level serialize traffic, or more pairs are listed"
+      },
+      {
+        "phase": "Phase 2: In-memory engines and asynchronous settlement",
+        "description": "Move matching into one single-threaded engine per pair with a replicated journal and hot standby. Reserve balances in sharded PostgreSQL, settle from Kafka, stream conflated market data, and split the wallet into hot and cold tiers with HSM signing.",
+        "components": ["Per-pair engines with hot standby", "Input journal and snapshots", "16 balance shards", "Kafka trade-events", "Market data publisher", "Hot and cold wallets"],
+        "trigger": "Peak orders approach 100K per second, or a security review demands that most funds sit in cold storage"
+      },
+      {
+        "phase": "Phase 3: Institutional scale and hardening",
+        "description": "Add edge WebSocket gateways for 2M connections, a multi-chain node cluster, threshold or multi-sig custody, Proof of Reserves, surveillance for wash trading and spoofing, and the circuit breaker. Evaluate in-memory balances if reservation load keeps growing.",
+        "components": ["200 edge gateways", "Blockchain node cluster", "Multi-sig or MPC custody", "Proof of Reserves", "Surveillance and circuit breaker"],
+        "trigger": "Regulatory audit requirements, 2M concurrent connections, or reservation load approaching what a PostgreSQL primary sustains"
+      }
     ],
     "operational": {
       "slos": [
-        { "metric": "Order matching latency p99", "target": "< 1ms", "rationale": "100K orders/sec; in-memory matching must be sub-millisecond" },
-        { "metric": "WebSocket update latency", "target": "< 50ms", "rationale": "2M connections expect near-real-time price feeds" },
-        { "metric": "Deposit confirmation time", "target": "BTC < 30 min, ETH < 3 min", "rationale": "Blockchain confirmation thresholds" },
-        { "metric": "Hot wallet availability", "target": "> 2% of total assets always in hot wallet", "rationale": "Withdrawals must not stall waiting for cold→hot transfer" }
+        { "metric": "Engine matching latency p99", "target": "< 1 ms", "rationale": "Measured from journal receipt to output event on one pair, with the busiest pair at about 20K orders per second" },
+        { "metric": "Order accept API p99", "target": "< 50 ms", "rationale": "Covers validation, the PostgreSQL reservation of a few milliseconds, journal replication to the standby, and the engine" },
+        { "metric": "Private user event latency p99", "target": "< 50 ms", "rationale": "Fills and balance changes are pushed immediately and are not conflated" },
+        { "metric": "Public market data lag p99", "target": "< 300 ms", "rationale": "Book deltas are conflated to 250 ms to bound the 16M messages per second fan-out" },
+        { "metric": "Settlement lag p99", "target": "< 500 ms", "rationale": "Time from trade event to both balances updated, which decides how soon bought coins are sellable" },
+        { "metric": "Deposit credit time", "target": "BTC about 30 min, ETH about 2.4 min", "rationale": "Set by the 3 and 12 confirmation thresholds" },
+        { "metric": "Hot wallet balance", "target": "Never below 2% of assets", "rationale": "A refill from cold takes hours, so the floor must cover that window of withdrawals" },
+        { "metric": "Acknowledged orders lost", "target": "0", "rationale": "Every accepted order is in the journal on two hosts before the client sees accepted" }
       ],
       "incidents": [
-        { "scenario": "Hot wallet drained by exploit", "detection": "Hot wallet balance drops below 2%; unusual withdrawal pattern", "mitigation": "Freeze all withdrawals immediately; transfer remaining hot funds to cold; investigate; replenish from cold via multi-sig" },
-        { "scenario": "Matching engine crash mid-trade", "detection": "Order book unresponsive; WAL write failures", "mitigation": "Recover from last WAL snapshot + replay; verify order book integrity; halt trading until recovery confirmed" },
-        { "scenario": "Blockchain node out of sync", "detection": "Deposit confirmations delayed; block height lag > 10", "mitigation": "Switch to backup blockchain node; pause deposits until synced; manual confirmation for urgent deposits" }
+        {
+          "scenario": "Hot wallet drained by an exploit",
+          "detection": "Hot wallet balance falls below 2% or withdrawals deviate sharply from the user baseline",
+          "mitigation": "Pull the kill switch to stop signing, sweep what remains to cold, freeze affected accounts, investigate, then refill from cold through the 3-of-5 ceremony"
+        },
+        {
+          "scenario": "Matching engine primary crashes",
+          "detection": "Heartbeat lease expires and the order accept error rate for one pair spikes",
+          "mitigation": "Promote the hot standby under a new fencing epoch, republish trade events from the last confirmed pair_seq, and verify the first minutes against the journal before the pair reopens"
+        },
+        {
+          "scenario": "Blockchain node falls out of sync",
+          "detection": "Block height lag of more than 10 blocks or deposit confirmations stop advancing",
+          "mitigation": "Fail over to a second node from another provider, pause crediting for that chain until it catches up, and review urgent deposits manually"
+        },
+        {
+          "scenario": "Settlement consumers fall behind",
+          "detection": "Consumer lag on trade-events grows and settlement p99 passes 500 ms",
+          "mitigation": "Add consumers up to the partition count, increase batch size, and keep trading on because reservations already protect against overspending"
+        },
+        {
+          "scenario": "Deposit reorged after it was credited",
+          "detection": "The watcher sees a different block hash at a height it already credited",
+          "mitigation": "Reverse the credit, freeze the account if the balance goes negative, and cover the loss from the reserve fund while opening a case"
+        }
       ],
-      "costDrivers": ["Hot wallet insurance / security audits", "Blockchain node infrastructure", "WebSocket server fleet (2M connections)", "Cold wallet HSM hardware"],
-      "multiRegion": "Matching engine single-region (latency-critical). WebSocket edge servers per region for 2M connections. Cold wallet in geographically secure location. Blockchain nodes in multiple regions for redundancy."
+      "costDrivers": [
+        "Matching engine hosts with pinned cores, hot standbys and low latency networking, which is a fixed cost per pair group",
+        "A WebSocket fleet of about 200 gateways for 2M connections and about 26 Gbps of market data",
+        "16 PostgreSQL shards with replicas, growing about 35 TB per year of orders, trades and ledger rows",
+        "HSMs, security audits and insurance for the hot and cold wallets",
+        "Blockchain node infrastructure for every supported chain, in more than one region"
+      ],
+      "multiRegion": "Each pair's engine and its hot standby sit in one region, in different availability zones, because the journal replication adds to every order and matching is latency critical. A second region holds an asynchronous copy of the journal for disaster recovery, so a regional loss costs a few seconds of orders that were acknowledged but not yet shipped, and this recovery point is an explicit decision for the business. WebSocket edge gateways run in every region and read the market data stream. Cold wallet keys are held in geographically separate secure locations, and blockchain nodes run in several regions for redundancy."
     }
   },
   title: "Design a Cryptocurrency Exchange",
@@ -269,18 +428,16 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether you are designing the matching engine, custody layer, or both. Clarify regulatory scope (KYC/AML, fiat on-ramps) and confirm idempotency plus audit trail requirements before you sketch boxes because money correctness is non-negotiable.</p>
+          <p>Start by asking whether you are designing the matching engine, the custody layer, or both, and whether the exchange holds user keys. This article designs a custodial exchange, so trades are ledger entries inside the exchange and only deposits and withdrawals touch a blockchain. Confirm idempotency and audit trail requirements before drawing boxes, because balances must never be wrong.</p>
           <ul>
-            <li><strong>Order placement</strong>: limit, market, stop-loss orders for crypto pairs</li>
-            <li><strong>Order matching engine</strong>: price-time priority</li>
-            <li><strong>Wallet management</strong>: deposit, withdraw crypto (on-chain) and fiat</li>
-            <li><strong>Hot wallet</strong> (online, for fast withdrawals) and <strong>cold wallet</strong> (offline, for security)</li>
-            <li><strong>Real-time order book</strong> and trade feed (WebSocket)</li>
-            <li><strong>Portfolio</strong>: view balances, P&L, transaction history</li>
-            <li><strong>KYC/AML</strong>: identity verification, transaction monitoring</li>
-            <li><strong>Multi-factor authentication</strong> (2FA, hardware keys)</li>
-            <li><strong>Trading fees</strong> with tiered pricing (maker/taker)</li>
-            <li><strong>Staking and lending</strong> features</li>
+            <li><strong>Order placement</strong>: limit, market and stop orders on 500 pairs, with GTC, IOC, FOK and post-only options</li>
+            <li><strong>Order matching</strong>: price-time priority, with the trade price set by the resting order</li>
+            <li><strong>Wallet management</strong>: deposit and withdraw crypto on chain through hot and cold wallets</li>
+            <li><strong>Real-time market data</strong>: order book and trade feed over WebSocket, plus private order and balance events</li>
+            <li><strong>Portfolio</strong>: balances, open orders, trade history and P&amp;L</li>
+            <li><strong>Fees</strong>: tiered maker and taker pricing, for example 0.10% maker and 0.15% taker</li>
+            <li><strong>Security and compliance</strong>: 2FA and hardware keys, KYC before activation, AML monitoring, and Proof of Reserves</li>
+            <li><strong>Market protection</strong>: price-band circuit breaker and surveillance for wash trading and spoofing</li>
           </ul>
         </>
       ),
@@ -291,14 +448,16 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will test whether you understand the latency split: sub-millisecond matching vs async settlement. Lead with &quot;balances must never be wrong&quot; and hot/cold wallet blast-radius before discussing throughput.</p>
+          <p>The interviewer will test whether you see the latency split between sub-millisecond matching and asynchronous settlement. Lead with the statement that balances must never be wrong, then describe how the wallet tiers limit a breach before you talk about throughput.</p>
           <ul>
-            <li><strong>Low Latency</strong>: Order matching &lt; 1ms; API response &lt; 50ms</li>
-            <li><strong>High Availability</strong>: 99.99% (downtime during volatility = massive losses)</li>
-            <li><strong>Security</strong>: Cold wallet for 95% of assets; HSM for key management</li>
-            <li><strong>Consistency</strong>: Account balances must NEVER be wrong</li>
-            <li><strong>Auditability</strong>: Every transaction traceable for regulatory compliance</li>
-            <li><strong>Throughput</strong>: 100K orders/sec peak (during market events)</li>
+            <li><strong>Matching latency</strong>: engine p99 under 1 ms, and order accept API p99 under 50 ms</li>
+            <li><strong>Availability</strong>: 99.99% on the trading path, because downtime during volatility is the most expensive kind</li>
+            <li><strong>Durability</strong>: no acknowledged order is lost, even if the primary engine dies</li>
+            <li><strong>Consistency</strong>: user balances reconcile exactly with the ledger and, daily, with on-chain holdings</li>
+            <li><strong>Security</strong>: 95% of assets in cold storage, with keys held in HSMs</li>
+            <li><strong>Throughput</strong>: 100K orders per second and 50K trades per second at peak</li>
+            <li><strong>Freshness</strong>: private fills pushed in under 50 ms, public market data within about 300 ms</li>
+            <li><strong>Auditability</strong>: every order, trade and balance change traceable for regulators</li>
           </ul>
         </>
       ),
@@ -309,8 +468,11 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Size the matching engine per trading pair because single-threaded in-memory books avoid lock contention at 100K orders/sec peak. Wallet and WebSocket fan-out numbers justify why settlement stays async.</p>
+          <p>Size each tier separately, because the engine, the balance database and the WebSocket fleet are limited by different things. The engine is limited by one core per pair, the database by row writes per shard, and the gateways by messages per second.</p>
           <CapacityTable rows={capacityRows} />
+          <p>
+            Three results shape the design. Traffic is skewed, so the busiest pair at 20K orders per second decides the engine design while the average pair at 200 does not. Settlement is the heaviest database load, because each trade touches four balance rows, so 50K trades per second becomes 200K row updates per second, or about 19K row writes per second per shard once reservations are included across 16 shards. And the WebSocket fan-out is only affordable because updates are conflated to 250 ms, since sending every trade to every subscriber would be many times larger than 16M messages per second.
+          </p>
         </>
       ),
     },
@@ -321,22 +483,19 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: draw matching engine and wallet layer as separate boxes: the hot wallet holds approximately 5% of assets, while cold storage limits breach blast radius.</p>
+            <p className="text-sm text-muted">In the room: draw the matching engine and the wallet layer as separate boxes with Kafka between them. The hot wallet holds about 5% of assets, and cold storage limits the blast radius of a breach.</p>
           </div>
 
           <p>
-            In the interview, draw the matching engine and wallet layer as separate boxes with Kafka between them.
-            A crypto exchange is two systems welded together: a sub-millisecond matching engine where price-time
-            priority and WAL durability are non-negotiable, and a custodial wallet layer where hot and cold tiers
-            limit blast radius on breach. Kafka bridges the match event to async settlement so balance updates
-            never block the order ACK path.
+            A crypto exchange is two systems welded together. The trading side is a deterministic matching engine per pair that must be fast, ordered and durable. The wallet side holds real keys and real money on public chains, where the goal is to limit what any single failure can lose. Kafka connects them to everything that must not slow down matching, which means settlement, market data and audit.
           </p>
           <p>
-            At 100K orders/sec peak across 500 pairs, each pair runs single-threaded in memory without lock
-            contention, yielding predictable microsecond latency. WebSocket feeds fan out trade and order-book updates
-            to 2M concurrent connections; edge throttling prevents a volatility spike from melting the broadcast tier.
+            An order passes through the API gateway to the Order Service, which reserves funds on the user&apos;s PostgreSQL shard, then to the pair&apos;s sequencer, which journals it and replicates it to the hot standby before acknowledging. The engine matches it in memory and emits trades to Kafka. Settlement applies each half of the trade to the owning shards, the market data publisher builds conflated book deltas for the edge gateways, and the private event stream pushes fills to the user right away.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
+          <p>
+            The diagram shows the three layers. The trading layer ends at the journal and engine, with PostgreSQL balances beside it rather than inside the match path. The wallet layer has the hot wallet at 5% of assets, the cold wallet at 95%, and one Blockchain Watcher per chain. The security layer covers KYC, fraud and AML checks, the circuit breaker and Proof of Reserves. Compared with a <Link prefetch={false} href="/system-design/problems/77-stock-exchange-matching-engine" className="content-internal-link">Stock Exchange Matching Engine</Link>, the matching core is the same idea, and the extra work here is custody.
+          </p>
         </div>
       ),
     },
@@ -347,17 +506,12 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Money paths split into a synchronous commit phase (reserve funds, match, WAL append) and an async
-            settlement phase (balance deduction, fees, notifications). The sections below trace that lifecycle
-            through the matching engine, wallet tiers, race-condition guards, and the Kafka topics that make
-            recovery after a crash replayable.
+            Money moves in two phases. The synchronous phase validates, reserves funds, journals the order and matches it. The asynchronous phase settles balances, charges fees and notifies users. The sections below follow an order through both phases, then cover the wallet side and the failure cases.
           </p>
           <section>
             <h3>Order Lifecycle</h3>
             <p>
-              The Order Service validates and reserves funds in Redis before the matching engine ever sees the
-              order, meaning a failed reserve returns immediately without polluting the book. Settlement consumers
-              apply PostgreSQL ledger updates idempotently from trade events.
+              The Order Service reserves funds in PostgreSQL before the matching engine sees the order, so a failed reservation returns an error without touching the book. A reservation is a conditional update on one row, and the same transaction inserts the order with a UNIQUE (user_id, client_order_id), which makes a client retry safe. The reserve includes the worst-case fee, and whatever the match does not use is released at settlement.
             </p>
             <CodeBlock language="text" code={orderLifecycle} />
           </section>
@@ -365,19 +519,32 @@ export const content: ProblemContent = {
           <section>
             <h3>Matching Engine Deep Dive</h3>
             <p>
-              Price-time priority means the best bid meets the best ask at the maker&apos;s price, and FIFO queueing within a
-              price level prevents queue-jumping. Single-threaded execution per pair eliminates lock contention
-              and makes cancel-during-match semantics deterministic.
+              Price-time priority means the best bid meets the best ask at the maker&apos;s price, with FIFO order inside a price level. One thread per pair removes lock contention and makes the cancel-during-match case deterministic, because the sequence number decides who wins.
             </p>
             <CodeBlock language="text" code={matchingEngine} />
           </section>
 
           <section>
-            <h3>Deposit & Withdrawal Flow</h3>
+            <h3>Durability, Failover and Fencing</h3>
             <p>
-              Deposits wait for chain confirmations before crediting, so a reorg deeper than the threshold reverses
-              pending credits. Withdrawals drain the hot wallet first, while large amounts queue for cold-wallet
-              multi-sig with human review on anomaly signals.
+              The sequencer stamps every order and cancel with the next sequence number for its pair and appends it to a journal using group commit, which batches many appends into one durable write. The batch is replicated to a hot standby, and only then does the client receive accepted. The standby applies the same journal, so its book is identical to the primary&apos;s at any sequence number. The primary also snapshots its book about every second, so even a cold restart needs only the latest snapshot and a short replay. With 200 orders per second on an average pair and 20K on the busiest, that replay is a few thousand records at most.
+            </p>
+            <p>
+              Failover is the dangerous moment. The primary holds a lease, and when it lapses the standby is promoted under a higher fencing epoch that the journal checks on every append. A primary that was only slow, not dead, then finds that its writes are rejected and stops. Downstream, trade events carry pair_seq, so after promotion the new primary republishes from the last sequence Kafka confirmed and consumers drop duplicates. The same journal powers shadow testing of new builds. For the general mechanics see <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, &amp; Leader Election</Link> and <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Logging (WAL)</Link>.
+            </p>
+          </section>
+
+          <section>
+            <h3>Settlement</h3>
+            <p>
+              Settlement turns a trade into balance changes. Each trade yields two half-settlements, one for the buyer and one for the seller, and each is applied in a single local transaction on the owning user&apos;s shard. Because a ledger row is unique on (ref_type, ref_id, user_id, currency), a redelivered event does nothing, and neither side needs a distributed transaction to stay correct, much like the saga pattern in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>. Consumers batch roughly 500 trades or 20 ms and net the deltas per user. That also avoids a hot row on the fee account, which would otherwise take an update per trade. The ledger design follows the <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link>, where balances are a cache over immutable entries.
+            </p>
+          </section>
+
+          <section>
+            <h3>Deposit &amp; Withdrawal Flow</h3>
+            <p>
+              A deposit waits for chain confirmations before crediting, and a withdrawal is debited first and signed later. Small withdrawals that the hot wallet can cover are signed automatically, while large ones wait for review and may need a cold refill.
             </p>
             <CodeBlock language="text" code={depositWithdraw} />
           </section>
@@ -385,23 +552,27 @@ export const content: ProblemContent = {
           <section>
             <h3>Race Conditions</h3>
             <p>
-              Double-spend, cancel-during-match, and withdraw-while-trading are the three classic failure modes.
-              Redis Lua and PostgreSQL <code>SELECT FOR UPDATE</code> split available vs reserved balances
-              so concurrent orders cannot oversell the same coins.
+              Double-spend, cancel during matching, and withdrawal while an order is open are the classic failure modes. Each is closed by a conditional update on one balance row, or by the journal sequence number.
             </p>
             <CodeBlock language="text" code={raceConditions} />
           </section>
 
           <section>
             <h3>Blockchain Reorg Handling</h3>
-            <p>The system waits for N confirmations before crediting deposits (such as 3 confirmations or approximately 30 minutes on Bitcoin, and 12 confirmations or approximately 3 minutes on Ethereum). The Blockchain Watcher compares block hashes continuously. If a reorg is detected deeper than N blocks, the system reverses pending credits. The exchange never permits users to trade against unconfirmed deposits.</p>
+            <p>A blockchain reorganization replaces recent blocks with a different chain, so a payment that looked confirmed can disappear. The exchange credits only at the threshold, which is 3 confirmations on Bitcoin (about 30 minutes) and 12 blocks on Ethereum (about 2.4 minutes). Ethereum also offers finality after roughly 13 minutes, which an exchange can require for very large deposits. The Blockchain Watcher compares block hashes continuously. A reorg before the threshold only resets the deposit to pending. A reorg after the credit reverses it, and if the user has already withdrawn the coins, the account goes negative and is frozen. To keep that case small, large credited deposits stay non-withdrawable until a deeper confirmation count, and users never trade against unconfirmed deposits.</p>
           </section>
+
+          <section>
+            <h3>Market Data Fan-out</h3>
+            <p>
+              Delivering every trade to 2M connections would overwhelm the edge, so the design separates two feeds. Public book deltas are built once per pair every 250 ms by the market data publisher and fanned out by 200 gateways, each holding about 10K connections. Private events such as fills and balance changes are not conflated and go out immediately. Each public message carries a sequence number so that a client noticing a gap requests a snapshot, and a connection that cannot keep up is moved to snapshot mode instead of buffering without limit, as discussed in <Link prefetch={false} href="/system-design/core-concepts/37-backpressure-and-load-shedding" className="content-internal-link">Backpressure and Load Shedding</Link> and <Link prefetch={false} href="/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling" className="content-internal-link">Real-Time Delivery: WebSocket, SSE and Polling</Link>.
+            </p>
+          </section>
+
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>
-              Trade events partition by trading pair to preserve per-book ordering, allowing settlement, WebSocket broadcast,
-              and audit consumers to replay from the same durable log. WAL fsync precedes Kafka publish so a
-              crash never loses a matched trade that was ACKed to the client.
+              Trade events are keyed by trading pair, so a pair always lands in one partition and stays in order. Settlement, market data, audit and surveillance read the same durable stream. The engine journal, not Kafka, is the recovery source for the order book, and Kafka is the distribution layer, so a publish lag never risks an acknowledged order. See <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.
             </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -415,7 +586,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>REST APIs handle order placement and account balances, while WebSocket streams power real-time order-book and trade execution feeds. Every order submission must provide an idempotency key on <code>POST /orders</code> because duplicate submissions during market volatility spikes are a classic failure mode.</p>
+          <p>REST handles order placement and account reads, while WebSocket streams carry the order book, trades and private events. Every order submission carries an Idempotency-Key, because duplicate submissions during a volatility spike are a classic failure mode. The order response is 202 Accepted, since the fill arrives later on the private stream.</p>
           <section>
             <CodeBlock language="http" code={exchangeApi} />
           </section>
@@ -434,24 +605,14 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>PostgreSQL (Ledger: Source of Truth)</h3>
-            <p>ACID transactions protect all financial ledger operations. DECIMAL(28,18) handles cryptocurrency precision (supporting 18 decimal places for Ethereum), while SELECT FOR UPDATE locks user records to prevent double-spending.</p>
+            <p>Balances, orders and ledger rows live on 16 shards by user_id. The trades table has two users per row, so it is kept by pair in a separate store and is not sharded by user. DECIMAL(36,18) stores amounts with 18 decimal places, enough for Ethereum&apos;s 18 decimals with room for large totals. <code>ledger_entries</code> is the immutable record and <code>balances</code> is a cache of it that the daily reconciliation can rebuild. The <code>trades</code> table is written once per trade by the settlement path, and UNIQUE (pair, pair_seq) lets an audit confirm that no sequence number is missing.</p>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
           <section>
-            <h3>Redis (Hot Balances and Order Book Cache)</h3>
-            <CodeBlock language="text" code={`HSET balance:{user_id} BTC_available "1.234" BTC_reserved "0.5"
-
-# Atomic reservation via Lua script:
-local avail = tonumber(redis.call('HGET', KEYS[1], ARGV[1]))
-if avail >= tonumber(ARGV[2]) then
-    redis.call('HINCRBYFLOAT', KEYS[1], ARGV[1], -tonumber(ARGV[2]))
-    redis.call('HINCRBYFLOAT', KEYS[1], ARGV[3], tonumber(ARGV[2]))
-    return 1
-end
-return 0
-
-# Order book snapshot cache
-SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
+            <h3>Redis (Read Cache Only)</h3>
+            <p>Redis holds disposable copies, so a Redis failure never changes a balance. Balance reads and the order book snapshot for new WebSocket clients come from here, and a cheap pre-check can reject an obviously unfunded order before it reaches PostgreSQL.</p>
+            <CodeBlock language="redis" code={`HSET balance:{user_id} BTC_available "1.234" BTC_reserved "0.5"
+SET orderbook:BTC_USDT '{"seq":88213412,"bids":[...],"asks":[...]}' EX 1`} />
           </section>
         </div>
       ),
@@ -462,6 +623,19 @@ SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Each failure below is bounded by a decision made earlier. The journal bounds engine loss, idempotent ledger keys bound settlement errors, and the wallet tiers bound custody loss.</p>
+          <ContentTable
+            headers={["Concern", "Solution"]}
+            rows={[
+              { concern: "Matching engine crash", solution: "Hot standby holds the same journal, promotion under a new fencing epoch, and republish from the last confirmed pair_seq" },
+              { concern: "Journal disk or host loss", solution: "Two hosts hold each acknowledged order, and an asynchronous copy goes to a second region for disaster recovery" },
+              { concern: "Settlement consumer crash or redelivery", solution: "UNIQUE ledger keys per trade and side make replays harmless, and consumers resume from committed offsets" },
+              { concern: "PostgreSQL shard failure", solution: "Synchronous replica promoted, and only users on that shard lose trading while the other 15 shards continue" },
+              { concern: "Redis loss", solution: "Nothing authoritative is stored there, so caches rebuild from PostgreSQL" },
+              { concern: "Blockchain node out of sync", solution: "Fail over to a second node, pause crediting for that chain, and alert at more than 10 blocks of lag" },
+              { concern: "Gateway overload", solution: "Conflated market data, snapshot mode for slow clients, and load shedding of public feeds before private events" },
+            ]}
+          />
           <section>
             <h3>Exchange Hack Prevention</h3>
             <CodeBlock language="text" code={exchangeHackPrevention} />
@@ -477,16 +651,16 @@ SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
         <div className="stack-md">
           <section>
             <h3>Proof of Reserves</h3>
-            <p>A cryptographic Merkle tree aggregates account balances, where each leaf represents a hash of the user identifier and account balance. The root hash is published periodically, allowing users to verify that their balance is included in the tree without revealing other users&apos; balances to the public. An independent auditor then confirms that total on-chain assets held in cold and hot wallets equal or exceed the Merkle root total.</p>
+            <p>A Merkle tree aggregates user balances, where each leaf is a hash of a user identifier and balance. The root is published periodically, and a user can verify that their balance is included without seeing anyone else&apos;s. An independent auditor then confirms that on-chain assets in cold and hot wallets cover the total of the tree, usually by having the exchange sign a message from the wallet addresses. The idea is explained in <Link prefetch={false} href="/system-design/core-concepts/27-merkle-tree" className="content-internal-link">Merkle Tree</Link>.</p>
           </section>
           <section>
-            <h3>Market Manipulation Detection</h3>
-            <p>Wash trading occurs when the same entity buys and sells against themselves, which the system detects through IP, device fingerprint, and execution timing correlation. Spoofing occurs when large orders are placed and canceled quickly, detected via order lifetime analysis. A circuit breaker automatically halts market trading for a 5-minute cooldown whenever the price moves more than 10% within a 5-minute window.</p>
+            <h3>Market Manipulation and the Circuit Breaker</h3>
+            <p>Wash trading happens when one entity trades with itself, and it is detected by correlating IP, device fingerprint and execution timing. Spoofing is placing large orders and cancelling them quickly, detected through order lifetime analysis. A price-band circuit breaker halts a pair for a 5-minute cooldown when the price moves more than 10% inside 5 minutes. During a halt the pair accepts cancels but no new orders, and it reopens after the cooldown with a call auction, which collects orders and then sets one clearing price, so the first trade is not a stampede. A separate global kill switch stops withdrawals during a suspected hack.</p>
           </section>
           <section>
             <h3>Comparison with a Traditional Stock Exchange</h3>
             <p>
-              Compared to a traditional <Link prefetch={false} href="/system-design/problems/77-stock-exchange-matching-engine" className="content-internal-link">Stock Exchange</Link>, a cryptocurrency exchange operates under fundamentally different settlement and custody models. Stock exchanges operate in heavily regulated environments with T+1 or T+2 settlement and central clearing houses (such as the DTCC) holding underlying assets, eliminating direct brokerage custody risk. In contrast, cryptocurrency exchanges manage direct self-custody or user keys, execute instant internal settlement, and support 24/7/365 multi-currency operations alongside on-chain deposits and withdrawals. Because the exchange holds private keys, hack prevention requires a strict hot and cold wallet architecture.
+              A <Link prefetch={false} href="/system-design/problems/77-stock-exchange-matching-engine" className="content-internal-link">Stock Exchange Matching Engine</Link> uses the same order book ideas, but settlement and custody differ. Stock trades settle on T+1 (the United States moved to this in 2024) through a central clearing house such as the DTCC, and the broker does not hold the shares in its own wallet. A custodial crypto exchange settles internally at once, because both legs are ledger entries it controls, and it trades 24 hours a day on every day of the year. In exchange it carries custody risk, since it holds the private keys, which is why the hot and cold wallet design matters. For the consumer side of holding balances see the <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link>.
             </p>
           </section>
 
@@ -498,17 +672,17 @@ SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                  <li>In-memory matching engine per pair + WAL (8 min)</li>
-                  <li>Hot wallet ~5% of assets, and cold storage for the rest (9 min)</li>
-                  <li>Kafka bridges match to async settlement (8 min)</li>
+                  <li>Per-pair in-memory matching engine with a replicated journal (8 min)</li>
+                  <li>Hot wallet at about 5% of assets and cold storage for the rest (9 min)</li>
+                  <li>Kafka bridging the match to asynchronous settlement (8 min)</li>
                 </ul>
               </li>
-              <li>Split the hot wallet (online trading) from the cold wallet (majority of funds offline) to establish security architecture first.</li>
-              <li>Explain the order matching engine as single-threaded per trading pair with an in-memory order book.</li>
-              <li>Cover the deposit and withdrawal pipeline with blockchain confirmation thresholds and ledger reconciliation.</li>
-              <li>Discuss KYC and AML as gating steps before account activation, not inline on every trade.</li>
-              <li>Mention idempotent order placement and balance locking during open orders.</li>
-              <li>Common pitfall: keeping all funds in a hot wallet, where a single breach drains everything, making cold storage mandatory.</li>
+              <li>Open with the two systems, then say which one fails how. The engine must never lose an acknowledged order, and the wallet must never lose more than the hot slice.</li>
+              <li>Explain the book as price levels with FIFO queues, one thread per pair, and a journal that makes the engine deterministic.</li>
+              <li>Cover reservation first, with the conditional update on the balance row, then asynchronous settlement keyed by trade and side.</li>
+              <li>Cover deposits with confirmation thresholds and the reorg-after-credit case, then withdrawals with risk tiers and HSM signing.</li>
+              <li>Mention idempotent order placement and that KYC and AML gate account activation rather than every trade.</li>
+              <li>Common pitfall: keeping all funds in a hot wallet, where a single breach drains everything, which makes cold storage mandatory.</li>
             </ul>
           </section>
         </div>
@@ -520,22 +694,29 @@ SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Exchanges balance matching latency against settlement safety, contrasting fast in-memory books with a durable database-backed audit trail.</p>
           <section>
             <h3>Matching Engine: In-Memory vs Database-Backed</h3>
+            <p>Exchanges trade matching latency against durability. The design here keeps matching in memory and gets durability from a replicated input journal, so neither side is given up.</p>
             <CodeBlock language="text" code={inMemoryVsDb} />
           </section>
 
           <section>
+            <h3>Where to Reserve Funds: PostgreSQL or Redis</h3>
+            <p>
+              Redis is faster, but a reservation that vanishes in a crash leaves a matched trade that cannot settle. PostgreSQL costs a few milliseconds and sits inside the 50 ms API budget, so it wins here. At 10x load the answer changes, and the reservation tier moves into an in-memory account service with its own journal, the same pattern as the matching engine.
+            </p>
+          </section>
+
+          <section>
             <h3>Order Types Implementation</h3>
-            <p><strong>Market Order:</strong> Match immediately against best available asks.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Limit Order:</strong> If matching ask exists, execute; otherwise add to book.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Stop-Loss:</strong> Stored in separate stop order book; when triggered, converted to market order.</p>
+            <p><strong>Market order:</strong> Match immediately against the best asks, sweeping levels outward. A market buy reserves against the price band ceiling.</p>
+            <p><strong>Limit order:</strong> If a crossing order exists, trade at the resting price, otherwise rest on the book.</p>
+            <p><strong>Stop order:</strong> Held in a separate stop book and converted to a market order when the last trade price crosses the trigger.</p>
           </section>
 
           <section>
             <h3>Regulatory Compliance: KYC/AML Architecture</h3>
-            <p>KYC levels determine trading limits. AML: rules-based (structuring, pass-through, velocity) + ML layer (transaction graph analysis, pattern detection, network clustering). Suspicious Activity Report (SAR) filed with FinCEN. Travel Rule (FATF): share sender/receiver KYC for transfers &gt; $3,000.</p>
+            <p>KYC level sets trading and withdrawal limits. AML combines rules (structuring, pass-through accounts, velocity) with a model layer for transaction graph analysis. In the United States a Suspicious Activity Report is filed with FinCEN. The Travel Rule requires passing sender and receiver details with transfers above a threshold, which the FATF recommends at 1,000 USD or EUR and the US rule sets at 3,000 USD.</p>
           </section>
         </div>
       ),

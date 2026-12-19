@@ -260,7 +260,7 @@ export const content: ProblemContent = {
       ],
       assumptions: [
         "1B registered users with approximately 10% DAU viewing calendars during business hours",
-        "99.99% availability for the read path; event creation may queue briefly under peak spikes",
+        "99.99% availability for the read path, while event creation may queue briefly under peak spikes",
         "Managed PostgreSQL sharded by calendar_id, Redis for free/busy bitmasks, and Kafka for change events and reminders",
       ],
     },
@@ -330,15 +330,15 @@ export const content: ProblemContent = {
     ],
     operational: {
       slos: [
-        { metric: "Calendar view latency p99", target: "< 500ms", rationale: "100K views/sec; month view with recurrence expansion" },
+        { metric: "Calendar view latency p99", target: "< 500ms", rationale: "100K views/sec with month view and recurrence expansion" },
         { metric: "Free/busy query latency p99", target: "< 300ms", rationale: "50K queries/sec; 5 attendees with interval merge" },
         { metric: "Event create latency p99", target: "< 200ms", rationale: "10K creates/sec including notification trigger" },
         { metric: "Notification delivery", target: "< 1 minute before event", rationale: "Reminder notifications must arrive before meeting starts" },
       ],
       incidents: [
-        { scenario: "Recurrence expansion bug shows wrong dates", detection: "User reports missing or extra events; DST transition errors spike", mitigation: "Purge expansion cache; fix RRULE parser; backfill affected date ranges; notify affected users" },
-        { scenario: "Free/busy returns stale availability", detection: "Double-booking reported; cache age > 5 min during high write period", mitigation: "Reduce free/busy cache TTL to 60s; invalidate cache on event create, update, or delete" },
-        { scenario: "Notification fan-out lag before meeting", detection: "Reminder delivery > 5 min late; notification queue depth spike", mitigation: "Scale notification workers; prioritize reminders < 15 min away; batch less urgent notifications" },
+        { scenario: "Recurrence expansion bug shows wrong dates", detection: "User reports of missing or extra events, plus a spike in DST transition errors", mitigation: "Purge the expansion cache, fix the RRULE parser, backfill affected date ranges, and notify affected users" },
+        { scenario: "Free/busy returns stale availability", detection: "Double-booking reports, or cache age over 5 min during a high write period", mitigation: "Reduce the free/busy cache TTL to 60s and invalidate the cache on event create, update, or delete" },
+        { scenario: "Notification fan-out lag before meeting", detection: "Reminder delivery over 5 min late, or a spike in notification queue depth", mitigation: "Scale notification workers, prioritize reminders less than 15 min away, and batch less urgent notifications" },
       ],
       costDrivers: ["PostgreSQL storage (50B events sharded)", "Redis free/busy cache", "Notification delivery infrastructure", "Recurrence expansion compute"],
       multiRegion: "User calendars are sharded by user_id with home regions. Cross-region free/busy queries route to each attendee's home region, and notifications dispatch from the nearest regional gateway.",

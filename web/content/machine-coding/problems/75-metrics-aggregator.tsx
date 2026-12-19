@@ -713,6 +713,45 @@ export const content: ProblemContent = {
       "Retention policy that drops 1-minute buckets once the covering 1-hour bucket exists, so memory stays bounded.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "The scheduler retries runRollup1m for a window that already ran. Do samples get counted twice?",
+        answer: "No, because the first sweep polled those samples off the ConcurrentLinkedQueue, so a second sweep finds nothing to count. But it still builds an empty RollupBucket and adds it to rollups1m, so query returns two buckets for one window, and the empty one reports min as zero. I would keep buckets in a sorted map keyed by window start and skip a window that exists. Two sweeps running at the same moment can still both peek the same head sample, so the sweep needs one lock per metric.",
+        level: "senior",
+      },
+      {
+        question: "Two writer threads record samples a millisecond apart and the later timestamp lands in the queue first. What happens at the window edge?",
+        answer: "recordSample takes the timestamp before offer, so queue order can differ slightly from time order. The drain loop in runRollup1m stops at the first head with a timestamp at or after windowEndMs, so an earlier sample behind it waits. The next sweep polls it, sees it is before its windowStartMs, and drops it silently. I would only roll up windows that ended a few seconds ago, and count late samples into the existing bucket instead of discarding them. The cost is that results lag by the grace period.",
+        level: "staff",
+      },
+      {
+        question: "How do you test PercentileCalculator without relying on the real clock?",
+        answer: "The percentile math needs no clock. Build a RollupBucket with the shared boundaries and call recordValue with 12, 85, 120.5 and 450. The count is four, so the p50 target rank is two. That rank crosses the bin ending at 100, and the interpolation returns 100. Add edge cases for an empty bucket, which returns zero, and a value above the last boundary. For the aggregator, runRollup1m already takes windowStartMs, but recordSample reads System.currentTimeMillis, so add a timestamp overload or a clock.",
+        level: "senior",
+      },
+      {
+        question: "Latency in milliseconds and a ratio between zero and one share the same aggregator. What goes wrong?",
+        answer: "MetricsAggregator owns one bucketBoundaries array, so every ratio lands in the first bin, which spans zero to ten, and its percentiles are meaningless. Boundaries should come from per metric configuration. Buckets for one metric must keep identical boundaries forever, because RollupBucket.merge adds histogramCounts index by index and does not check lengths. PercentileCalculator also starts from zero, so negative values interpolate wrongly. If bins stay too coarse for p99, put DDSketch behind an estimator interface.",
+        level: "staff",
+      },
+      {
+        question: "The service now runs on fifty hosts and you need one global p99. What do you change?",
+        answer: "Never average the per host p99 values. Each host keeps its own MetricsAggregator and ships finished RollupBucket objects, and a central one merges them. This works because merge adds count, sum and histogramCounts, and takes min and max, so the result equals one big bucket. It needs identical bucketBoundaries and windows aligned to the same minute boundaries on every host. Clock skew then decides which window a sample lands in. The cost is that a missing host's bucket silently lowers the count unless you track which hosts reported.",
+        level: "staff",
+      },
+      {
+        question: "MetricSample carries tags but we need p99 per region. Where does it break?",
+        answer: "rawStores and every rollup map are keyed only by metric name, so all regions mix into one bucket and recordSample never reads the tags. I would introduce a key made of the name plus the tags sorted by key and use it in all four maps. runRollup and query then take that key. The risk is cardinality, since each tag combination holds its own queue and bucket lists forever. Cap the allowed tag keys, or reject a new combination past a limit. Without a cap, a tag such as user id exhausts memory.",
+        level: "senior",
+      },
+      {
+        question: "The five minute rollup returns far fewer samples than the one minute buckets hold. Why?",
+        answer: "runRollup5m only merges a 1m bucket whose start and end both fall inside the window. If the caller starts one minute windows at arbitrary times, like the demo's startTime minus ten seconds, those buckets straddle the five minute edges and are skipped without any error. I would have MetricsAggregator align windowStartMs down to a multiple of the tier size itself, instead of trusting callers. query has the same rule, so partial buckets never show up. Also an unknown resolution string falls through to the hour list, so use an enum.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Metrics Aggregator",
   order: 75,
   sections: [

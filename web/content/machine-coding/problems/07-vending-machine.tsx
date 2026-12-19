@@ -132,7 +132,25 @@ class VendingMachine {
     }
 
     public void addCoins(Coin coin, int count) {
-        coinInventory.put(coin, coinInventory.getOrDefault(coin, 0) + count);
+        lock.lock();
+        try {
+            coinInventory.put(coin, coinInventory.getOrDefault(coin, 0) + count);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Admin restock: also wakes the machine out of OutOfStockState
+    public void restock(String code, int qty) {
+        lock.lock();
+        try {
+            Product p = inventory.get(code);
+            if (p == null) return;
+            p.restock(qty);
+            if (currentState == outOfStockState) currentState = idleState;
+        } finally {
+            lock.unlock();
+        }
     }
 
     public boolean returnChange(double changeAmount) {
@@ -143,7 +161,7 @@ class VendingMachine {
         Coin[] denominations = {Coin.DOLLAR, Coin.QUARTER, Coin.DIME, Coin.NICKEL};
 
         for (Coin c : denominations) {
-            int needed = (int) (remaining / c.getValue());
+            int needed = (int) (remaining / c.getValue() + 1e-9); // epsilon: 0.7 / 0.1 is 6.999...
             if (needed > 0) {
                 int available = coinInventory.getOrDefault(c, 0);
                 int take = Math.min(needed, available);
@@ -292,7 +310,7 @@ public class VendingMachineDriver {
         System.out.println("\\n--- Restocking admin simulation ---");
         Product coke = machine.getProduct("Coke");
         System.out.println("Coke qty: " + coke.getQuantity());
-        coke.restock(5);
+        machine.restock("Coke", 5);
         System.out.println("Coke qty after restock: " + coke.getQuantity());
     }
 }`;
@@ -365,6 +383,14 @@ export class VendingMachine {
   public dispense(): void { this.dispenseInternal(); }
   public cancel(): void { this.currentState.cancel(); }
 
+  // Admin restock: also wakes the machine out of OutOfStockState
+  public restock(code: string, qty: number): void {
+    const p = this.inventory.get(code);
+    if (!p) return;
+    p.restock(qty);
+    if (this.currentState === this.outOfStockState) this.currentState = this.idleState;
+  }
+
   public returnChange(changeAmount: number): boolean {
     let remaining = Math.round(changeAmount * 100) / 100;
     if (remaining === 0) return true;
@@ -373,7 +399,7 @@ export class VendingMachine {
     const denominations = [Coin.DOLLAR, Coin.QUARTER, Coin.DIME, Coin.NICKEL];
 
     for (const c of denominations) {
-      const needed = Math.floor(remaining / c);
+      const needed = Math.floor(remaining / c + 1e-9); // epsilon: 0.7 / 0.1 is 6.999...
       if (needed > 0) {
         const available = this.coinInventory.get(c) || 0;
         const take = Math.min(needed, available);
@@ -454,7 +480,11 @@ class DispensingState implements State {
     console.log("Dispensed product: " + p.code + " ($" + p.price + ")");
     if (change > 0) {
       console.log("Change due: $" + change);
-      this.machine.returnChange(change);
+      if (!this.machine.returnChange(change)) {
+        console.log("Refunding complete amount...");
+        this.machine.returnChange(this.machine.balance);
+        p.restock(1); // rollback
+      }
     }
     this.machine.clearBalance();
     this.machine.selectedProductCode = null;
@@ -490,6 +520,10 @@ export function runDriver(): void {
   machine.insertCoin(Coin.QUARTER);
   machine.selectProduct("Coke");
   machine.cancel();
+
+  console.log("Scenario 3: Restock");
+  machine.restock("Coke", 5);
+  console.log("Coke qty after restock: " + machine.getProduct("Coke")!.quantity);
 }
 
 
@@ -598,6 +632,16 @@ class VendingMachine:
         with self.lock:
             self.current_state.cancel()
 
+    def restock(self, code: str, qty: int):
+        # Admin restock: also wakes the machine out of OutOfStockState
+        with self.lock:
+            p = self.inventory.get(code)
+            if p is None:
+                return
+            p.restock(qty)
+            if self.current_state is self.out_of_stock_state:
+                self.current_state = self.idle_state
+
     def return_change(self, change_amount: float) -> bool:
         remaining = round(change_amount, 2)
         if remaining == 0.0:
@@ -607,7 +651,7 @@ class VendingMachine:
         denominations = [Coin.DOLLAR, Coin.QUARTER, Coin.DIME, Coin.NICKEL]
 
         for c in denominations:
-            needed = int(remaining // c.value)
+            needed = int(remaining / c.value + 1e-9)  # epsilon: 0.7 / 0.1 is 6.999...
             if needed > 0:
                 available = self.coin_inventory.get(c, 0)
                 take = min(needed, available)
@@ -690,7 +734,10 @@ class DispensingState(State):
         print(f"Dispensed product {p.code} (\${p.price})")
         if change > 0:
             print(f"Change due: \${change}")
-            self.machine.return_change(change)
+            if not self.machine.return_change(change):
+                print("Refunding complete amount...")
+                self.machine.return_change(self.machine.balance)
+                p.restock(1)  # rollback
         self.machine.clear_balance()
         self.machine.selected_product_code = None
 
@@ -730,6 +777,10 @@ if __name__ == "__main__":
     print("\\n--- Refunding check ---")
     vm.insert_coin(Coin.QUARTER)
     vm.cancel()
+
+    print("\\n--- Restock ---")
+    vm.restock("Coke", 5)
+    print(f"Coke qty after restock: {vm.get_product('Coke').quantity}")
 `;
 
 export const content: ProblemContent = {
@@ -748,14 +799,58 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "State", where: "`VendingMachine` forwards insert, select, dispense and cancel to `currentState`, and each state picks the next one, so no nested if-else." },
-      { pattern: "Greedy change strategy", where: "`returnChange()` walks `Coin` from dollar to nickel, taking `min(needed, inStock)` of each denomination." },
+      { pattern: "Monitor Object", where: "`VendingMachine` takes one `ReentrantLock` in every public operation, and `Product` uses `synchronized` methods, so callers are serialized." },
     ],
     keyIdea: "The machine is the state context. Change is planned against real coin stock first and committed only if the remainder reaches zero, otherwise the dispense is refused and refunded and `DispensingState` rolls the product count back.",
     hazard: "Parallel coin inserts and selections corrupt state. Every public entry point takes the machine lock, and locked methods call internal helpers such as `_dispense_internal()` so a non-reentrant lock never deadlocks on itself.",
     extensions: [
       "A maintenance state is one new `State` class and needs no edits to the existing four.",
-      "Odd coin sets like 1, 3 and 4 break greedy, so exact change needs a dynamic programming pass over the amount.",
+      "Odd coin sets like 1, 3 and 4 break the greedy walk in `returnChange()`, so exact change needs a dynamic programming pass over the amount.",
       "An exact-change-only mode when `coinInventory` runs low, refusing purchases that need change.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Add a maintenance mode that blocks purchases. Which classes change?",
+        answer: "I add MaintenanceState implementing State, where insertCoin(), selectProduct() and dispense() print a refusal, plus a getMaintenanceState() accessor and an admin method on VendingMachine that takes the lock and calls setState(). IdleState, HasMoneyState and DispensingState are untouched. The risk is entering maintenance while a balance is held. The admin method must first refund through returnChange(getBalance()) and clearBalance(), or the customer's money is stranded.",
+        level: "senior",
+      },
+      {
+        question: "Why does HasMoneyState.selectProduct() call dispenseInternal() and not dispense()?",
+        answer: "selectProduct() runs while VendingMachine.selectProduct() already holds the ReentrantLock. Java's lock is reentrant, so calling dispense() would work here, but the Python blueprint uses a plain Lock, which would deadlock on itself. dispenseInternal() skips the lock, so the same state code is safe in every language. The rule is that public methods lock and states only call internal helpers, never the public entry points.",
+        level: "senior",
+      },
+      {
+        question: "The machine cannot make change. Walk through exactly what DispensingState.dispense() does.",
+        answer: "It decrements the product, computes change, and calls returnChange(change). That method plans coins greedily against coinInventory and deducts nothing unless the remainder reaches zero, so a failure leaves the coins untouched. Then dispense() calls returnChange(getBalance()) to refund everything and p.restock(1) to put the item back. If that refund also cannot be made in coins, the money is lost, which is a gap to flag.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the out of stock transition deterministically?",
+        answer: "The machine has no clock or threads in the path, so a plain test works. Add one Product with quantity 1, insert coins with insertCoin(), call selectProduct(), then assert the current state is the OutOfStockState and that insertCoin() is refused. Then call restock(code, 5) and assert the state is IdleState again. For change failures use a fresh machine with coinInventory emptied through the constructor or a test hook, and check the refund path.",
+        level: "senior",
+      },
+      {
+        question: "The change planner is greedy. When does returnChange() give a wrong answer?",
+        answer: "With dollar, quarter, dime and nickel the greedy walk is exact when stock is unlimited, but with limited stock it can fail even when a valid combination exists. Needing 0.30 with no quarters is fine, but 0.30 with one quarter and no nickels leaves 0.05 stuck, while 3 dimes would work if present. Greedy takes the quarter first and fails. A bounded dynamic programming pass over coinInventory would find it, at the cost of more code.",
+        level: "staff",
+      },
+      {
+        question: "Customers insert coins, but does the machine ever use them to make change later?",
+        answer: "Not in this blueprint. insertCoin() in IdleState and HasMoneyState only calls addBalance(), so coinInventory is only ever reduced by returnChange() and increased by the admin addCoins(). Real machines add inserted coins to the pool. Fixing it means tracking inserted coins in the transaction, crediting coinInventory on a successful sale, and returning the same coins on cancel(). That is a defect to report, not a design choice.",
+        level: "staff",
+      },
+      {
+        question: "Why money as double with Math.round, and what would you change?",
+        answer: "addBalance() and returnChange() round to cents after every operation and use a 1e-9 epsilon to survive 0.7 divided by 0.1 giving 6.999. It works but is fragile. I would give Coin an int cents value and keep currentBalance, Product price and change as int cents. Then the epsilon and the Math.round calls disappear and the needed count is plain integer division. The cost is changing Product, Coin and every printed amount.",
+        level: "staff",
+      },
+      {
+        question: "Why the State Pattern here instead of a switch on an enum in VendingMachine?",
+        answer: "With four states and four operations a switch would hold sixteen cases inside VendingMachine, mixed with locking and coin logic. State classes let each class answer only what is valid for it, so IdleState.selectProduct() just prints a hint. New behavior such as maintenance is one class. The cost is that transitions are spread across classes and a wrong setState() call is hard to see, so I would test each transition.",
+        level: "staff",
+      },
     ],
   },
   title: "Vending Machine",
@@ -792,7 +887,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The machine is the state context: it holds references to all four state objects and forwards every user action to the current one. Each concrete state implements the same interface and decides which transition to take, while product and coin data stay in their own small classes. Every field and method mirrors the code blueprint.</p>
+          <p>The machine is the state context: it holds references to all four state objects and forwards every user action to the current one. Each concrete state implements the same interface and decides which transition to take, while product and coin data stay in their own small classes. The diagram lists the main fields and operations rather than every getter.</p>
           <AsciiDiagram diagram={`
 Vending Machine  ·  UML Class Diagram
 ================================================================================================
@@ -811,6 +906,7 @@ Vending Machine  ·  UML Class Diagram
                                         │ + selectProduct(code): void  «sync»  │
                                         │ + dispense(): void  «sync»           │
                                         │ + cancel(): void  «sync»             │
+                                        │ + restock(code, qty): void  «sync»   │
                                         │ + returnChange(amt): bool            │
                                         │ + setState(s): void                  │
                                         └───────────────────┬──────────────────┘
@@ -840,9 +936,9 @@ Vending Machine  ·  UML Class Diagram
    │ - machine: VendingMachine  │     │ - machine: VendingMachine  │     │ - machine: VendingMachine  │     │ - machine: VendingMachine  │
    └────────────────────────────┘     └────────────────────────────┘     └────────────────────────────┘     └────────────────────────────┘
 
-  AHA: VendingMachine is the context; it forwards every action to currentState,
+  AHA: VendingMachine is the context and forwards every action to currentState,
   which decides the next state. returnChange() is greedy high-to-low over real coin
-  stock, and refuses + refunds if exact change is impossible.
+  stock, and the dispense is refunded and rolled back if exact change is impossible.
 
   Legend:   ◆── context holds states    ┄▶ uses    △── implements    ·· depends on enum
 
@@ -866,11 +962,14 @@ Vending Machine  ·  UML Class Diagram
             <li><strong>State Pattern (Vending Cycle)</strong>:
               Polymorphic states represent different machine lifecycles, separating code blocks and eliminating nested conditional checks.
             </li>
-            <li><strong>Greedy Strategy Pattern (Change Return)</strong>:
-              Iteratively calculates exact change based on available cash box counts, returning optimal coin distributions.
+            <li><strong>Greedy Algorithm (Change Return)</strong>:
+              <code>returnChange()</code> is a plain greedy method, not a Strategy pattern, because there is no swappable interface. It walks the denominations high to low against the real coin counts.
+            </li>
+            <li><strong>Monitor Object (Thread Safety)</strong>:
+              <code>VendingMachine</code> serializes every public operation behind one lock, and <code>Product</code> guards its own quantity with synchronized methods.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              Each state class is strictly responsible for handling its single lifecycle state boundaries, making adding states (e.g. maintenance) simple.
+              Each state class handles only its own phase of the lifecycle, so adding a state such as maintenance is a localized change.
             </li>
           </ul>
         </div>
@@ -924,10 +1023,11 @@ Vending Machine  ·  UML Class Diagram
             <li>Item Dispense Tick:
               <ol type="a">
                 <li>Decrement product inventory.</li>
-                <li>Calculate optimal change and execute the coin box dispensation strategy.</li>
+                <li>Plan change greedily against the coin box. If exact change is impossible, refund the full balance and restock the product.</li>
                 <li>Clear active session balances, resetting back to <code>IdleState</code> (or <code>OutOfStockState</code> if completely out).</li>
               </ol>
             </li>
+            <li>Admin restock: <code>restock(code, qty)</code> adds stock and moves the machine from <code>OutOfStockState</code> back to <code>IdleState</code>.</li>
           </ol>
         </div>
       ),
@@ -939,12 +1039,13 @@ Vending Machine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Vending machines must act as single-user entry terminals. Concurrent coin insertion and product selection from parallel threads can corrupt states:
+            Vending machines must act as single-user entry terminals. Concurrent coin insertion and product selection from parallel threads can corrupt state, so the blueprints guard it as follows.
           </p>
           <ul>
-            <li><strong>Exclusive Lock Synchronization</strong>: Wrap all outer entry methods (insert coin, select product, cancel) inside exclusive lock blocks, guaranteeing consistent transactions.</li>
+            <li><strong>Exclusive Lock Synchronization</strong>: Wrap all outer entry methods (insert coin, select product, dispense, cancel, restock) inside exclusive lock blocks, guaranteeing consistent transactions.</li>
             <li><strong>Internal Helper Decoupling (Deadlock Prevention)</strong>: Avoid calling public lock-protected API methods (like <code>dispense()</code>) from within other locked methods (like <code>selectProduct()</code>). Use internal, non-locking helper functions (e.g., <code>_dispense_internal()</code>) to eliminate potential deadlock conditions on non-reentrant locks (such as Python's standard <code>Lock</code>).</li>
-            <li><strong>Atomic Stock Modification</strong>: Thread-safe inventory collections and localized locking on product entries protect against double-allocation on empty slots.</li>
+            <li><strong>Atomic Stock Modification</strong>: Selection and dispensing both run under the machine lock, so two threads cannot buy the last item. <code>Product</code> also guards its own count with <code>synchronized</code> in Java and a per-product lock in Python.</li>
+            <li><strong>Documented Limitations</strong>: The TypeScript blueprint has no lock because JavaScript runs one thread. Read-only getters such as <code>getBalance()</code> are not locked, so callers should treat them as snapshots.</li>
           </ul>
         </div>
       ),

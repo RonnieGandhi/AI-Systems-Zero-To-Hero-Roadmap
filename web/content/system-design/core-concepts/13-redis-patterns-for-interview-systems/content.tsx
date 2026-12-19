@@ -41,8 +41,8 @@ const tableReplicaOptions = [
   },
   {
     "feature": "Optimal Scale Dataset",
-    "sentinel": "< 25 GB memory dataset (Single-node limits)",
-    "cluster": "> 25 GB datasets (Distributed shard pools)"
+    "sentinel": "Dataset fits in one node's memory (a rule of thumb, not a hard limit)",
+    "cluster": "Dataset or write throughput exceeds one node, so keys are sharded across masters"
   }
 ];
 
@@ -207,7 +207,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">💧 Dirty Read Failures (Asynchronous Replication)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Redis master-to-replica replication is asynchronous. If a master node crashes immediately after acknowledging a write but before replicating, promotion of the replica leads to lost updates.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> For mission-critical writes where data loss is unacceptable, utilize the `WAIT` command to enforce synchronous replica acknowledgments.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> For mission-critical writes where data loss is unacceptable, use the `WAIT` command to block until a number of replicas acknowledge the write. This narrows the loss window but does not make Redis strongly consistent, because a failover can still promote a replica that missed the write.</p>
           </div>
         </div>
       )

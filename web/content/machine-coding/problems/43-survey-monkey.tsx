@@ -195,8 +195,10 @@ class SurveyResponseValidator {
         Set<String> expectedPath = new HashSet<>();
 
         while (currentId != null) {
-            expectedPath.add(currentId);
+            // A skip rule that loops back to a visited question would never end
+            if (!expectedPath.add(currentId)) return false;
             Question q = survey.getQuestion(currentId);
+            if (q == null) return false;
             Object ans = response.getAnswer(currentId);
 
             if (ans == null) {
@@ -234,7 +236,7 @@ class AnalyticsAggregator implements QuestionVisitor {
 
     @Override
     public void visit(ChoiceQuestion q) {
-        Map<String, Integer> counts = new HashMap<>();
+        Map<String, Integer> counts = new LinkedHashMap<>();
         for (SurveyResponse res : responses) {
             Object ans = res.getAnswer(q.getId());
             if (ans != null) {
@@ -466,6 +468,8 @@ export class SurveyResponseValidator {
     const expectedPath = new Set<string>();
 
     while (currentId !== null) {
+      // A skip rule that loops back to a visited question would never end
+      if (expectedPath.has(currentId)) return false;
       expectedPath.add(currentId);
       const q = survey.getQuestion(currentId);
       if (!q) return false;
@@ -693,6 +697,9 @@ class SurveyResponseValidator:
         expected_path = set()
 
         while current_id is not None:
+            # A skip rule that loops back to a visited question would never end
+            if current_id in expected_path:
+                return False
             expected_path.add(current_id)
             q = survey.get_question(current_id)
             if not q:
@@ -808,7 +815,7 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Visitor", where: "`AnalyticsAggregator` implements `QuestionVisitor`, so choice counts, scale averages and text lists stay out of the `Question` classes." },
-      { pattern: "Strategy", where: "Each `Question` subclass owns its `validateResponse()`, so a new question type never touches `Survey` or the validator." },
+      { pattern: "Strategy", where: "Each `Question` subclass is a swappable rule behind `validateResponse()`, so new types never touch `Survey`." },
     ],
     keyIdea: "Routing is a pure function of the current answer. `Survey.getNextQuestionId()` checks that question's `SkipRule` list, else falls to the next question in order, so one traversal drives both live navigation and final validation.",
     hazard: "A client submits an answer for a question its branch skipped. `SurveyResponseValidator` replays the path from the first question, demands a valid answer at each step and rejects any answer off that path.",
@@ -816,6 +823,45 @@ export const content: ProblemContent = {
       "Add a ranking question type by subclassing `Question` and adding one `visit()` overload to `QuestionVisitor`.",
       "Compound skip conditions: swap the single `expectedAnswer` match in `SkipRule` for a predicate over several answers.",
       "Save and resume a partial `SurveyResponse` by persisting its answers map, then replay the path on return.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants a respondent to skip a question when two earlier answers match together. What breaks in the current design?",
+        answer: "SkipRule holds one expectedAnswer string and getNextQuestionId only sees the current answer, so it cannot express a joint condition. I would replace expectedAnswer with a small Condition interface evaluated against the whole SurveyResponse, and pass the response into getNextQuestionId. The validator already walks the path, so it just forwards the response. The cost is that routing is no longer a pure function of one answer, so tests need fuller fixtures.",
+        level: "senior",
+      },
+      {
+        question: "Two skip rules on the same question both match the answer. Which one wins, and is that safe?",
+        answer: "getNextQuestionId loops over the CopyOnWriteArrayList in insertion order and returns the first rule whose expectedAnswer matches ignoring case. So the earliest addSkipRule call wins, and the later one is silently dead. That is deterministic but easy to get wrong. I would reject a duplicate expectedAnswer inside addSkipRule, or document first match wins, because validation and live navigation share this same lookup and must agree.",
+        level: "senior",
+      },
+      {
+        question: "A skip rule jumps backward to an earlier question. What does the validator do and why?",
+        answer: "SurveyResponseValidator adds each id to expectedPath and returns false when add fails, so a backward jump ends validation instead of looping forever. A jump to an unknown id also fails because getQuestion returns null. The failure mode is that the author only learns this when a respondent submits. A better seam is checking the rule graph for cycles and missing targets inside addSkipRule or at publish time.",
+        level: "senior",
+      },
+      {
+        question: "An author edits the survey while thousands of people are submitting. What does the current code guarantee?",
+        answer: "Only that each collection read is safe. CopyOnWriteArrayList and ConcurrentHashMap prevent torn lists, but validate makes many separate reads, so one run can see the old question list and a newer skip rule. The concurrency section lists this as a known limit. The fix is a publish step that freezes a Survey into an immutable version, and each SurveyResponse stores the version it was started against. The cost is a copy per edit and a versioned id.",
+        level: "staff",
+      },
+      {
+        question: "Responses grow to 50 million and the analytics page must stay fast. What breaks in AnalyticsAggregator?",
+        answer: "AnalyticsAggregator takes a full List of SurveyResponse and each visit method scans all of it once per question, so cost is questions times responses and everything sits in memory. At that size I would keep the visitor shape but make it incremental. Each visit method would fold a single new answer into stored counters when a response is accepted. Reads become cheap, but you must handle late edits and backfill when a question type is added.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the skip logic and validator deterministically?",
+        answer: "No clock or randomness is involved, so tests are plain table cases. Build the Q-1, Q-2, Q-3 survey from Main, add the No to Q-3 rule, then assert validate on the three responses. Add cases for a missing answer on the path, a wrong type such as a string for ScaleQuestion, a case mismatch like no versus No, a backward rule, and an extra answer for a skipped question. Pure routing makes each case one line.",
+        level: "senior",
+      },
+      {
+        question: "Why not put the aggregation logic inside each Question subclass instead of using QuestionVisitor?",
+        answer: "It would work for the three types, but every new report such as CSV export or median would force edits to ChoiceQuestion, ScaleQuestion and TextQuestion, and the model would depend on reporting. With QuestionVisitor, a new report is one new class and Question stays unchanged. The tradeoff is the reverse axis. Adding a new question type means touching QuestionVisitor and every visitor, so Visitor fits when reports change more than types.",
+        level: "senior",
+      },
     ],
   },
   title: "Survey Monkey (Survey System)",
@@ -833,7 +879,7 @@ export const content: ProblemContent = {
               <li><strong>Dynamic Form Schemas</strong>: Create surveys composed of diverse question types (Choice, Text, Scale).</li>
               <li><strong>Skip-Logic Rule Routing</strong>: Define skip rules (e.g., if Q1 is 'No', skip to Q5) to navigate forms dynamically.</li>
               <li><strong>Strict Path Validation</strong>: Verify that submitted survey responses follow a valid logical path on form completion.</li>
-              <li><strong>Analytics Aggregation</strong>: Aggregate answers by question type (choice percentages, mean rating scores) using the <em>Visitor Design Pattern</em>.</li>
+              <li><strong>Analytics Aggregation</strong>: Aggregate answers by question type (choice counts, mean rating scores) using the <em>Visitor Design Pattern</em>.</li>
             </ul>
           </section>
           <section>
@@ -934,7 +980,7 @@ Survey Monkey  ·  UML Class Diagram
               Using visitors to aggregate results avoids adding analytics code to <code>Question</code> classes, satisfying the Open-Closed Principle.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Question</code> manages dynamic layouts; <code>SkipRule</code> handles logical routing; <code>ResultAggregator</code> calculates analytics.
+              <code>Question</code> manages dynamic layouts; <code>SkipRule</code> handles logical routing; <code>AnalyticsAggregator</code> calculates analytics.
             </li>
           </ul>
         </div>
@@ -948,7 +994,7 @@ Survey Monkey  ·  UML Class Diagram
         <div className="stack-md">
           <p>The heart of a survey engine is not storing answers, it is deciding which questions a respondent should see and then proving that the answers they submitted match a legal journey through that branching form.</p>
           <h3>Routing Is A Rule Lookup With A Sequential Fallback</h3>
-          <p>After each answer, the engine checks that question&rsquo;s skip rules. If an answer matches a rule, it jumps to that rule&rsquo;s target question; otherwise it falls through to the next question in order. A null result means the survey is complete. This keeps the common linear case trivial while still supporting arbitrary branches.</p>
+          <p>After each answer, the engine checks that question&rsquo;s skip rules. If an answer matches a rule, it jumps to that rule&rsquo;s target question. Otherwise it falls through to the next question in order. A null result means the survey is complete. This keeps the common linear case trivial while still supporting arbitrary branches.</p>
           <h3>Validation Replays The Path, It Does Not Trust The Client</h3>
           <p>The aha moment is that validation reconstructs the expected path server-side rather than accepting whatever set of answers arrives. Starting at the first question, it follows the same routing logic the respondent did, collecting the set of questions that <em>should</em> have been answered. Every question on that path must have a valid answer, and crucially, any answer outside that path is a red flag. If a respondent chose a branch that skips Q2 yet still submitted an answer for Q2, the data is inconsistent and gets rejected.</p>
           <ol>
@@ -956,6 +1002,7 @@ Survey Monkey  ·  UML Class Diagram
             <li>Require a present, format-valid answer for the current question.</li>
             <li>Compute the next question via skip rules, else sequentially.</li>
             <li>Repeat until the path terminates, then reject any extra answers for skipped questions.</li>
+            <li>A skip rule that points back to a visited question, or to an unknown one, fails validation instead of looping or crashing.</li>
           </ol>
           <p>Because routing is a pure function of the current answer, the same traversal powers both live navigation and after-the-fact validation, guaranteeing they never disagree.</p>
         </div>
@@ -969,15 +1016,15 @@ Survey Monkey  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Interactive Skip Logic Routing</h3>
           <ol>
-            <li>Renter answers current question: <code>submitAnswer(surveyId, responseId, currentQuestionId, val)</code>.</li>
+            <li>The respondent answers the current question, and the client sends the question ID and value.</li>
             <li>Query active skip rules for the current question:
               <ol type="a">
                 <li>If a matching skip condition is met, return the target question ID.</li>
                 <li>If no skip rule matches, return the next sequential question ID in the survey.</li>
               </ol>
             </li>
-            <li>Update client-side navigation paths.</li>
-            <li>Upon final submission, cross-reference the path of completed answers against skip-logic rules to ensure integrity.</li>
+            <li>The client shows the returned question.</li>
+            <li>On final submission, <code>SurveyResponseValidator</code> replays the path from the first question and checks the submitted answers against it.</li>
           </ol>
         </div>
       ),
@@ -989,11 +1036,14 @@ Survey Monkey  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When thousands of users submit survey responses in parallel:
+            The blueprints guard individual collections but do not make a whole validation atomic, so this section lists exactly what is and is not protected.
           </p>
           <ul>
-            <li><strong>Stateless Routing Checkers</strong>: Keep routing calculations completely stateless to allow safe parallel validation.</li>
-            <li><strong>Thread-Safe Operations</strong>: Use concurrency lists (<code>CopyOnWriteArrayList</code> and <code>ConcurrentHashMap</code>) inside surveys to avoid errors when dynamic surveys are modified during active sessions.</li>
+            <li><strong>Java</strong>: <code>Survey</code> keeps questions in a <code>CopyOnWriteArrayList</code> and skip rules in a <code>ConcurrentHashMap</code> of copy-on-write lists, and <code>SurveyResponse</code> uses a <code>ConcurrentHashMap</code>. Readers never see a torn list.</li>
+            <li><strong>Python</strong>: <code>Survey</code> and <code>SurveyResponse</code> each hold one <code>threading.Lock</code> around single reads and writes. The validator reads <code>survey.questions</code> and <code>response.answers</code> directly without the lock.</li>
+            <li><strong>TypeScript</strong>: single-threaded, so there is no locking. <code>getQuestions()</code> returns a copy.</li>
+            <li><strong>Stateless routing</strong>: <code>getNextQuestionId()</code> and the validator keep no state between calls, so many responses can be validated in parallel against one survey.</li>
+            <li><strong>Known limitation</strong>: validation is a sequence of separate reads, not one atomic snapshot. If a survey is edited or an answer is added while a response is being validated, the result can mix old and new state. Publishing a survey as immutable before collecting responses avoids this.</li>
           </ul>
         </div>
       ),

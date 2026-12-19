@@ -267,7 +267,7 @@ export class RetailerPrice {
 export class Normalizer {
   public normalize(rawTitle: string, barcode: string): NormalizedProduct {
     const cleaned = rawTitle.toLowerCase()
-      .replace(/\\\\b(unlocked|model|refurbished|oem)\\\\b.*/gi, "")
+      .replace(/\\b(unlocked|model|refurbished|oem)\\b.*/gi, "")
       .trim();
 
     let brand = "Generic";
@@ -292,8 +292,8 @@ export class Normalizer {
 export class EntityMatcher {
   public calculateJaccard(s1: string, s2: string): number {
     if (!s1 || !s2) return 0.0;
-    const words1 = new Set(s1.toLowerCase().split(/\\\\s+/));
-    const words2 = new Set(s2.toLowerCase().split(/\\\\s+/));
+    const words1 = new Set(s1.toLowerCase().split(/\\s+/));
+    const words2 = new Set(s2.toLowerCase().split(/\\s+/));
     
     const intersection = new Set([...words1].filter(x => words2.has(x)));
     const union = new Set([...words1, ...words2]);
@@ -314,7 +314,7 @@ export class EntityMatcher {
     let bestSim = 0.0;
     let bestMatch: NormalizedProduct | null = null;
     const rawCleaned = rawProduct.rawTitle.toLowerCase()
-      .replace(/\\\\b(unlocked|model|refurbished|oem)\\\\b.*/gi, "")
+      .replace(/\\b(unlocked|model|refurbished|oem)\\b.*/gi, "")
       .trim();
 
     for (const np of catalog) {
@@ -414,7 +414,7 @@ export function runDemo() {
   const bestPriceService = new BestPriceService(priceIndex, 24);
   const bestPrices = bestPriceService.getBestPrices("CAN-IPHONE15");
   
-  console.log("\\\\nBest Prices for Apple iPhone 15 Pro 128GB (Ascending):");
+  console.log("\\nBest Prices for Apple iPhone 15 Pro 128GB (Ascending):");
   for (const rp of bestPrices) {
     console.log(" - " + rp.retailerId + ": $" + rp.price + " (URL: " + rp.url + ")");
   }
@@ -573,7 +573,7 @@ if __name__ == "__main__":
     best_price_service = BestPriceService(price_index, 24)
     best_prices = best_price_service.get_best_prices("CAN-IPHONE15")
     
-    print("\\\\nBest Prices for Apple iPhone 15 Pro 128GB (Ascending):")
+    print("\\nBest Prices for Apple iPhone 15 Pro 128GB (Ascending):")
     for rp in best_prices:
         print(" - " + rp.retailer_id + ": $" + str(rp.price) + " (URL: " + rp.url + ")")
         
@@ -594,16 +594,54 @@ export const content: ProblemContent = {
       "RetailerPrice",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`EntityMatcher.match()` tries an exact barcode lookup first, then a fuzzy Jaccard title comparison as the fallback." },
       { pattern: "Factory", where: "`Normalizer.normalize()` builds a cleaned `NormalizedProduct` with brand and model from a raw title and barcode." },
       { pattern: "Single Responsibility", where: "Normalizing, matching and indexing live in separate classes, so each can change alone." },
     ],
     keyIdea: "Match the cheapest and most certain way first. Lowercase and strip marketing tokens so titles become word sets, resolve by exact barcode, and only then accept Jaccard above 0.65. Filter by TTL before sorting so the winner is a price a shopper can still get.",
-    hazard: "A cheap but expired price winning the query. `BestPriceService.getBestPrices()` drops entries failing `isStale(maxAgeMs)` before sorting ascending. For concurrent feeds the article adds a skip list map and brand-scoped locks.",
+    hazard: "A cheap but expired price winning the query. `BestPriceService.getBestPrices()` drops entries failing `isStale(maxAgeMs)` before sorting ascending. Java keeps prices in a `ConcurrentHashMap` of `CopyOnWriteArrayList`.",
     extensions: [
       "Convert `RetailerPrice` values to one currency before sorting so mixed-currency offers compare fairly.",
       "Swap `calculateJaccard` for Levenshtein or embeddings behind the same match call.",
       "Keep a price history per canonical id to drive trend charts and price-drop alerts.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Walmart lowers its price and feeds the same product again. What does getBestPrices return?",
+        answer: "Both entries. PriceIndex.addPrice only appends a new RetailerPrice to the CopyOnWriteArrayList for that canonical id and never replaces the earlier row from the same retailer. So the old and new Walmart rows both appear, and a raised price can keep showing the old lower row until it passes maxAgeMs. The fix is to store one latest RetailerPrice per retailer id under each canonical id, using a ConcurrentHashMap and put. The cost is losing history, which then needs its own append only store.",
+        level: "senior",
+      },
+      {
+        question: "A feed has no barcode and says 256GB while the catalog holds the 128GB phone. Does it merge?",
+        answer: "It does. Titles become word sets, so apple iphone 15 pro 128gb and apple iphone 15 pro 256gb share four of six words. That is 0.667 and it passes the 0.65 gate in EntityMatcher.match. Raising the threshold is brittle. I would have Normalizer extract attributes such as storage and color into new NormalizedProduct fields and require them to be equal before Jaccard runs. A missing attribute then goes to review instead of merging. The cost is a richer parser per product category.",
+        level: "staff",
+      },
+      {
+        question: "Two retailers send the first listing of a new product at the same moment and neither matches. What happens?",
+        answer: "Both calls to EntityMatcher.match return null, so each caller runs Normalizer.normalize, which builds a random canonical id. The result is two canonical products for one item. The CopyOnWriteArrayList catalog keeps iteration safe but does not make match then add atomic. I would key canonical creation by barcode in a ConcurrentHashMap with computeIfAbsent, or hold one lock around match and add. With no barcode, a later merge job must join the duplicates and move their prices.",
+        level: "staff",
+      },
+      {
+        question: "How do you test that a cheap expired price never wins?",
+        answer: "RetailerPrice stamps System.currentTimeMillis in its constructor and isStale reads the same clock, so a test cannot create an old price. I would inject a Clock into RetailerPrice or pass lastUpdated in. Then add a cheap price, advance the fake clock past maxAgeHours, add a dearer fresh price, and assert getBestPrices returns only the fresh one. Also test the boundary. isStale uses a strict greater than, so a price exactly at maxAgeMs still counts as fresh.",
+        level: "senior",
+      },
+      {
+        question: "Retailers now quote in several currencies. What changes?",
+        answer: "getBestPrices sorts by raw price and ignores RetailerPrice.currency, so a 900 euro row can beat a 950 dollar row wrongly. I would give BestPriceService a rate lookup interface and convert each fresh price to one display currency before the sort. Money should move from double to a long in minor units. The seam is the comparator, and RetailerPrice stays as the stored original. The failure mode is a missing or stale rate, so flag or skip those rows instead of guessing.",
+        level: "senior",
+      },
+      {
+        question: "The catalog reaches millions of products and feeds arrive in bulk. What do you fix first?",
+        answer: "EntityMatcher.match loops over the whole catalog even for the barcode check, so it is O(n) today and not the O(1) lookup the diagram implies. The fuzzy pass then scores every title. I would keep a Map from barcode to NormalizedProduct for the first tier and bucket the fuzzy tier by brand so only that brand's titles are scored. PriceIndex also never removes stale rows, so lists grow without bound and every query sorts them again. Prune on write or with a sweeper.",
+        level: "staff",
+      },
+      {
+        question: "We want to try embeddings next to Jaccard and compare results first. How do you do it?",
+        answer: "There is no matcher interface today, so calculateJaccard sits inside EntityMatcher. I would add a small scorer interface with a score method, move Jaccard into one implementation, and let match keep the barcode tier first and ask the scorer for the fuzzy tier. A shadow wrapper runs both scorers, returns the Jaccard answer, and logs disagreements. I would also pull the title cleaning into one method, because match and Normalizer.normalize each repeat the same regex and could drift apart.",
+        level: "senior",
+      },
     ],
   },
   title: "Price Comparison Engine",
@@ -621,7 +659,7 @@ export const content: ProblemContent = {
               <li><strong>Raw Data Ingestion</strong>: Aggregates real-time price feeds across diverse external retailers.</li>
               <li><strong>Smart Product Normalizer</strong>: Standardizes text, strips marketing fluff, and extracts brand metadata models.</li>
               <li><strong>Hybrid Entity Matcher</strong>: Employs exact barcode checks first, falling back to Jaccard word overlaps.</li>
-              <li><strong>Real-time Staleness Evaluator</strong>: Purges prices that exceed configured maximum TTL limits.</li>
+              <li><strong>Real-time Staleness Evaluator</strong>: Skips prices that exceed the configured maximum age when a best-price query runs.</li>
             </ul>
           </section>
           <section>
@@ -655,7 +693,7 @@ Price Comparison Engine  ·  UML Class Diagram
                                                           └───────────────────────────┬──────────────────────────┘
                                                                                       │
                            ┌──────────────────────────────────────────────────────────┴┬──────────────────────────────────────────────────────────┐
-                           │ cleans                                                    │ resolves                                                 │ reads index
+                           │ caller cleans                                             │ caller resolves                                          │ reads index
                            ▼                                                           ▼                                                          ▼
   ┌────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────┐
   │                   Normalizer                   │      │                      EntityMatcher                      │      │                 PriceIndex                  │
@@ -681,6 +719,8 @@ Price Comparison Engine  ·  UML Class Diagram
   Resolve by EXACT barcode (certain, O(1) key) BEFORE fuzzy Jaccard = |A∩B| / |A∪B| above a 0.65 threshold (bounds bad merges).
   Best-price query FILTERS stale prices by TTL first, THEN sorts ascending, so a cheap-but-stale price can never win.
 
+  Note: BestPriceService only reads PriceIndex. The caller wires Normalizer, EntityMatcher and PriceIndex together.
+
   Legend:   ──▶ association    Jaccard = word-set overlap    TTL = max price age    barcode = exact identity key
 `} />
           <ul>
@@ -698,9 +738,9 @@ Price Comparison Engine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Encapsulates entity matching logic under separate matching strategies (Exact Barcode matching, Fuzzy Jaccard string comparison).</li>
-            <li><strong>Factory Pattern</strong>: Utilizes <code>Normalizer</code> to construct cleaned <code>NormalizedProduct</code> entities from raw inputs.</li>
-            <li><strong>Liskov Substitution Principle (LSP)</strong>: Promotes interchangeable similarity algorithms (Levenshtein, Jaccard) to compute title scores.</li>
+            <li><strong>Factory Pattern</strong>: <code>Normalizer.normalize()</code> is a simple factory that constructs a cleaned <code>NormalizedProduct</code> with brand and model from a raw title and barcode.</li>
+            <li><strong>Single Responsibility Principle</strong>: Normalizing, matching, price storage, and the best-price query each live in their own class.</li>
+            <li><strong>Matching Order, Not Strategy</strong>: <code>EntityMatcher.match()</code> hard-codes the exact barcode lookup first and the Jaccard fallback second. There is no matcher interface, so a Levenshtein or embedding scorer would replace <code>calculateJaccard</code> in place.</li>
           </ul>
         </div>
       ),
@@ -711,9 +751,9 @@ Price Comparison Engine  ·  UML Class Diagram
       icon: "∑",
       content: (
         <div className="stack-md">
-          <p>The hard part of price comparison is not sorting numbers; it is deciding that two differently worded listings are the same product, then keeping only prices that are still trustworthy.</p>
+          <p>The hard part of price comparison is not sorting numbers. It is deciding that two differently worded listings are the same product and then keeping only prices that are still trustworthy.</p>
           <h3>Normalization As Noise Removal</h3>
-          <p>Retailer titles are full of marketing noise: casing, suffixes like unlocked or refurbished, and color variants. Normalization lowercases the title and strips those tokens so comparison operates on a stable core string, and it extracts a brand so related listings cluster. The aha moment is that cleaning the input first turns an open-ended text problem into a much cheaper set comparison.</p>
+          <p>Retailer titles are full of marketing noise: casing and suffixes like unlocked, model, refurbished, or oem. Normalization lowercases the title and cuts everything from the first of those tokens onward so comparison operates on a stable core string, and it extracts a brand so related listings cluster. The aha moment is that cleaning the input first turns an open-ended text problem into a much cheaper set comparison.</p>
           <h3>Two-Tier Entity Resolution</h3>
           <p>Matching runs cheapest-first. If a barcode is present it is an exact identifier, so a direct lookup resolves the product with certainty and zero ambiguity. Only when no barcode matches does the system fall back to fuzzy matching, computing Jaccard word overlap against canonical titles and accepting the best candidate above a confidence threshold. Trying the exact key before the fuzzy scan keeps the common case fast and the uncertain case bounded, and the threshold guards against sloppy merges.</p>
           <h3>Freshest-Price Query With Staleness</h3>
@@ -733,19 +773,19 @@ Price Comparison Engine  ·  UML Class Diagram
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <h3>Entity Matching &amp; Best-Price Query Workflow</h3>
+          <h3>Entity Matching and Best-Price Query Workflow</h3>
           <ol>
             <li><strong>Ingest Feed</strong>: Receive raw data payload (Title, Barcode, Price, Retailer).</li>
-            <li><strong>Execute Normalization</strong>: Convert title to lowercase, strip unlocked/refurbished/model annotations, and isolate brand strings.</li>
-            <li><strong>Search Entity Index</strong>:
+            <li><strong>Clean the Title</strong>: <code>EntityMatcher.match()</code> lowercases the raw title and cuts it at the first unlocked, model, refurbished, or oem token. <code>Normalizer.normalize()</code> applies the same cleaning when a new canonical product is created, and also derives the brand and model.</li>
+            <li><strong>Search the Catalog</strong>:
               <ol type="a">
-                <li>Query active database index for identical barcodes. If matched, select canonical product.</li>
-                <li>Compute similarity overlap ratios across existing canonical titles. If Jaccard Index &gt; 0.65, merge records.</li>
-                <li>If no matches are identified, insert a new Canonical Product.</li>
+                <li>If the feed has a barcode, scan the catalog for an identical barcode and return that canonical product.</li>
+                <li>Otherwise compute Jaccard overlap against every canonical title and return the best one above 0.65.</li>
+                <li>If nothing matches, <code>match()</code> returns null. The blueprint driver skips that feed, and creating a new canonical product is left to the caller.</li>
               </ol>
             </li>
-            <li><strong>Index Price Tally</strong>: Insert new <code>RetailerPrice</code> entry with current epoch timestamp. Remove stale matches.</li>
-            <li><strong>Serve Queries</strong>: Sort active price array ascending (lowest price first) and filter out entries that have expired.</li>
+            <li><strong>Index the Price</strong>: Add a <code>RetailerPrice</code> stamped with the current time under the canonical id. Stale entries stay in the list until a query skips them.</li>
+            <li><strong>Serve Queries</strong>: <code>getBestPrices()</code> drops entries older than the maximum age and sorts the rest ascending, so the lowest fresh price comes first.</li>
           </ol>
         </div>
       ),
@@ -757,11 +797,12 @@ Price Comparison Engine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing write-heavy indices under high-volume feed ingestions:
+            Feeds write prices while shoppers query them, so the price index is the only shared mutable state.
           </p>
           <ul>
-            <li><strong>Concurrent Skip List Map</strong>: Keeps sorted retailer prices thread-safe during high-frequency concurrent writes.</li>
-            <li><strong>Sharded Locks</strong>: Locks matching catalog segments using brand-specific locks to facilitate concurrent matching of unrelated goods.</li>
+            <li><strong>Java</strong>: <code>PriceIndex</code> holds a <code>ConcurrentHashMap</code> from canonical id to a <code>CopyOnWriteArrayList</code>, so feeds can add prices while a query iterates a stable snapshot. <code>RetailerPrice</code> is immutable, and the demo catalog is a <code>CopyOnWriteArrayList</code> so matching never sees a half-updated list.</li>
+            <li><strong>TypeScript and Python</strong>: Plain maps and lists with no locking. TypeScript is single-threaded, and Python would need a lock around <code>add_price</code> if feeds ran on threads. This limitation is deliberate to keep the blueprint short.</li>
+            <li><strong>At scale</strong>: Sort prices in a concurrent skip list map and shard the catalog by brand so unrelated products match in parallel. The blueprints do not implement either.</li>
           </ul>
         </div>
       ),
@@ -802,7 +843,7 @@ Price Comparison Engine  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps between barcode-exact and fuzzy entity matching.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> builds the cleaned canonical product from a raw listing.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates normalization, matching, and indexing.</li>
           </ul>
         </div>
@@ -847,12 +888,12 @@ function Simulator() {
     }
   ]);
 
-  const [inputRetailer, setInputRetailer] = useState<string>("Amazon");
-  const [inputRawTitle, setInputRawTitle] = useState<string>("Apple iPhone 15 Pro 128GB Unlocked Model A3102 Space Grey");
-  const [inputBarcode, setInputBarcode] = useState<string>("195949018442");
-  const [inputPrice, setInputPrice] = useState<number>(989.00);
-  const [selectedProductId, setSelectedProductId] = useState<string>("CAN-IPHONE15");
-  const [maxAgeHours, setMaxAgeHours] = useState<number>(24);
+  const [inputRetailer, setInputRetailer] = useState("Amazon");
+  const [inputRawTitle, setInputRawTitle] = useState("Apple iPhone 15 Pro 128GB Unlocked Model A3102 Space Grey");
+  const [inputBarcode, setInputBarcode] = useState("195949018442");
+  const [inputPrice, setInputPrice] = useState(989.00);
+  const [selectedProductId, setSelectedProductId] = useState("CAN-IPHONE15");
+  const [maxAgeHours, setMaxAgeHours] = useState(24);
   const [logs, setLogs] = useState<string[]>(["🔄 Comparison engine initialized."]);
 
   // Clean raw title
@@ -1030,7 +1071,7 @@ function Simulator() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }}>
         <div>
           <h2 style={{ fontSize: "1.5rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ color: "#38bdf8" }}>❖</span> Price Comparison &amp; Entity Normalizer Simulator
+            <span style={{ color: "#38bdf8" }}>❖</span> Price Comparison and Entity Normalizer Simulator
           </h2>
           <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
             Clean marketing strings, match products using barcodes, calculate Jaccard similarities, and purge stale feeds.
@@ -1092,7 +1133,7 @@ function Simulator() {
 
               <button type="submit" style={{
                 gridColumn: "span 2", background: "#0284c7", color: "#fff", border: "none", padding: "10px", borderRadius: "8px", fontWeight: "bold", cursor: "pointer", transition: "background 0.2s"
-              }}>⚡ Ingest &amp; Normalize Feed</button>
+              }}>⚡ Ingest and Normalize Feed</button>
 
             </form>
           </div>
@@ -1105,7 +1146,7 @@ function Simulator() {
             padding: "20px"
           }}>
             <h4 style={{ margin: "0 0 12px 0", fontSize: "0.9rem", color: "#38bdf8", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>📜 Processing &amp; Matching Engine Logs</span>
+              <span>📜 Processing and Matching Engine Logs</span>
               <button onClick={() => setLogs([])} style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontSize: "0.75rem" }}>Clear</button>
             </h4>
             <div style={{

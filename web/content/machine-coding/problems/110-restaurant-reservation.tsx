@@ -1238,6 +1238,45 @@ export const content: ProblemContent = {
       "Overbooking from the no-show rate by accepting extra bookings up to the expected no-shows per slot.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Eight guests race for the last table. Walk through how exactly one wins and what the others see.",
+        answer: "Each guest runs strategy.choose(), and all of them may see the table as free. Then tryReserve() calls Table.bookAll(), which takes the table lock and rechecks isFreeLocked(). The first caller inserts into byStart. Everyone else fails the recheck, bookAll() returns false, and tryReserve() calls choose() again. That now finds nothing and returns null, so reserve() emits REJECTED. A loser never leaves a partial entry because insertion happens only after all checks pass.",
+        level: "senior",
+      },
+      {
+        question: "A party of six needs the joined pair T4 and T5, and another guest wants T5 alone at the same time. Can this deadlock?",
+        answer: "No. Reservation sorts its tables by id in its constructor, and bookAll() and releaseAll() lock in that same order, then unlock in reverse. Two threads wanting overlapping sets always take the shared tables in the same order, so a wait cycle cannot form. One will win the check and the other will fail isFreeLocked() on T5 and retry through tryReserve(). The cost is brief blocking, not a deadlock. A new multi table feature must reuse the sorted list.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the no-show grace rule and the waitlist promotion without real time?",
+        answer: "Restaurant never reads a wall clock. markNoShow(id, nowMinute) takes the time as an argument and checks it against start plus NO_SHOW_GRACE_MINUTES, so a test can call it with 19:10 and expect false, then 19:15 and expect true. After a true result, releaseAll() frees the tables and promoteFromWaitlist() runs, so the test asserts a PROMOTED event through a recording ReservationListener and that waitlistSize() dropped.",
+        level: "senior",
+      },
+      {
+        question: "Why is availability a TreeMap per table, and what breaks if reservations could overlap?",
+        answer: "Table.byStart relies on reservations never overlapping, so order by start equals order by end. isFreeLocked() then only checks floorEntry and higherEntry, which is O(log n). If overlaps were allowed, as with overbooking, a long earlier reservation could hide behind a nearer one and the two neighbor check would miss it. You would need an interval tree or a scan. Also byStart keys by start minute, so two entries with the same start could not coexist.",
+        level: "staff",
+      },
+      {
+        question: "The waitlist is scanned under waitlistLock on each cancel. What are the costs, and how would you make promotion fairer or faster?",
+        answer: "promoteFromWaitlist() walks the whole list and calls tryReserve() for each entry while holding waitlistLock, so a long list means long pauses and reserveOrWait() calls block meanwhile. Also it promotes the first entry that fits, so a large party can be skipped forever. Index the waitlist by start slot, promote only entries whose slot overlaps the freed interval, and add a skip counter so a skipped party gains priority. The cost is more bookkeeping for the index.",
+        level: "staff",
+      },
+      {
+        question: "Add multiple dining areas, such as patio and indoor. Which seam absorbs it?",
+        answer: "TableAllocationStrategy.choose() already gets the sorted table list, so add an area field on Table and an area preference on the request. A new strategy filters tablesBySeats by area before calling BestFitStrategy logic. Restaurant, Table.bookAll() and the locking stay unchanged. The adjacency check must also confirm both tables share an area, otherwise getAdjacent() could join a patio table to an indoor table. Forgetting that is the likely bug.",
+        level: "senior",
+      },
+      {
+        question: "Move this to several servers behind a load balancer. What does the in memory design lose?",
+        answer: "Table.lock and the byStart map are per process, so two servers can each seat the last table. Store reservations in a database with a unique constraint or an exclusion constraint on table and time range, so the insert itself is the bookAll() check. For a pair, insert both rows in one transaction in id order to keep the same no deadlock rule. The waitlist becomes a table, and promotion becomes a job triggered by the cancel event.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Restaurant Reservation System",
   order: 110,
   sections: [

@@ -156,7 +156,7 @@ class GalleryService {
             images.put(imageId, newImage);
             target.addImage(imageId);
 
-            // Populate Tag Index O(1)
+            // Populate the tag index (one set add per tag)
             for (String tag : tags) {
                 tagIndex.computeIfAbsent(tag.toLowerCase(), k -> new HashSet<>()).add(imageId);
             }
@@ -305,13 +305,14 @@ public class Main {
             System.out.println(" - " + img.getFilename() + " (Camera: " + img.getExifMetadata().getCameraModel() + ")");
         }
 
-        // 4. Shared stateful link generation with secure HMAC validation
+        // 4. Stateless share link generation with HMAC validation
         String shareLink = service.generateShareLink(vacationAlbum.getId(), 2); // 2-second TTL expiration
         System.out.println("Generated secure stateless share link:\\n " + shareLink);
 
         // Parse query params to validate link
         String albumIdParam = vacationAlbum.getId();
-        long expiresParam = System.currentTimeMillis() + 2000;
+        int expiresStart = shareLink.indexOf("expires=") + 8;
+        long expiresParam = Long.parseLong(shareLink.substring(expiresStart, shareLink.indexOf("&sig=")));
         String sigParam = shareLink.substring(shareLink.lastIndexOf("sig=") + 4);
 
         boolean isValidImmediate = service.validateShareLink(albumIdParam, expiresParam, sigParam);
@@ -327,6 +328,8 @@ public class Main {
 }`;
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+import { createHmac } from "crypto";
+
 export interface ExifMetadata {
   fileSizeBytes: number;
   widthPixels: number;
@@ -449,7 +452,7 @@ export class GalleryService {
       this.images.set(imageId, newImage);
       targetFolder.addImage(imageId);
 
-      // Dynamic O(1) tagging in tag index
+      // One set add per tag in the tag index
       for (const tag of tags) {
         const normalizedTag = tag.toLowerCase();
         if (!this.tagIndex.has(normalizedTag)) {
@@ -518,14 +521,7 @@ export class GalleryService {
   }
 
   private generateHMAC(data: string): string {
-    let hash = 0;
-    const fullKey = this.secretKey + data;
-    for (let i = 0; i < fullKey.length; i++) {
-      const char = fullKey.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash;
-    }
-    return Math.abs(hash).toString(16);
+    return createHmac("sha256", this.secretKey).update(data).digest("hex");
   }
 
   private constantTimeEquals(a: string, b: string): boolean {
@@ -650,7 +646,7 @@ class GalleryService:
             self.images[image_id] = new_image
             self.folders[actual_folder].add_image(image_id)
 
-            # O(1) Tag indexing
+            # One set add per tag in the tag index
             for tag in tags:
                 normalized_tag = tag.lower()
                 if normalized_tag not in self.tag_index:
@@ -742,16 +738,55 @@ export const content: ProblemContent = {
       "ExifMetadata",
     ],
     patterns: [
-      { pattern: "Composite", where: "`Folder` holds subfolder ids and image ids, so nested albums and files are walked the same way." },
       { pattern: "Inverted index", where: "`tagIndex` maps each tag to a set of image ids, so tag search never scans the whole library." },
-      { pattern: "Single Responsibility", where: "Image storage, tag indexing and link signing stay separate concerns inside `GalleryService`." },
+      { pattern: "Value Object", where: "`ExifMetadata` is immutable and `Image` exposes only read access, so metadata never changes after upload." },
+      { pattern: "Single Responsibility", where: "`Folder`, `Image` and `ExifMetadata` only hold data, while `GalleryService` owns the indexes, locking and link signing." },
     ],
-    keyIdea: "Multi-tag AND is the intersection of per-tag id sets in `tagIndex`. An empty set returns empty at once and smallest-first keeps work bound by the rarest tag. Share links sign album id plus expiry with HMAC, so no session is stored.",
-    hazard: "Tampered or forged share links. The expiry sits inside the HMAC-SHA256 payload, and `validateShareLink()` recomputes the signature and compares in constant time, so a changed expiry or timing probing fails.",
+    keyIdea: "Multi-tag AND is the intersection of per-tag id sets in `tagIndex`. A tag with no images returns empty at once, and each later tag can only shrink the running set. Share links sign album id plus expiry with HMAC, so no session is stored.",
+    hazard: "Tampered or forged share links. The expiry sits inside the HMAC-SHA256 payload, and `validateShareLink()` recomputes the signature and compares in constant time, so a changed expiry fails, and timing probing learns nothing.",
     extensions: [
       "Revoke a link before expiry with a small deny-list checked in `validateShareLink()`.",
       "Search by `ExifMetadata` fields such as camera model or a GPS bounding box using extra indexes.",
       "Delete a folder by walking subfolder and image ids and removing each image from `tagIndex`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Add delete image. What must change so search stays correct?",
+        answer: "There is no delete today, so I would add one under the write lock. It removes the id from images, calls Folder.removeImage on the image's folder, and removes the id from every tagIndex set, using lowercase tags because the index lowercases while Image keeps the original case. Empty tag sets should be dropped. If the tagIndex step is missed, searchImagesByTags maps a stale id to null and the sort throws a NullPointerException.",
+        level: "senior",
+      },
+      {
+        question: "Why is the whole upload under one write lock, and could uploads run in parallel?",
+        answer: "uploadImage updates three structures, images, the Folder list and tagIndex, and the lock makes them change together, so a search never sees an image whose tags are only half indexed. Since the blueprint stores only a path, the hold time is short. Separate concurrent maps would let searches see partial state. If uploads become heavy, do the file work outside the lock and keep only the three map updates inside it.",
+        level: "senior",
+      },
+      {
+        question: "How do you test share link expiry and tampering deterministically?",
+        answer: "generateShareLink and validateShareLink read System.currentTimeMillis, so the demo sleeps 2.5 seconds. I would inject a clock into GalleryService. Then a test makes a link with ttl 60, validates it, changes the expiry to a later number and expects false because the HMAC covers albumId and expiry, changes the album id and expects false, then advances the clock past expiry and expects false. No real waiting is needed.",
+        level: "senior",
+      },
+      {
+        question: "A shared link leaked. How do you revoke it, and what is wrong with the secret key?",
+        answer: "The link is stateless, with a payload of albumId and expiry only, so revoking one link would also revoke every link for the same pair. I would add a random link id into the payload and check it against a deny list in validateShareLink. The secretKey is also a hardcoded string, so I would load it from config and add a key id to the URL, so rotation can keep old keys valid until their links expire.",
+        level: "staff",
+      },
+      {
+        question: "Tag search is slow on a popular tag. What do you change in searchImagesByTags?",
+        answer: "The loop copies the first query tag's set into intersectedIds and retains the rest, so a query starting with a tag on a million images pays that copy even when another tag has ten. I would sort the query tags by index set size and start from the smallest, and iterate that set checking the others. The result is also fully sorted by upload time, so for big results I would add paging and keep a time ordered structure.",
+        level: "staff",
+      },
+      {
+        question: "Users want to move an image to another folder or edit its tags. What is awkward?",
+        answer: "Image has final folderId and a private tag copy, so you cannot change it. You build a new Image with the same id, then under the write lock remove the old id from the old Folder, add it to the new Folder, and diff the tag sets against tagIndex. If an exception hits between those steps the structures disagree, so do the validation first and the writes last. Keeping tags mutable behind the lock would be simpler but loses the immutable value benefit.",
+        level: "senior",
+      },
+      {
+        question: "The gallery runs on several servers. What stops working and what still works?",
+        answer: "The HashMap structures and the ReentrantReadWriteLock live in one process, so each server would have its own images and tagIndex, and uploads on one are invisible to searches on another. Move the metadata to a database and the tag index to a search service, with a unique constraint for folder ids. Share links still work across nodes with no session state, as long as every node holds the same secretKey, which is the benefit of HMAC.",
+        level: "staff",
+      },
     ],
   },
   title: "Image Gallery",
@@ -766,10 +801,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Hierarchical Parent-Child Folder Tree</strong>: Represents multi-level directories uniformly using child and parent relationship matrices.</li>
-              <li><strong>O(1) Tag-Based Index Intersect</strong>: O(1) query index enabling efficient multi-tag "AND" search querying without full repository scans.</li>
-              <li><strong>Rich EXIF Media Metadata Store</strong>: Safely parses and indexes file size, layout constraints, spatial coordinates, and hardware camera specifications.</li>
-              <li><strong>HMAC Cryptographic Shared Links</strong>: Encodes token payload parameters with expirations directly, validated statelessly via signature checking.</li>
+              <li><strong>Hierarchical Parent-Child Folder Tree</strong>: Represents multi-level directories with each folder holding its parent id plus the ids of its subfolders and images.</li>
+              <li><strong>Tag-Based Index Intersect</strong>: A tag lookup is O(1) per tag, and multi-tag "AND" search intersects those sets without scanning the whole library.</li>
+              <li><strong>Rich EXIF Media Metadata Store</strong>: Stores file size, pixel dimensions, GPS coordinates, and camera model with each image.</li>
+              <li><strong>HMAC Cryptographic Shared Links</strong>: Encodes the album id and expiry in the link itself, validated statelessly by recomputing the signature.</li>
             </ul>
           </section>
           <section>
@@ -821,17 +856,17 @@ Image Gallery  ·  UML Class Diagram
                                          │ - folderId: String            │      └─────────────────────────────────┘
                                          └───────────────────────────────┘
 
-  Folder ── contains ──▶ subfolders + images (composite)   ·   Image ── carries ──▶ ExifMetadata
-  tagIndex: tag ──▶ Set<imageId>   (multi-tag AND = set intersection, smallest-first)
+  Folder ── references ──▶ subfolder ids + image ids   ·   Image ── carries ──▶ ExifMetadata
+  tagIndex: tag ──▶ Set<imageId>   (multi-tag AND = set intersection)
 
-  AHA: multi-tag AND = INTERSECTION of per-tag id sets. Any empty posting list short-circuits to empty;
-  intersecting smallest-set-first bounds work by the RAREST tag. Share links are STATELESS: sign (album:expiry)
+  AHA: multi-tag AND = INTERSECTION of per-tag id sets. Any empty posting list short-circuits to empty,
+  and each further tag can only shrink the running set. Share links are STATELESS: sign (album:expiry)
   with HMAC+secret, validate by recomputing and comparing in CONSTANT time -> unforgeable, no server session.
 
   Legend:   ──▶ owns/stores/carries    rwLock: concurrent readers    «value» immutable EXIF
 `} />
           <ul>
-            <li><strong>Folder</strong>: References subfolders and images by id, forming a composite tree.</li>
+            <li><strong>Folder</strong>: References subfolders and images by id, forming a tree.</li>
             <li><strong>Inverted tag index</strong>: <code>tagIndex</code> maps each tag to a set of image ids for fast multi-tag intersection.</li>
             <li><strong>ExifMetadata</strong>: A value object holding file size, dimensions, camera model, and GPS.</li>
           </ul>
@@ -845,9 +880,9 @@ Image Gallery  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Composite Pattern</strong>: Standardizes folder nesting by representing files and nested subdirectories uniformly under consistent identifier trees.</li>
-            <li><strong>Inverted Index Design</strong>: Avoids linear scanning by structuring tag searches using an O(1) lookup set mapping tags directly to matched image IDs.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates image entities from EXIF extractors and token signing services.</li>
+            <li><strong>Inverted Index Design</strong>: Avoids linear scanning by mapping each tag directly to the set of matching image ids, so each tag lookup is O(1).</li>
+            <li><strong>Value Object</strong>: <code>ExifMetadata</code> is immutable in the Java blueprint and <code>Image</code> offers only getters, so recorded metadata cannot drift after upload.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>Folder</code>, <code>Image</code> and <code>ExifMetadata</code> only hold data, while <code>GalleryService</code> owns indexing, locking and link signing.</li>
           </ul>
         </div>
       ),
@@ -860,14 +895,14 @@ Image Gallery  ·  UML Class Diagram
         <div className="stack-md">
           <p>Two ideas give the gallery its speed and its safety: an inverted index that turns multi-tag search into set intersection, and a signed link that proves access without any server-side session.</p>
           <h3>Multi-Tag Search As Set Intersection</h3>
-          <p>Scanning every image for every tag would be linear in the library size. Instead each tag maps to the set of image ids carrying it, so an AND query becomes the intersection of a few small sets. The aha moment is ordering and short-circuiting: if any tag has an empty posting list the whole AND is empty and the search returns immediately, and intersecting from the smallest set first keeps the work proportional to the rarest tag rather than the most common.</p>
+          <p>Scanning every image for every tag would be linear in the library size. Instead each tag maps to the set of image ids carrying it, so an AND query becomes the intersection of a few small sets. The aha moment is short-circuiting: if any tag has an empty posting list the whole AND is empty and the search returns immediately, and each further tag can only shrink the running result. Intersecting the rarest tag first would bound the work by that tag, which is a natural extension.</p>
           <h3>Stateless Access Via Signed Tokens</h3>
           <p>A share link must grant access without the server storing a row per link. The service builds a payload of album id and expiry, then signs it with HMAC using a secret only the server knows. Anyone can read the parameters but nobody can forge the signature, so validation is a pure recomputation: hash the payload again and compare. Because the expiry is inside the signed payload, a tampered expiry invalidates the signature, which is what makes the link both self-describing and unforgeable.</p>
           <h3>Comparing Signatures Safely</h3>
           <p>Signature comparison runs in constant time rather than bailing at the first mismatched character. This closes a timing side channel where an attacker could otherwise learn the correct signature byte by byte from response-time differences.</p>
           <ol>
             <li>Look up the posting set for each query tag.</li>
-            <li>Return empty if any tag is missing, else intersect smallest-first.</li>
+            <li>Return empty if any tag is missing, otherwise intersect the sets in turn.</li>
             <li>Sign album id and expiry with HMAC to mint a share link.</li>
             <li>Validate by recomputing the HMAC and comparing in constant time.</li>
           </ol>
@@ -887,14 +922,14 @@ Image Gallery  ·  UML Class Diagram
                 <li>Receive list of search tags (e.g. <code>{"{Nature, Hills}"}</code>).</li>
                 <li>Fetch matched set lists for each individual tag from the index map. If any tag has zero entries, immediately exit with empty results.</li>
                 <li>Intersect the sets sequentially, dropping non-matching image IDs.</li>
-                <li>Hydrate match identifiers into Image records, sorted chronologically.</li>
+                <li>Hydrate match identifiers into Image records, sorted newest upload first.</li>
               </ol>
             </li>
             <li><strong>Stateless HMAC Link Generation</strong>:
               <ol type="a">
                 <li>Concatenate target <code>albumId</code> and absolute expiry timestamp to form a payload key string.</li>
                 <li>Generate an HMAC-SHA256 signature hash of the payload using the private server-side security secret.</li>
-                <li>Append the base payload parameters and the signature signature directly as request URL parameters.</li>
+                <li>Append the album id, expiry and signature as request URL parameters.</li>
               </ol>
             </li>
           </ol>
@@ -908,11 +943,13 @@ Image Gallery  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing write updates during rapid user media uploads and index updates:
+            Uploads, folder creation and tag searches all touch the same maps, so the service guards them with one lock per language.
           </p>
           <ul>
-            <li><strong>Concurrent Hierarchical Collections & Locks</strong>: Thread-safe directories and collections with ReentrantReadWriteLock in Java and RLock in Python protect the folder tree and metadata registry.</li>
-            <li><strong>Isolated Index Updates</strong>: Tag updates utilize safe mapping features to avoid race conditions when indexing identical tags concurrently.</li>
+            <li><strong>Java</strong>: A <code>ReentrantReadWriteLock</code> guards <code>folders</code>, <code>images</code> and <code>tagIndex</code>. <code>createFolder()</code> and <code>uploadImage()</code> take the write lock, so the image, folder entry and every tag set change together. Searches and lookups take the read lock and run in parallel. The maps themselves are plain <code>HashMap</code> instances, and the lock is what protects them.</li>
+            <li><strong>TypeScript</strong>: An <code>AsyncMutex</code> serializes folder creation, uploads and searches across awaits.</li>
+            <li><strong>Python</strong>: A single <code>RLock</code> covers every read and write of the shared dictionaries.</li>
+            <li><strong>Share links</strong>: Signing and validation read only the immutable secret key, so they need no lock beyond the folder existence check.</li>
           </ul>
         </div>
       ),
@@ -938,7 +975,7 @@ Image Gallery  ·  UML Class Diagram
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p>An image gallery is a hierarchy plus inverted-index search problem, so it connects to other catalog, tagging, and sharing designs.</p>
+          <p>An image gallery is a folder tree plus inverted-index search problem, so it connects to other catalog, tagging, and sharing designs.</p>
           <h3>Related Machine Coding Problems</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/problems/57-email-client" className="content-internal-link">Email Client</Link> shares folder hierarchy and inverted-index search.</li>
@@ -947,8 +984,7 @@ Image Gallery  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> models the nested folder tree.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates storage, indexing, and link signing.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps data holders apart from the service that indexes and signs.</li>
           </ul>
         </div>
       ),

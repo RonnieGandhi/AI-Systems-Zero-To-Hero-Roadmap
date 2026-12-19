@@ -6,137 +6,146 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
-  { metric: "Users", calculation: "Given (assumption documented in value)", value: "1B" },
-  { metric: "Emails sent / day", calculation: "300B ÷ 86400", value: "300B (50% spam)" },
-  { metric: "Emails received per user / day", calculation: "50 ÷ 86400", value: "50 (after spam filtering)" },
-  { metric: "Avg email size", calculation: "Given (typical workload assumption)", value: "50 KB (body) + 200 KB avg attachment" },
-  { metric: "Storage per user", calculation: "Given (assumption documented in value)", value: "15 GB" },
-  { metric: "Total storage", calculation: "1B x 15 GB", value: "15 EB" },
-  { metric: "Emails / sec (inbound)", calculation: "From Emails / day ÷ 86400 (+ peak factor in value)", value: "3.5M" },
-  { metric: "Search queries / sec", calculation: "From Search queries / day ÷ 86400 (+ peak factor in value)", value: "100K" },
+  { metric: "Users", calculation: "Given", value: "1B" },
+  { metric: "Inbound attempts per day", calculation: "Assumption: spam-heavy open internet", value: "300B" },
+  { metric: "Inbound attempts per second", calculation: "300B ÷ 86,400", value: "about 3.5M/s" },
+  { metric: "Stopped by layers 1 and 2", calculation: "Assumed split: 150B + 75B", value: "225B/day" },
+  { metric: "Accepted into the queue", calculation: "300B − 225B = 75B per day, ÷ 86,400", value: "about 870K/s" },
+  { metric: "Delivered to inboxes", calculation: "50 per user per day × 1B = 50B, ÷ 86,400", value: "about 580K/s (1.2M/s at 2x peak)" },
+  { metric: "Average size per message", calculation: "50 KB body + 200 KB attachment bytes averaged over all messages", value: "250 KB" },
+  { metric: "Blob write bandwidth", calculation: "580K/s × 250 KB", value: "145 GB/s (about 220 GB/s with staging copies)" },
+  { metric: "New data per day", calculation: "50B × 250 KB", value: "12.5 PB/day" },
+  { metric: "Storage per user", calculation: "Given", value: "15 GB" },
+  { metric: "Total storage", calculation: "1B × 15 GB", value: "15 EB" },
+  { metric: "Messages stored", calculation: "15 GB ÷ 250 KB = 60K per user × 1B", value: "60 trillion" },
+  { metric: "Metadata", calculation: "60 trillion × 1 KB per message", value: "60 PB (about 0.4% of 15 EB)" },
+  { metric: "Search queries", calculation: "Assumed 5 per user per day = 5B, ÷ 86,400", value: "58K/s average, 100K/s peak" },
 ];
 
-const emailSendFlow = `1. User clicks "Send" -> POST /api/messages/send
-2. Validate: recipients exist, attachment size < 25MB, rate limit check
-3. Store email body and attachments to Blob Store (S3 or GCS)
-4. Store email metadata to Bigtable or Cassandra
-5. Enqueue to send queue (Kafka topic: outgoing-emails)
-6. SMTP Sender Worker picks up message from queue:
-   a. DNS MX lookup: resolve recipient domain to locate receiving mail server
-   b. Open TLS connection to receiving server using STARTTLS
-   c. Authenticate: sign message headers with DKIM private key for sender domain
-   d. Transmit email via standard SMTP commands
-   e. Receiving server acknowledges receipt -> mark message as delivered
-   f. If rejected -> generate delivery status notification (DSN bounce) to sender
-7. On transient failure: retry with exponential backoff (from 1 minute up to 72 hours)
-   After 72 hours of unsuccessful retries -> mark permanent failure and bounce to sender
+const emailSendFlow = `1. User clicks "Send" -> POST /api/messages/send with an Idempotency-Key header
+2. Validate: recipients are well formed, attachments total under 25 MB (else 413), rate limit
+3. Store body and attachments to the Blob Store, metadata row to the wide-column store
+4. Enqueue a pointer to Kafka topic outgoing-emails, keyed by recipient domain
+5. Return 202 Accepted to the client. The message now shows in Sent.
+6. SMTP sender worker consumes from the queue, per recipient domain:
+   a. If the recipient is on our service: skip DNS and SMTP, enqueue to the inbound queue
+      (it still passes spam and malware checks)
+   b. DNS MX lookup to find the receiving mail server
+   c. Open a connection, upgrade with STARTTLS
+   d. Sign the headers and body with the DKIM private key for the sender domain
+   e. Transmit with MAIL FROM, RCPT TO, DATA
+   f. 2xx reply: mark delivered
+   g. 5xx reply: permanent failure, send a delivery status notification (bounce) to the sender
+   h. 4xx reply or timeout: retry with exponential backoff, starting at 1 minute
+7. After about 5 days of retries (RFC 5321 suggests at least 4 to 5 days), mark the failure
+   permanent and send a bounce`;
 
-Optimization for internal delivery (sender@gmail to recipient@gmail):
-   Bypass external SMTP entirely, writing directly into recipient mailbox with ~100ms latency.`;
+const incomingFlow = `BEFORE the 250 OK (synchronous, can reject)
+1. External MTA connects to our gateway (found through MX records), TLS if offered.
+2. Layer 1 on connect: IP reputation and DNS blocklists, per-IP rate limit (421 if exceeded),
+   forward-confirmed reverse DNS.
+3. EHLO, MAIL FROM (SPF check on the sender domain), RCPT TO (550 if the user does not exist).
+4. DATA: stream the MIME message. Verify the DKIM signature and evaluate DMARC.
+5. Layer 2: content rules, URL reputation, signature antivirus. Clear attacks get a 550.
+6. Write the raw MIME to a staging blob and the pointer to Kafka incoming-emails
+   (key = recipient user_id, replication factor 3, acks=all, min.insync.replicas=2).
+7. Return 250 OK. If step 6 failed or timed out, return 451 and the sender retries.
 
-const incomingFlow = `1. External sender MTA establishes connection to our SMTP gateway (advertised via MX records).
-2. Execute standard SMTP handshake: EHLO, MAIL FROM, and RCPT TO.
-3. Pre-data validation checks:
-   a. SPF verification: confirm whether the sending IP is authorized for the sender domain.
-   b. Ingress rate limiting: if connection limits are exceeded, return temporary 421 code.
-   c. Recipient mailbox validation: return 550 User Unknown if address does not exist.
-4. Accept DATA payload, streaming email MIME content directly.
-5. Verify DKIM cryptographic signature using sender DNS public key.
-6. Evaluate DMARC alignment combining SPF and DKIM validation outcomes.
-7. Execute multi-tier spam and phishing classification models:
-   Score > 0.7 routes to Spam folder; 0.3 to 0.7 displays security banner; < 0.3 routes to Inbox.
-8. Scan attachments for malicious payloads and viruses using streaming antimalware engines.
-9. Persist MIME body to distributed Blob Store and write metadata to Bigtable.
-10. Index searchable tokens asynchronously into Elasticsearch cluster.
-11. Dispatch real-time push notification to active recipient devices.
-12. Return 250 OK acknowledgment to sending MTA.`;
+AFTER the 250 OK (asynchronous, can only file the message)
+8. Layer 3: ML score. Above 0.85 goes to Spam, 0.5 to 0.85 goes to the inbox with a warning banner,
+   below 0.5 goes to the inbox.
+9. MDA parses the MIME, writes the body and the attachments (content-addressed) to the Blob Store,
+   writes the mail row and the label, thread and Message-ID index rows, applies user filters,
+   assigns the thread_id, then deletes the staging blob.
+10. Emit a change event for the search indexer and send a push signal to the user's devices.`;
 
-const spamFilterLayers = `Layer 1: Connection-level filters (< 1ms per connection)
-  - IP reputation: verify against established DNS-based blocklists (Spamhaus ZEN).
-  - Volume anomaly detection: throttle connections exceeding 1,000 emails per hour from single IP.
-  - Forward-confirmed reverse DNS: ensure sending IP reverses to a legitimate hostname.
-  Catches: ~70% of inbound spam volume before payload inspection.
+const spamFilterLayers = `Layer 1: Connection level (under 1 ms per connection)
+  - IP reputation against DNS blocklists such as Spamhaus ZEN.
+  - Rate limits, for example at most 1,000 messages per hour per unknown IP.
+  - Forward-confirmed reverse DNS: the sending IP must resolve to a hostname that resolves back to it.
+  Planning assumption: stops 150B of the 300B daily attempts (60% of the spam).
 
-Layer 2: Content and cryptographic analysis (10 to 50ms per email)
-  - SPF, DKIM, and DMARC verification: authenticate sender identity and domain ownership.
-  - Heuristic rules: scan for known phishing text fragments, deceptive HTML, and obfuscated links.
-  - URL intelligence: compare embedded links against real-time malicious domain registries.
-  - Attachment analysis: scan binary attachments for malware signatures.
-  Catches: additional ~20% of inbound spam.
+Layer 2: Authentication and content (10 to 50 ms per message)
+  - SPF, DKIM and DMARC results.
+  - Heuristic rules for known phishing text, deceptive HTML and obfuscated links.
+  - URL reputation lookups and signature-based antivirus on attachments.
+  Planning assumption: stops another 75B per day (30% of the spam).
 
-Layer 3: Machine learning classification (100 to 300ms per email)
-  - Deep learning NLP: fine-tuned transformer model evaluating subject and body semantics.
-  - Behavioral features: sender domain age, historical user interaction graph, and click ratios.
-  - Confidence scoring: score > 0.85 moves to spam, 0.50 to 0.85 flags warning, < 0.50 routes to inbox.
-  Catches: additional ~9% of sophisticated spam.
+Layer 3: Machine learning (100 to 300 ms per message, after the 250 OK)
+  - Transformer model over subject and body text.
+  - Behavioral features: sender domain age, history with this recipient, user reports.
+  - Score above 0.85 goes to Spam, 0.5 to 0.85 shows a banner, below 0.5 goes to the inbox.
+  Sees the remaining 75B per day, which is about 870K per second.
 
-Cumulative outcome: achieves a false positive rate below 0.01% on legitimate messages.`;
+Target: under 0.01% of legitimate messages end up in Spam.`;
 
-const storageArch = `Scale requirement: 100B+ emails stored across 1B+ active user accounts.
+const storageArch = `Scale: 60 trillion messages across 1B users.
 
-Option 1: Wide-Column Storage (Bigtable or Cassandra) [Preferred]
-  Row key format: user_id:reverse_timestamp:email_id
-  - Single-key prefix scans retrieve the user inbox in descending chronological order.
-  - Linearly scales storage capacity across petabytes and exabytes.
-  - Eliminates costly real-time sorting operations during inbox listing.
-  - Limitation: requires auxiliary inverted search index (Elasticsearch) for text search.
+Option 1: Wide-column store (Bigtable or Cassandra) [chosen]
+  Mail row key: user_id:reverse_timestamp:email_id
+  - A prefix scan returns a user's inbox newest first with no sorting.
+  - Capacity scales out by adding nodes, into the petabytes of metadata.
+  - Label, thread and Message-ID views are extra index rows written with the message.
+  - Limitation: no joins and no text search, so full-text needs a separate index.
 
-Option 2: Sharded Relational Database (MySQL or PostgreSQL)
-  - Strict ACID guarantees and expressive join capabilities for labels and folders.
-  - Cross-shard rebalancing and schema migrations become operational liabilities at scale.
-  - High write amplification under massive inbound email streams.
+Option 2: Sharded relational database (MySQL or PostgreSQL)
+  - ACID transactions and flexible queries for labels and folders.
+  - Rebalancing shards and migrating schemas becomes an operational burden at this size.
+  - Heavy write amplification with large secondary indexes under constant inserts.
 
-Design choice: Cassandra or Bigtable manages mailbox message rows, S3 stores MIME blobs, and Elasticsearch powers full-text queries.`;
+Decision: wide-column for message rows, blob storage for bodies and attachments,
+a search index for text, and a relational database only for small account data.`;
 
-const attachmentDedup = `Content-addressable storage (attachment deduplication):
-  1. Compute cryptographic SHA-256 digest of attachment binary payload.
-  2. Query metadata index: if digest exists, link email to existing blob_id.
-  3. If digest does not exist, upload payload to Blob Store using the digest as the key.
-  4. Write attachment reference pointer into the email metadata row.
-  
-  Impact: 50,000 corporate users receiving the same 10 MB PDF store only 1 object copy in S3.
-  Typical deduplication savings across enterprise swarms: 60% to 80% of attachment storage.
+const attachmentDedup = `Content-addressable storage (per tenant):
+  1. Compute the SHA-256 digest of the attachment.
+  2. Look up tenant_id:sha256. If present, link the email to that blob and increment ref_count.
+  3. If absent, upload the payload keyed by tenant_id and digest, then create the row with ref_count 1.
+  4. Store the blob reference in the message's metadata row.
+
+  Example: 50,000 recipients in one company of the same 10 MB PDF store one object.
 
 Operational controls:
-  - Reference counting: atomic counter increments and decrements track active references before deletion.
-  - Privacy and multitenancy: payloads encrypted with envelope keys to maintain tenant isolation.
-  - Integrity validation: verify SHA-256 hashes on read, repairing anomalies from secondary replicas.`;
+  - Reference counts use atomic conditional updates. When a count reaches 0 we do not delete
+    at once. The blob gets a 24 hour grace period, then a sweeper recounts references and
+    deletes only if the count is still 0.
+  - Each tenant has its own envelope encryption key, which is why dedup stops at the tenant.
+  - Verify the SHA-256 on read and repair a mismatch from a replica.`;
 
 const emailApi = `# Mailbox and message operations
 GET    /api/messages?label=INBOX&page_token=...    -> List emails with cursor pagination
 GET    /api/messages/{id}                          -> Retrieve email metadata and snippet
-POST   /api/messages/send                          -> Submit new email for outbound delivery
-PUT    /api/messages/{id}/labels                   -> Mutate labels (add or remove)
-PUT    /api/messages/{id}/read                     -> Update read and unread status flags
-DELETE /api/messages/{id}                          -> Soft-delete email by moving to Trash
-POST   /api/messages/{id}/reply                    -> Create in-thread reply
-POST   /api/messages/{id}/forward                  -> Forward email with attachment references
-GET    /api/threads/{thread_id}                    -> Retrieve complete conversation thread
-GET    /api/messages/search?q=from:alice+subject:meeting  -> Search messages via inverted index`;
+POST   /api/messages/send                          -> Queue a new email (needs Idempotency-Key)
+PUT    /api/messages/{id}/labels                   -> Add or remove labels
+PUT    /api/messages/{id}/read                     -> Update read and unread status
+DELETE /api/messages/{id}                          -> Soft-delete by moving to Trash (kept 30 days)
+POST   /api/messages/{id}/reply                    -> Create an in-thread reply
+POST   /api/messages/{id}/forward                  -> Forward with attachment references
+GET    /api/threads/{thread_id}                    -> Retrieve a complete conversation
+GET    /api/messages/search?q=from:alice+subject:meeting  -> Search through the inverted index`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "93-email-service-gmail",
   quickCard: {
     kind: "hld",
-    archetype: "A store-and-forward mail pipeline where SMTP 250 OK means the message is durable. Bodies sit in blob storage, metadata in a user-sharded wide-column store.",
+    archetype: "A store-and-forward mail pipeline where 250 OK means the message is durable. Bodies sit in blob storage, metadata in a user-sharded wide-column store.",
     decisions: [
-      { choice: "Wide-column rows keyed `user_id:reverse_timestamp:email_id`", why: "One prefix scan returns a user's inbox newest first, and storage scales to exabytes with no real-time sorting." },
-      { choice: "Bodies and attachments in blob storage, not the index", why: "Inbox loads never scan message text, and Elasticsearch can be rebuilt from blob pointers and metadata." },
-      { choice: "Persist to Kafka with RF=3 before the 250 OK", why: "Once the gateway accepts a message it owns delivery or a bounce, so the acknowledgment must follow durable storage." },
-      { choice: "Three-layer spam filter ordered by cost", why: "Connection checks under 1ms catch about 70% of spam, so the 100 to 300ms ML layer handles only what remains." },
-      { choice: "SHA-256 content-addressed attachments", why: "Identical files map to one blob under reference counting, so 50,000 recipients of one 10 MB PDF cost a single copy." },
+      { choice: "Wide-column rows keyed `user_id:reverse_timestamp:email_id`", why: "One prefix scan returns the newest mail first, and label, thread and Message-ID index rows cover the other views." },
+      { choice: "Bodies and attachments in blob storage, not the index", why: "Inbox loads never scan message text, and the search index can be rebuilt from blob pointers and metadata." },
+      { choice: "Stage the blob and enqueue a Kafka pointer before 250 OK", why: "Once we accept a message we own delivery or a bounce, and a pointer avoids Kafka's 1 MB message limit." },
+      { choice: "Three-layer spam funnel ordered by cost", why: "Cheap layers stop about 225B of 300B daily attempts, so the 100 to 300ms ML layer sees about 870K per second." },
+      { choice: "Tenant-scoped SHA-256 attachment dedup", why: "50,000 recipients of one 10 MB PDF cost one copy, and per-tenant keys avoid cross-user leaks." },
     ],
     numbers: [
-      { label: "inbound emails per second", value: "3.5M" },
-      { label: "search queries per second", value: "100K" },
+      { label: "inbound attempts per second", value: "3.5M" },
+      { label: "blob write bandwidth", value: "145 GB/s" },
       { label: "total mailbox storage", value: "15 EB" },
-      { label: "email durability target", value: "99.999999999%" },
+      { label: "search queries per second", value: "100K" },
     ],
     failures: [
-      { what: "Spam model regression floods inboxes", fix: "Roll back model weights, fall back to rule-based Bayesian filtering, and quarantine borderline messages for review." },
+      { what: "Spam model regression floods inboxes", fix: "Roll back model weights, fall back to the rule layers, and rescore the affected window with the previous model." },
       { what: "Mailbox shard passes 95% disk and returns 452", fix: "Split shard ranges, rebalance users onto new nodes, and enforce storage quotas." },
-      { what: "Kafka ingest consumer lag passes 5 minutes", fix: "Autoscale consumer workers, add partitions, and defer search indexing so inbox delivery goes first." },
+      { what: "Kafka ingest consumer lag passes 5 minutes", fix: "Autoscale consumer workers, add partitions, and pause search indexing so inbox delivery goes first." },
     ],
     followUps: [
       "Sender and recipient are both on your service. How do you skip external SMTP and what latency do you expect?",
@@ -148,68 +157,77 @@ export const content: ProblemContent = {
   difficulty: "hard",
   companies: ["Google", "Microsoft", "Yahoo", "Fastmail"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["17-message-queues-fundamentals", "09-sharding-and-partitioning", "21-storage-types-block-file-object", "31-system-design-interview-patterns"],
+  relatedConcepts: ["17-message-queues-fundamentals", "09-sharding-and-partitioning", "21-storage-types-block-file-object", "40-search-and-inverted-index-fundamentals", "38-multi-region-and-disaster-recovery", "31-system-design-interview-patterns"],
   seniorDepth: {
     "slug": "93-email-service-gmail",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "SMTP ingest -> queue -> blob storage + metadata. Thread by References header.",
-      "arch50": "1B users, 3.5M emails/sec inbound, 15 EB storage. Spam filter before inbox.",
-      "arch75": "Sharding by user_id, Elasticsearch search, attachment blob store, SPF/DKIM/DMARC."
+      "arch25": "Say what the 250 OK promises. Stage the raw message in blob storage, put a pointer in Kafka, then answer 250 OK. Metadata goes in a user-sharded wide-column store and bodies in blob storage.",
+      "arch50": "Add the numbers: 300B inbound attempts per day (3.5M per second), 50 delivered per user per day (580K per second), 145 GB per second of blob writes, 15 EB total. Run a three-layer spam funnel ordered by cost and rebuild search from the source stores.",
+      "arch75": "Go to staff depth with the label, thread and Message-ID index rows, threading with a merge job, tenant-scoped attachment dedup with safe reference counting, shadow-mode spam model rollouts, and a precise answer to what breaks first at 10x."
     },
     "preamble": {
-      "prompt": "Design a Gmail-scale email service for 1B users handling 3.5M inbound emails/sec, 100K search queries/sec, and 15 EB of mailbox storage with spam filtering and threading.",
+      "prompt": "Design a Gmail-scale email service for 1B users. It receives about 3.5M inbound SMTP attempts per second (300B per day), delivers about 50 messages per user per day after spam filtering, serves 100K search queries per second at peak, and stores 15 GB per user (15 EB in total).",
       "clarifyingQuestions": [
-        { "question": "Strong consistency on send (email must not be lost) or eventual for reads?", "why": "The send path requires strict durability guarantees, whereas inbox reads tolerate seconds of replication lag." },
-        { "question": "How is mailbox data sharded: by user_id or geographic region?", "why": "Storing 15 GB for 1B users totals 15 EB, making single-cluster sharding impossible." },
-        { "question": "Spam filtering inline (delay delivery) or async (deliver then move to spam)?", "why": "More than 50% of inbound volume is spam; inline scoring protects inbox integrity but adds processing latency." },
-        { "question": "Search over full email body or metadata only?", "why": "Sustaining 100K search QPS across 15 EB of text requires dedicated inverted indexes partitioned by user." }
+        { "question": "When we answer 250 OK to another server, what exactly are we promising?", "why": "Under RFC 5321 we then own the message and must deliver it or bounce it. That forces durable storage before the acknowledgment, and it also means that anything slow, such as the ML spam model, must run after the 250 OK." },
+        { "question": "Do we reject spam during the SMTP session or accept it and file it in the Spam folder?", "why": "Rejecting in session avoids backscatter, which is a bounce sent to a forged sender, but it needs a decision in milliseconds. A reasonable answer is to reject only what the cheap layers are sure about and to file the rest after the ML score." },
+        { "question": "Is search over message bodies and attachment names, or headers only?", "why": "Body search at 100K queries per second needs an inverted index sharded by user_id. Header-only search could be served from the metadata store with no extra system." },
+        { "question": "Is attachment dedup across all users, or inside one tenant?", "why": "Cross-user dedup conflicts with per-tenant encryption keys and can leak whether someone else holds a file. Tenant scope keeps most of the saving for companies and avoids both problems." }
       ],
       "inScope": [
-        "SMTP relay",
-        "Mailbox storage",
-        "Search indexing",
-        "Spam filtering (Bayesian + ML)",
-        "Threading",
-        "Attachment storage"
+        "SMTP receive and send with SPF, DKIM and DMARC",
+        "Durable acknowledgment, queueing, retry and bounce handling",
+        "Mailbox storage with label, thread and Message-ID indexes",
+        "Three-layer spam filtering",
+        "Full-text search indexing and push notifications",
+        "Conversation threading",
+        "Attachment storage with tenant-scoped deduplication"
       ],
       "outOfScope": [
-        "Detailed frontend/UI pixel implementation",
-        "Org structure, staffing, and hiring plan"
+        "Calendar invites, contacts sync and the web UI",
+        "Training the spam model itself",
+        "Organization structure, staffing and hiring plan"
       ],
       "assumptions": [
-        "Clarify scale (DAU, QPS, data volume) for email service gmail in the first 5 minutes",
-        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
-        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+        "1B users, 300B inbound attempts per day (about 3.5M per second), and 50 messages per user per day reach a mailbox (about 580K per second, 1.2M per second at a 2x peak)",
+        "About 250 KB per delivered message on average (50 KB body plus 200 KB of attachment bytes averaged over all messages), so about 145 GB per second of blob writes and 12.5 PB per day",
+        "15 GB per user, which is 15 EB in total and about 60 trillion messages, with about 1 KB of metadata per message (60 PB)",
+        "Planning split of the 300B attempts: 150B stopped by layer 1, 75B stopped by layer 2, and 75B accepted (50B legitimate plus 25B spam for the ML layer to file)",
+        "99.99% availability, delivery p99 under 5 seconds after the 250 OK, search p99 under 200 ms, and 11 nines durability for stored mail"
       ]
     },
     "probes": [
-      { "question": "How would you design SMTP relay?", "answer": "The core invariant is that every inbound email must be acknowledged only after durable persistence to prevent data loss. Edge SMTP gateways receive connections on port 25, validate sender IP via SPF, and immediately enqueue the raw message payload to a Kafka topic partitioned by recipient domain. Processing workers consume from Kafka asynchronously to perform spam filtering, write message bodies to object storage, index metadata, and notify client applications. For outbound mail, workers sign payloads with DKIM, perform DNS MX lookups, and execute STARTTLS connections to recipient servers with exponential backoff up to 72 hours.", "level": "senior" },
-      { "question": "How would you design mailbox storage?", "answer": "The invariant is that user mailbox data remains durable and retrievable in under 100ms. Storage shards by user_id across a distributed cluster. Message metadata resides in a wide-column store like Cassandra or Bigtable using composite keys (user_id, reverse_timestamp, email_id) to support fast reverse-chronological pagination. Full email bodies and attachments live in distributed object storage like S3 or GCS, accumulating 15 EB total across 1B accounts. Redis caches the top 100 inbox summaries per user to handle high-frequency reads.", "level": "senior" },
-      { "question": "How would you design search indexing?", "answer": "The invariant is returning relevant full-text results within 200ms without scanning object storage. An asynchronous ingestion pipeline tokenizes subject lines, sender headers, and message bodies into Elasticsearch indexes partitioned by user_id shard. When a user submits a search query, the gateway routes directly to the specific shard hosting that user's index, completely eliminating distributed fan-out queries across unrelated users. The inverted index updates within 5 seconds of message arrival.", "level": "senior" },
-      { "question": "How would you design spam filtering (Bayesian + ML)?", "answer": "The invariant is eliminating spam without false-positively misclassifying critical business correspondence. Ingestion applies a three-layer scoring pipeline: first, connection-level IP reputation and DNSBL checks reject 70% of bot traffic in under 1ms; second, cryptographic SPF, DKIM, and DMARC checks validate sender domains; third, deep learning NLP models classify text semantics and link destinations in 100ms. Out of 3.5M inbound emails per second, over 50% are discarded or routed to spam folders with a false-positive rate under 0.01%.", "level": "staff" },
-      { "question": "How would you design threading?", "answer": "The invariant is grouping causally linked messages into a single conversational view. When an email arrives, the parser inspects RFC 5322 In-Reply-To and References headers to extract ancestor message IDs. If headers are absent, a fallback heuristic matches normalized subject strings after stripping Re: and Fwd: prefixes with identical participant sets within a 7-day rolling window. All messages in a thread share a stable thread_id, compressing 50 daily emails into approximately 15 navigable conversations.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Attachment blob storage throughput exhaustion. Scaling to 3.5M emails/sec with an average 200 KB attachment requires 700 GB/sec of continuous write throughput. Remediation requires content-addressable deduplication based on SHA-256 payload hashes, storage tiering moving objects older than 30 days to cold archive pools, and isolating attachment transfer endpoints from transactional metadata pipelines, with alerts triggering if blob write p99 latencies exceed 100ms.", "level": "senior" }
+      { "question": "When exactly do you return 250 OK, and what happens if a dependency is down at that moment?", "answer": "After the cheap checks pass and the DATA is received, the gateway writes the raw MIME to a staging blob and a small pointer message to Kafka (replication factor 3, acks=all, min.insync.replicas=2), and only then answers 250 OK. The pointer keeps Kafka messages small, because a 25 MB body would exceed the default 1 MB message limit. If the blob write or the Kafka write fails, we return a temporary 451 and the sender retries, so we never acknowledge a message we could lose. The cost is one extra blob write per accepted message, which adds about 50% to blob write bandwidth. The failure mode to name is a Kafka outage, which turns every inbound attempt into a 451 and relies on senders retrying for days.", "level": "senior" },
+      { "question": "3.5M attempts per second arrive and most are spam. How do you keep the filtering affordable?", "answer": "Order the layers by cost so the expensive model sees little traffic. Layer 1 (IP reputation, DNS blocklists, rate limits, reverse DNS) costs under 1 ms and in our planning split stops 150B of 300B attempts per day. Layer 2 (SPF, DKIM, DMARC, content rules, URL reputation, signature antivirus) costs 10 to 50 ms and stops 75B more. Only about 870K messages per second reach the ML layer, which takes 100 to 300 ms and so needs roughly 170K concurrent inferences (870K per second times 0.2 s). Layers 1 and 2 run before the 250 OK so they can reject in session. The risk is a false positive from a hard reject, which loses mail silently, so layer 1 and 2 rules must be conservative and everything uncertain goes to the Spam folder after the ML score.", "level": "senior" },
+      { "question": "How do you store mailboxes so that listing the inbox is one read?", "answer": "Metadata rows live in a wide-column store keyed by user_id:reverse_timestamp:email_id, so a prefix scan returns a user's newest mail first with no sorting. Because a label view cannot use that single order, each message also writes a label index row keyed user_id:label:reverse_timestamp:email_id, so INBOX is one prefix scan. A thread index and a Message-ID index follow the same pattern. Bodies and attachments stay in blob storage, and metadata is about 1 KB per message, or 60 PB against 15 EB of blobs. The trade-off is write amplification, since each message writes a few index rows, and a label change becomes a delete plus an insert. In Cassandra the partition key must be (user_id, month) so that a heavy user never creates one unbounded partition.", "level": "senior" },
+      { "question": "How does search work at 100K queries per second without scanning blobs?", "answer": "An indexer consumes a change event after the MDA commits a message and writes subject, sender, recipients, labels, date and body text into an inverted index, targeting under 5 seconds of lag. Documents are routed by user_id, so a query hits one shard with a user_id filter and never fans out, and a query's p99 target is under 200 ms. We cannot have one index per user at 1B users, so many users share a shard. The index is derived data, because the blob store and metadata store remain the source of truth, so a lost shard is rebuilt by replaying that user's rows. During an incident we can pause indexing to protect delivery, and the cost is that new mail is temporarily unsearchable.", "level": "senior" },
+      { "question": "How does outbound delivery handle temporary failures, permanent failures and our own users?", "answer": "The submission service stores the message once and enqueues it to Kafka keyed by recipient domain, so a worker can reuse connections and apply per-domain rate limits. The sender does a DNS MX lookup, connects with STARTTLS and delivers with a DKIM signature. A 4xx reply means retry with exponential backoff starting at 1 minute, and after about 5 days (RFC 5321 suggests giving up no sooner than 4 to 5 days) we bounce a delivery status notification. A 5xx reply bounces immediately. If the recipient is also on our service, we skip DNS and SMTP and hand the message to the inbound queue, but it still passes spam and malware checks, so typical delivery is a second or two and the p99 target stays under 5 seconds. The failure mode is a hot destination domain that slows down, so keep its retries on a separate queue.", "level": "senior" },
+      { "question": "A reply arrives with no In-Reply-To or References headers. How do you thread it, and what races exist?", "answer": "Look up In-Reply-To in a Message-ID index, then each References entry from newest to oldest, and reuse the first matching thread_id. When headers are missing, fall back to a normalized subject (stripping Re: and Fwd:) plus an overlapping participant set within 7 days, otherwise start a new thread. The fallback is heuristic, so it can wrongly join two unrelated conversations with a generic subject like 'Hello', which is why it requires participant overlap. The race is two replies arriving together for a parent we have not stored, which creates two threads. A background merge job joins them once a later message references both, and it rewrites the thread index rows.", "level": "staff" },
+      { "question": "How do you deduplicate attachments, and how do you delete one safely?", "answer": "Hash the attachment with SHA-256 and store one blob keyed tenant_id plus hash, with a reference count in the metadata store. The scope is the tenant because each tenant has its own encryption key, so identical bytes under two keys would not match, and global dedup could reveal that another user holds a file. One company's 50,000 recipients of a 10 MB PDF then cost one copy, but two companies cost two. Increments and decrements are atomic conditional updates. We never delete when the count reaches 0, because a new message may be adding a reference at that moment. Instead the blob gets a grace period of 24 hours and a sweeper recounts references before deleting it. Hashes are re-verified on read, and a mismatch is repaired from a replica.", "level": "staff" },
+      { "question": "A new spam model ships and users report real mail in the Spam folder. How do you prevent and handle it?", "answer": "Prevent it with a staged rollout. Run the new model in shadow mode on live traffic first and compare its labels with the current model's, then send 1% of mail through it while watching the false positive rate (target under 0.01%) and the not-spam report rate. Detect a regression from a 3x jump in not-spam reports or a drop in the inbox rate for known senders. Mitigate by rolling back the model weights, which is a config change, and falling back to the rule layers. Mail the bad model filed as spam is still in the Spam folder, so a replay job rescored with the old model can move it back. Because the ML layer runs after the 250 OK, a bad model can only misfile mail, never lose it.", "level": "staff" },
+      { "question": "What breaks first at 10x traffic, and in what order?", "answer": "Blob write bandwidth breaks first. At 10x the 145 GB per second of mailbox writes become 1.45 TB per second, and staging copies push it past 2 TB per second. The fixes are cutting staging writes by writing the final body and content-addressed attachments directly when the message is already parsed in the gateway, tiering mail older than about a year to colder storage, and separating the attachment write path from the metadata path. Next comes the ML fleet, since 870K per second becomes 8.7M per second, so we tighten layers 1 and 2 and add more reputation signals. Then the metadata store's index rows grow with it, so we add shards by splitting user_id ranges. The earliest warning is blob write p99 above 100 ms.", "level": "senior" },
+      { "question": "A message goes to 1 million recipients, such as a newsletter, and some mailboxes are full. What happens?", "answer": "The gateway receives one copy and stores one staging blob, then fans out one pointer per recipient in Kafka keyed by recipient user_id. The MDA writes per-recipient metadata rows that all point to the same body blob and, through the reference count, to the same attachment blobs, so storage grows with rows rather than with bytes. A recipient over quota returns a temporary 452 during the session, or an asynchronous bounce if the quota is only discovered after the 250 OK. The fan-out can create a hot partition, which is why the key is the recipient and not the sender, and we throttle fan-out per message so that one newsletter cannot delay everyone else's delivery.", "level": "staff" }
     ],
     "evolution": [
-      { "phase": "Phase 1: Basic Email", "description": "SMTP server + PostgreSQL mailbox + web UI. Single region. No search.", "components": ["SMTP gateway", "PostgreSQL mailbox", "Web UI", "Basic spam filter (RBL)"], "trigger": "Users need search or storage exceeds single DB" },
-      { "phase": "Phase 2: Gmail Scale", "description": "Kafka ingest pipeline, sharded storage, Elasticsearch search, ML spam filter. 1B users.", "components": ["Kafka ingest", "Sharded blob store", "Elasticsearch per shard", "ML spam classifier"], "trigger": "Search latency > 500ms or spam false positive rate spikes" },
-      { "phase": "Phase 3: Global Email", "description": "Multi-region mail routing, attachment dedup, threading, 15 EB storage with tiering.", "components": ["Multi-region SMTP", "Attachment dedup service", "Threading engine", "Storage tiering (hot/cold)"], "trigger": "Compliance requires data residency or storage cost unsustainable" }
+      { "phase": "Phase 1: One database and one SMTP server", "description": "A single MX server, a PostgreSQL mailbox table with bodies in it, a basic DNS blocklist, and a web UI in one region. Search is a SQL LIKE or a database full-text index.", "components": ["SMTP gateway", "PostgreSQL mailbox", "Web UI", "DNS blocklist"], "trigger": "Mailbox tables pass what one database holds, or search p99 exceeds 500 ms." },
+      { "phase": "Phase 2: Gmail scale pipeline", "description": "Staged blobs plus a Kafka pointer before the 250 OK, a sharded wide-column metadata store with label and thread indexes, a search index routed by user_id, and the three-layer spam funnel. The ML layer runs asynchronously.", "components": ["Kafka ingest", "Blob store", "Wide-column metadata store", "Search index per shard", "ML spam classifier"], "trigger": "Spam false positive rate rises, or Kafka consumer lag passes 5 minutes during peaks." },
+      { "phase": "Phase 3: Global mail", "description": "Home-region routing for data residency, cross-region replication of blobs and metadata, tenant-scoped attachment dedup, storage tiering, and staged model rollouts.", "components": ["Regional MX gateways", "Cross-region replication", "Attachment dedup service", "Storage tiering", "Shadow-mode model rollout"], "trigger": "Compliance requires data residency, or storage cost per user stops falling." }
     ],
     "operational": {
       "slos": [
-        { "metric": "Email delivery latency (send to inbox)", "target": "< 5 seconds p99", "rationale": "At 3.5M inbound emails/sec, users expect near-instantaneous delivery for clean mail." },
-        { "metric": "Search latency p99", "target": "< 200ms", "rationale": "Sustains 100K full-text search queries per second across exabytes of indexed text." },
-        { "metric": "Spam false positive rate", "target": "< 0.01%", "rationale": "Misclassifying legitimate mail into the spam folder causes severe user trust erosion." },
-        { "metric": "Email durability", "target": "99.999999999% (11 nines)", "rationale": "Dropping user email is unacceptable, requiring triple-replicated message queues and blob storage." }
+        { "metric": "Delivery latency (250 OK to visible in inbox)", "target": "p99 < 5 seconds", "rationale": "Users expect new mail to appear almost immediately, and the pipeline after the 250 OK is a queue, an ML score and a few writes." },
+        { "metric": "Search latency", "target": "p99 < 200 ms", "rationale": "Queries hit one user-routed shard, so a slow query points to a hot shard or a stale index." },
+        { "metric": "Spam false positive rate", "target": "< 0.01% of legitimate mail", "rationale": "Legitimate mail in the Spam folder is invisible loss, which is worse for trust than a spam message in the inbox." },
+        { "metric": "Durability after 250 OK", "target": "No acknowledged message lost, 11 nines for stored mail", "rationale": "The 250 OK transfers responsibility to us, so it must follow the durable blob and Kafka writes." }
       ],
       "incidents": [
-        { "scenario": "Spam filter model regression", "detection": "Inbox spam reports spike 3x or legitimate user 'not spam' submissions surge.", "mitigation": "Instantly rollback machine learning model weights, fall back to rule-based Bayesian filtering, and quarantine borderline messages for review." },
-        { "scenario": "Mailbox shard full", "detection": "Users assigned to a specific shard receive 452 storage full errors as disk utilization clears 95%.", "mitigation": "Split shard ranges, rebalance user partitions to newly provisioned nodes, and enforce storage quota limits." },
-        { "scenario": "Kafka ingest consumer lag", "detection": "Email delivery lag exceeds 30 seconds as consumer group lag climbs past 5 minutes.", "mitigation": "Autoscale Kafka consumer workers, add partitions to ingest topics, and temporarily defer search indexing to prioritize inbox delivery." }
+        { "scenario": "Spam model regression", "detection": "Not-spam reports jump 3x or the inbox rate for known senders drops after a model rollout.", "mitigation": "Roll back the model weights, fall back to the rule layers, and rescore the affected window with the previous model to restore misfiled mail." },
+        { "scenario": "Mailbox shard nearly full", "detection": "Disk use on one metadata shard passes 95% and recipients see temporary 452 replies.", "mitigation": "Split the shard's key range onto new nodes, rebalance users, and enforce per-user storage quotas." },
+        { "scenario": "Kafka consumer lag", "detection": "Delivery latency passes 30 seconds as consumer lag on incoming-emails passes 5 minutes.", "mitigation": "Autoscale consumers, add partitions, and pause search indexing so that inbox delivery goes first." },
+        { "scenario": "Kafka or staging blob store unavailable", "detection": "The gateway's 451 rate climbs and accepted messages per second fall.", "mitigation": "Senders retry for days, so keep returning 451 rather than accepting without durability, fail over the Kafka cluster, and alert when 451 rate exceeds 5% of attempts." }
       ],
-      "costDrivers": ["Blob storage (15 EB at ~15 GB/user)", "Elasticsearch index storage and compute", "Kafka cluster (3.5M messages/sec)", "ML spam classification GPU inference"],
-      "multiRegion": "Mail is routed to the user's registered home region to satisfy data residency regulations. Regional SMTP gateways accept incoming mail and transfer it across internal backbones if the recipient resides elsewhere. Blob storage replicates cross-region for disaster recovery."
+      "costDrivers": ["Blob storage (15 EB at 15 GB per user)", "Blob write bandwidth (145 GB per second plus staging copies)", "ML spam inference (about 870K messages per second)", "Search index storage and compute", "Kafka (about 870K pointer messages per second)"],
+      "multiRegion": "Each user has a home region that holds the mailbox, which satisfies data residency rules. Regional MX gateways accept mail for any user and forward it over the internal backbone to the home region. Blobs and metadata replicate asynchronously to a second region for disaster recovery, so the recovery point after a regional loss equals the replication lag, which we monitor and alert on."
     }
   },
   title: "Design an Email Service (like Gmail)",
@@ -221,18 +239,16 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Ask your interviewer which Gmail features are in scope, because while send/receive and inbox are table stakes, search, threading, and spam filtering each introduce major subsystems. Confirm attachment size limits and whether external SMTP interoperability is required.</p>
+          <p>Ask which Gmail features are in scope, because send, receive and inbox are table stakes while search, threading and spam filtering each add a whole subsystem. Also confirm the attachment limit and that the service must interoperate with the open SMTP network, because that is what makes email different from a chat product.</p>
           <ul>
-            <li><strong>Send and receive emails</strong> via standard SMTP protocol with attachments up to 25 MB</li>
-            <li><strong>Folder and label organization</strong>: Inbox, Sent, Drafts, Spam, Trash, and user-defined labels</li>
-            <li><strong>Full-text search</strong> across subjects, message bodies, sender identities, and attachment contents</li>
-            <li><strong>Conversation threading</strong>: Group related replies into a cohesive chronological thread</li>
-            <li><strong>Spam and phishing defense</strong> combining heuristic rules and deep learning models</li>
-            <li><strong>Real-time push notifications</strong> alerting mobile and web clients of incoming messages</li>
-            <li><strong>Rich text composition</strong> supporting HTML formatting and embedded inline media</li>
-            <li><strong>Contact management</strong> with predictive recipient autocomplete</li>
-            <li><strong>Mailbox automation rules</strong>: Auto-label, archive, forward, and discard incoming traffic</li>
-            <li><strong>Calendar synchronization</strong>: Parse meeting invites and handle RSVP responses</li>
+            <li><strong>Send and receive email</strong> over SMTP between our users and any other mail provider, with attachments up to 25 MB when sending</li>
+            <li><strong>Folders and labels</strong> such as Inbox, Sent, Drafts, Spam, Trash and user-defined labels</li>
+            <li><strong>Full-text search</strong> across subject, body, sender and attachment names</li>
+            <li><strong>Conversation threading</strong> that groups replies into one thread</li>
+            <li><strong>Spam and phishing defense</strong> that combines cheap rules with a machine learning model</li>
+            <li><strong>Real-time notifications</strong> to mobile and web clients when mail arrives</li>
+            <li><strong>Rich text composition</strong> with HTML and inline images</li>
+            <li><strong>Contact autocomplete</strong> and <strong>mailbox rules</strong> that auto-label, archive or forward incoming mail</li>
           </ul>
         </>
       ),
@@ -243,14 +259,14 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Durability is the headline non-functional requirement: once you accept an email for delivery, it must never disappear. Call out the read-heavy ratio (inbox loads vs sends) early, justifying why metadata indexes are kept separate from object storage.</p>
+          <p>Durability is the headline requirement. Once we answer 250 OK to another server we own the message, so it must never disappear. Call out the read-heavy shape early, because inbox loads vastly outnumber sends, and that is why metadata, bodies and the search index live in three separate stores.</p>
           <ul>
-            <li><strong>High Availability</strong>: 99.99% uptime because email is mission-critical infrastructure</li>
-            <li><strong>Zero Data Loss</strong>: 11 nines durability once a message is acknowledged at the SMTP gateway</li>
-            <li><strong>Low Delivery Latency</strong>: End-to-end delivery within 5 seconds for internal transfers</li>
-            <li><strong>Fast Search Queries</strong>: Sub-500ms p99 full-text search across millions of personal messages</li>
-            <li><strong>Massive Scalability</strong>: Support 1B+ active users and over 100B stored email records</li>
-            <li><strong>Strict Security</strong>: Enforce TLS in transit, encryption at rest, and automated phishing protection</li>
+            <li><strong>Availability</strong>: 99.99% for receiving and reading mail, because senders retry for days but users notice an inbox outage within minutes</li>
+            <li><strong>Durability</strong>: 11 nines for stored mail, and no loss at all after the 250 OK</li>
+            <li><strong>Delivery latency</strong>: p99 under 5 seconds from the 250 OK until the message is visible in the inbox</li>
+            <li><strong>Search latency</strong>: p99 under 200 ms for a user&apos;s own mailbox</li>
+            <li><strong>Scale</strong>: 1B users, about 3.5M inbound attempts per second, and about 60 trillion stored messages</li>
+            <li><strong>Security</strong>: TLS in transit, encryption at rest, and phishing and malware protection</li>
           </ul>
         </>
       ),
@@ -261,8 +277,9 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Work through storage and ingest rate before picking a database, because at 1B users and 100B+ emails, metadata sharding and blob tiering matter far more than micro-optimizing an isolated query.</p>
+          <p>Work the numbers before choosing a database. The table starts from 1B users and 300B inbound attempts per day, and it assumes that only 50 messages per user per day survive spam filtering. Most of the volume is therefore spam that must be rejected cheaply, while the stored data is dominated by attachment bytes.</p>
           <CapacityTable rows={capacityRows} />
+          <p>Three conclusions follow. The gateway fleet sees about 3.5M messages per second but only about 870K per second reach the queue, so the cheap layers decide the cost of the whole system. Blob write bandwidth of 145 GB per second dwarfs everything else, so attachments are the first thing to break when traffic grows. Metadata is only about 0.4% of the data (60 PB against 15 EB), which is why we can afford a fast wide-column store for it and an object store for the rest.</p>
         </>
       ),
     },
@@ -273,10 +290,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the interview room, emphasize that message bodies live in object storage while metadata lives in a sharded index, ensuring inbox loads never scan full message text across billions of rows.</p>
+            <p className="text-sm text-muted">In the interview room, say what the 250 OK means before anything else. Then show that bodies live in object storage while metadata lives in a sharded wide-column store, so an inbox load never scans message text.</p>
           </div>
 
-          <p>The system decouples into an outbound transmission pipeline and an inbound ingest pipeline connected by <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">message queues</Link>. Outbound messages stream from client APIs into Kafka queues before SMTP workers execute DNS MX resolution and DKIM signing. Inbound messages pass through an MX gateway, undergo multi-layer spam filtering, and split into metadata in wide-column storage and payloads in <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">object storage</Link>.</p>
+          <p>The system has an inbound path and an outbound path joined by <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">message queues</Link>. On the inbound path the MX gateway runs the cheap spam layers and the authentication checks. It then stores the raw message in <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">object storage</Link>, enqueues a small pointer in Kafka, and only then answers 250 OK. Asynchronous workers run the ML spam layer, write the final bodies, attachments and metadata rows, update the search index, and push a notification. On the outbound path the submission service validates the request and queues it, and SMTP sender workers resolve MX records, sign with DKIM and deliver or bounce.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -287,33 +304,39 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>This section explores the complete mail lifecycle across the send path, receive path, spam classification, and push notifications.</p>
+          <p>This section walks the mail lifecycle in order: the send path, the receive path, spam classification, search and push, and sender authentication.</p>
           <section>
             <h3>Email Send Flow</h3>
-            <p>Outbound delivery validates recipient domains, writes attachments to object storage, signs cryptographically via DKIM, and coordinates SMTP handshakes with exponential backoff.</p>
+            <p>The submission service validates the request, stores the message once, and queues it for delivery. Sender workers then do the SMTP work, and a retry policy separates temporary failures from permanent ones.</p>
             <CodeBlock language="text" code={emailSendFlow} />
           </section>
 
           <section>
             <h3>Incoming Email Flow (SMTP Receive)</h3>
-            <p>The inbound path applies connection-level filtering, evaluates cryptographic authentication headers, scores spam probability, and archives payloads.</p>
+            <p>The inbound path is split at the 250 OK. Everything before it is cheap and synchronous and can still reject the message. Everything after it is asynchronous, because after 250 OK we can no longer refuse the message, only file it.</p>
             <CodeBlock language="text" code={incomingFlow} />
+            <p>Rejecting during the SMTP session matters for a practical reason. If we accepted a forged message and bounced it later, the bounce would go to the innocent person whose address was forged. That unwanted bounce traffic is called backscatter. So layers 1 and 2 run before the 250 OK, and only the slower ML layer runs after it.</p>
           </section>
 
           <section>
             <h3>Spam Filtering Architecture</h3>
-            <p>A three-layer filtering pipeline balances execution latency against classification accuracy, filtering 70% of malicious traffic at the TCP connection boundary.</p>
+            <p>Three layers are ordered by cost, so that the expensive model sees as little traffic as possible. The catch rates below are planning assumptions that fit the capacity table, not measured values.</p>
             <CodeBlock language="text" code={spamFilterLayers} />
           </section>
 
           <section>
+            <h3>Search Indexing</h3>
+            <p>Search is a separate system fed from the mailbox. After the MDA commits a message, an indexer consumes a change event and writes the subject, sender, recipients, labels, date and body text into <Link prefetch={false} href="/system-design/core-concepts/40-search-and-inverted-index-fundamentals" className="content-internal-link">an inverted index</Link>. Documents are routed by user_id, so a search touches one shard and never fans out across users. With 1B users we cannot afford one index per user, so many users share each shard and every query carries a user_id filter. The target is index lag under 5 seconds and query p99 under 200 ms. Because the blob store and metadata store are the source of truth, a lost shard is rebuilt by replaying that user&apos;s metadata rows and blobs, and we can defer indexing during an incident without losing mail.</p>
+          </section>
+
+          <section>
             <h3>Push vs Pull Synchronization</h3>
-            <p>Mobile and web clients leverage specialized push channels rather than periodic polling: IMAP IDLE maintains long-lived TCP connections for legacy desktop clients, Firebase Cloud Messaging and Apple Push Notification service deliver battery-efficient mobile wakeups, and WebSockets drive live browser inbox updates.</p>
+            <p>Clients should not poll. IMAP IDLE keeps a long-lived connection open for desktop clients, Firebase Cloud Messaging and Apple Push Notification service wake mobile apps, and a WebSocket updates the open browser tab. The push carries only a signal such as a new history id, and the client then fetches the changes through the normal API, so a lost push only delays the update and never loses mail.</p>
           </section>
 
           <section>
             <h3>SPF, DKIM, and DMARC Authentication</h3>
-            <p>Sender Policy Framework (SPF) publishes authorized IP ranges in DNS, DomainKeys Identified Mail (DKIM) attaches asymmetric cryptographic signatures to headers, and DMARC specifies recipient enforcement policies when authentication checks fail.</p>
+            <p>These three checks answer who really sent a message. Sender Policy Framework (SPF) publishes in DNS which IP addresses may send for a domain, and we check the connecting IP against the MAIL FROM domain. DomainKeys Identified Mail (DKIM) adds a signature over selected headers and the body, and we verify it with the public key published in the sender&apos;s DNS. DMARC then requires that the domain in the visible From header aligns with the domain that passed SPF or DKIM, and it tells us whether to reject, quarantine or accept a failure. We apply the same trio to outbound mail by signing every message with DKIM and publishing SPF for our sending IPs, because receivers will otherwise spam-folder our users&apos; mail.</p>
           </section>
         </div>
       ),
@@ -326,7 +349,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Mailbox and Message API Endpoints</h3>
-            <p>Gmail-style client applications communicate over RESTful HTTPS endpoints, while standard SMTP and IMAP protocols serve external mail transfer agents. Outbound submissions enforce idempotency keys, and list operations rely on cursor pagination.</p>
+            <p>Our own clients use REST over HTTPS, while other mail servers use SMTP and desktop clients may use IMAP. Sending requires an <code>Idempotency-Key</code> header, so a retried request after a timeout cannot send the same message twice. List endpoints use cursor pagination, because an offset would shift as new mail arrives at the top.</p>
             <CodeBlock language="http" code={emailApi} />
           </section>
           <section>
@@ -344,18 +367,34 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Email Metadata Storage (Bigtable or Cassandra)</h3>
-            <p>Applying <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">sharding and partitioning</Link> by user ID isolates mailbox reads while wide-column clustering keys support descending chronological retrieval.</p>
-            <CodeBlock language="text" code={`Row key: user_id:reverse_timestamp:email_id
-  (reverse timestamp enables sequential scans of newest emails first)
-Columns:
-  metadata:subject, metadata:from, metadata:to, metadata:cc, metadata:bcc,
-  metadata:snippet, metadata:thread_id, metadata:labels, metadata:is_read,
-  metadata:is_starred, metadata:has_attachment,
-  refs:body_blob_id, refs:attachment_ids`} />
+            <p>Applying <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">sharding and partitioning</Link> by user_id keeps one user&apos;s mailbox together, and the reverse timestamp in the key makes the newest mail come first in a scan. A single ordering cannot also serve per-label listings, so each message also writes small index rows for its labels, its thread and its Message-ID.</p>
+            <CodeBlock language="text" code={`Mail row (one per message)
+  Row key: user_id:reverse_timestamp:email_id
+  Columns:
+    metadata:subject, metadata:from, metadata:to, metadata:cc, metadata:bcc,
+    metadata:snippet, metadata:thread_id, metadata:is_read,
+    metadata:is_starred, metadata:has_attachment,
+    refs:body_blob_id, refs:attachment_ids
+
+Label index (one row per message per label, so INBOX listing is one prefix scan)
+  Row key: user_id:label:reverse_timestamp:email_id
+
+Thread index (GET /threads/{id} is one prefix scan)
+  Row key: user_id:thread_id:reverse_timestamp:email_id
+
+Message-ID index (threading lookup)
+  Row key: user_id:rfc822_message_id  ->  thread_id, email_id
+
+Attachment reference
+  Row key: tenant_id:sha256  ->  blob_id, ref_count, created_at
+
+Cassandra variant: partition key (user_id, month), clustering key (reverse_timestamp, email_id),
+so a heavy user never builds one unbounded partition.`} />
+            <p>Changing a label is a delete and an insert in the label index plus one update of the mail row, so label changes are cheap and the inbox list never filters in memory.</p>
           </section>
           <section>
             <h3>Conversation Threading Architecture</h3>
-            <p>Threads link related messages into continuous dialogues using RFC 5322 In-Reply-To and References headers. When headers are missing, the system groups messages sharing normalized subjects and participant sets within 7 days under a shared thread ID.</p>
+            <p>Threading runs when the MDA stores a message. It looks up the RFC 5322 In-Reply-To header in the Message-ID index, then each Message-ID in References from newest to oldest, and reuses the thread_id of the first match. If the headers are missing, it falls back to a heuristic. The heuristic matches the same normalized subject (with Re: and Fwd: prefixes stripped) and an overlapping participant set within the last 7 days. If nothing matches, it creates a new thread. Two replies can arrive at the same time for a parent we have not stored yet and create two threads. A background merge job joins threads when a later message references both, and it rewrites the thread index rows.</p>
           </section>
         </div>
       ),
@@ -368,11 +407,11 @@ Columns:
         <div className="stack-md">
           <section>
             <h3>Email Delivery Guarantees</h3>
-            <p>Per RFC 5321, once an SMTP gateway returns a 250 OK code, it assumes legal responsibility to either deliver the message or generate a bounce notification. Once accepted, the message is persisted to a durable queue (Kafka, RF=3) before sending an acknowledgment. If downstream workers encounter temporary failures, they retry with exponential backoff for up to 72 hours without silently dropping data.</p>
+            <p>Under RFC 5321, once a server answers 250 OK to the end of DATA, it takes responsibility for either delivering the message or telling the sender it failed. So we answer 250 OK only after the raw message sits in the blob store with its replicas and the pointer is in Kafka with replication factor 3, acks=all and min.insync.replicas=2. If either write fails or times out, we return a temporary 451 and the sending server retries, so no message is ever acknowledged and then lost. Downstream workers that hit a temporary failure retry with backoff and park poison messages in a dead letter queue for inspection. Delivery into the mailbox is idempotent on email_id, so a redelivered queue message does not create a duplicate row.</p>
           </section>
           <section>
             <h3>Data Loss Prevention</h3>
-            <p>The storage architecture guarantees 11 nines of durability through triple-replicated object storage across availability zones, quorum writes in Cassandra metadata clusters, and decoupled search indexes that can be rebuilt idempotently from source blobs.</p>
+            <p>The 11 nines target rests on replicated or erasure-coded object storage across availability zones, quorum writes (replication factor 3) in the metadata store, and a rebuildable search index. Accidental deletion is a separate risk, so deleted mail stays in Trash for 30 days, and the blob store keeps versioned backups. For the cross-region copy and recovery targets, see <Link prefetch={false} href="/system-design/core-concepts/38-multi-region-and-disaster-recovery" className="content-internal-link">Multi-Region Architecture and Disaster Recovery</Link>.</p>
           </section>
         </div>
       ),
@@ -385,7 +424,7 @@ Columns:
         <div className="stack-md">
           <section>
             <h3>Attachment Content Deduplication</h3>
-            <p>Content-addressable storage hashes attachment payloads via SHA-256, mapping duplicate attachments to a single underlying object and reclaiming up to 80% of storage in enterprise domains.</p>
+            <p>Content-addressable storage hashes each attachment with SHA-256 and stores one object per hash. Dedup is scoped to a tenant, because each tenant has its own encryption key and the same bytes encrypted under two keys cannot match. A single company that receives the same file thousands of times keeps one copy, but two companies still keep two. Deleting is the hard part, so the controls below matter.</p>
             <CodeBlock language="text" code={attachmentDedup} />
           </section>
           <section>
@@ -393,22 +432,21 @@ Columns:
             <ul>
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the federated SMTP model, tiered storage separation, and spam filtering.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on what the 250 OK promises, the three-store split, and the spam funnel.</p>
                 <ul className="minute-cut-list">
-                  <li>Federated SMTP model: anyone can run an MTA (5 min)</li>
-                  <li>Ingest: MTA through spam filter into blob storage pipeline (6 min)</li>
-                  <li>Bodies in blob storage with metadata in sharded index (5 min)</li>
-                  <li>Spam filtering as critical infrastructure (5 min)</li>
+                  <li>Federated SMTP and what the 250 OK promises (5 min)</li>
+                  <li>Ingest: gateway, staged blob, Kafka pointer, then async delivery (6 min)</li>
+                  <li>Bodies in blob storage with metadata in a sharded wide-column store (5 min)</li>
+                  <li>Spam funnel ordered by cost (5 min)</li>
                   <li>Attachment deduplication via content hash (4 min)</li>
                 </ul>
               </li>
-              <li>Explain the federated SMTP model: anyone can run an MTA, meaning your system functions as one node in a global store-and-forward network rather than a closed proprietary silo.</li>
-              <li>Separate ingest where the MTA receives, filters spam, and stores blobs and metadata from delivery where the MDA pushes to user mailboxes, acknowledging their fundamentally different scaling profiles.</li>
-              <li>Store email bodies in blob storage; metadata (headers, labels, thread ID) in a wide-column store optimized for user-scoped queries.</li>
-              <li>Highlight that spam filtering is critical infrastructure because more than 50% of all global email is spam, requiring multi-layer scoring (DNSBL, Bayesian, and ML models) before inbox delivery.</li>
-              <li>Detail attachment dedup via content hash: identical files across millions of emails are stored once, saving 30% to 50% of blob storage.</li>
-              <li>Explain that search indexes are rebuilt from metadata and blob pointers, maintaining the blob store as the single source of truth rather than the search index.</li>
-              <li>Warn against storing full MIME bodies in the search database, which bloats indexes and degrades query latencies when message bodies belong in object storage.</li>
+              <li>Explain the federated SMTP model. Anyone can run a mail server, so our system is one node in a global store-and-forward network and must tolerate senders that retry for days.</li>
+              <li>Separate ingest from delivery. The gateway receives and stages mail, and the mail delivery agent (MDA) later writes it into mailboxes. The two have different scaling profiles and failure modes.</li>
+              <li>Store bodies in blob storage and metadata, labels and thread ids in a wide-column store that is optimized for user-scoped scans.</li>
+              <li>Explain that the funnel exists because about 5 of every 6 inbound attempts are spam in our assumptions, so the cost per rejected message decides the bill.</li>
+              <li>Explain that the search index can be rebuilt from metadata and blob pointers, so the blob store stays the source of truth and the index never becomes a dependency for durability.</li>
+              <li>Warn against storing full MIME bodies in the search database, because it bloats the index and slows queries when the bodies belong in object storage.</li>
             </ul>
           </section>
         </div>
@@ -420,24 +458,30 @@ Columns:
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Email systems trade storage cost against search speed, balancing cold object storage against hot metadata indexes.</p>
+          <p>Email trades storage cost against search speed, and acceptance speed against filtering accuracy. The first comparison below is the main one to defend at the whiteboard.</p>
           <section>
-            <h3>Storage Architecture: Bigtable vs Cassandra vs Sharded Relational</h3>
+            <h3>Storage Architecture: Wide-Column vs Sharded Relational</h3>
+            <p>The mailbox is a per-user, write-heavy, scan-by-time workload, which suits wide-column stores. The comparison below lists what each option gives and costs.</p>
             <CodeBlock language="text" code={storageArch} />
             <p>
-              <strong>Interview alignment:</strong> While simplified architectures use PostgreSQL for relational queries, at Gmail scale the mailbox hot path uses wide-column storage (Cassandra or Bigtable) for write-heavy per-user partitions, where PostgreSQL handles account metadata while Cassandra or Bigtable manages high-volume message rows.
+              <strong>Interview alignment:</strong> A simpler design would use PostgreSQL for everything, and that is fine below a few hundred million messages. At this scale the message rows go to a wide-column store, while PostgreSQL or a similar relational database still holds account settings, filters and billing.
             </p>
+          </section>
+
+          <section>
+            <h3>Accept First, Classify Later</h3>
+            <p>Running the ML layer before the 250 OK would give the best inbox quality, but it puts a 100 to 300 ms model call on the sender&apos;s connection for 870K messages per second and ties our availability to the model fleet. Running it after the 250 OK keeps acceptance fast and lets us absorb a model outage by queueing. The price is that after 250 OK we can only file a message as spam, never reject it. We accept that, and we make layers 1 and 2 strict enough to reject the obvious attacks inside the session.</p>
           </section>
 
           <section>
             <h3>Why Email Architecture Is Unique</h3>
             <ul>
               <li>Federated protocol: anyone can run an SMTP server on the open internet without vendor lock-in.</li>
-              <li>Store-and-forward routing: emails can relay asynchronously across intermediate MTAs with variable delays.</li>
-              <li>Severe spam volume: over 50% of all traffic is adversarial, making multi-tier filtering mandatory.</li>
-              <li>Four decades of RFC standards: strict backward compatibility constraints dictate MIME and header handling.</li>
-              <li>Asynchronous delivery model: unlike instant messaging, email gracefully tolerates delivery delays from seconds to days.</li>
-              <li>Mandatory delivery accounting: RFC regulations require explicit bounce generation whenever delivery fails permanently.</li>
+              <li>Store-and-forward routing: messages can relay across intermediate servers with variable delays.</li>
+              <li>Severe spam volume: most inbound attempts are adversarial, so multi-tier filtering is mandatory.</li>
+              <li>Decades of RFC standards: backward compatibility dictates MIME and header handling.</li>
+              <li>Asynchronous delivery: unlike instant messaging, email tolerates delays from seconds to days.</li>
+              <li>Mandatory delivery accounting: a permanent failure must produce an explicit bounce.</li>
             </ul>
           </section>
         </div>

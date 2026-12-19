@@ -103,6 +103,31 @@ class HourlyPricing implements PricingStrategy {
     }
 }
 
+// ─── ABSTRACT FACTORY (SPOT + PRICING FAMILY PER VEHICLE CATEGORY) ───────────
+interface VehicleFamilyFactory {
+    SpotType spotType();
+    ParkingSpot createSpot(String id);
+    PricingStrategy createPricing();
+}
+
+class MotorcycleFamilyFactory implements VehicleFamilyFactory {
+    public SpotType spotType() { return SpotType.MOTORCYCLE; }
+    public ParkingSpot createSpot(String id) { return new ParkingSpot(id, SpotType.MOTORCYCLE); }
+    public PricingStrategy createPricing() { return new HourlyPricing(2.0); }
+}
+
+class CarFamilyFactory implements VehicleFamilyFactory {
+    public SpotType spotType() { return SpotType.COMPACT; }
+    public ParkingSpot createSpot(String id) { return new ParkingSpot(id, SpotType.COMPACT); }
+    public PricingStrategy createPricing() { return new HourlyPricing(5.0); }
+}
+
+class TruckFamilyFactory implements VehicleFamilyFactory {
+    public SpotType spotType() { return SpotType.LARGE; }
+    public ParkingSpot createSpot(String id) { return new ParkingSpot(id, SpotType.LARGE); }
+    public PricingStrategy createPricing() { return new HourlyPricing(12.0); }
+}
+
 class Ticket {
     private static final AtomicInteger counter = new AtomicInteger(1);
     private final String ticketId;
@@ -190,7 +215,8 @@ class ParkingLot {
     private final String name;
     private final List<ParkingFloor> floors = new CopyOnWriteArrayList<>();
     private final ConcurrentHashMap<String, Ticket> activeTickets = new ConcurrentHashMap<>();
-    private PricingStrategy pricingStrategy = new HourlyPricing(5.0);
+    private PricingStrategy pricingStrategy = new HourlyPricing(5.0); // fallback when a spot type has no family
+    private final ConcurrentHashMap<SpotType, PricingStrategy> pricingBySpotType = new ConcurrentHashMap<>();
 
     private ParkingLot(String name) {
         this.name = name;
@@ -213,6 +239,14 @@ class ParkingLot {
 
     public void setPricingStrategy(PricingStrategy strategy) {
         this.pricingStrategy = strategy;
+    }
+
+    // Builds a spot and registers its matching pricing from one family, so the two cannot mismatch.
+    public ParkingSpot provisionSpot(ParkingFloor floor, String id, VehicleFamilyFactory family) {
+        ParkingSpot spot = family.createSpot(id);
+        floor.addSpot(spot);
+        pricingBySpotType.putIfAbsent(family.spotType(), family.createPricing());
+        return spot;
     }
 
     private boolean isSpotCompatible(VehicleType vehicleType, SpotType spotType) {
@@ -251,7 +285,7 @@ class ParkingLot {
 
         ticket.setExitTime(System.currentTimeMillis() + 7200000); // Mocks 2 hours parking
         long duration = ticket.getExitTime() - ticket.getEntryTime();
-        double fee = pricingStrategy.calculateFee(duration);
+        double fee = pricingBySpotType.getOrDefault(ticket.getSpot().getType(), pricingStrategy).calculateFee(duration);
         ticket.setFee(fee);
 
         Payment payment = PaymentFactory.createPayment(paymentType, fee);
@@ -271,9 +305,9 @@ public class Main {
     public static void main(String[] args) {
         ParkingLot lot = ParkingLot.getInstance("Grand Arena");
         ParkingFloor f1 = new ParkingFloor("Floor 1");
-        f1.addSpot(new ParkingSpot("F1-M1", SpotType.MOTORCYCLE));
-        f1.addSpot(new ParkingSpot("F1-C1", SpotType.COMPACT));
-        f1.addSpot(new ParkingSpot("F1-L1", SpotType.LARGE));
+        lot.provisionSpot(f1, "F1-M1", new MotorcycleFamilyFactory());
+        lot.provisionSpot(f1, "F1-C1", new CarFamilyFactory());
+        lot.provisionSpot(f1, "F1-L1", new TruckFamilyFactory());
         lot.addFloor(f1);
 
         Vehicle car1 = new Car("KA-01-AB-1234");
@@ -284,6 +318,7 @@ public class Main {
 
         lot.checkoutVehicle(t1.getTicketId(), PaymentType.UPI);
         lot.checkoutVehicle(t2.getTicketId(), PaymentType.CARD);
+        // Fees differ because each spot type was provisioned with its own family pricing ($5/h car, $2/h motorcycle).
     }
 }`;
 
@@ -367,6 +402,31 @@ export class HourlyPricing implements PricingStrategy {
   }
 }
 
+// ─── ABSTRACT FACTORY (SPOT + PRICING FAMILY PER VEHICLE CATEGORY) ───────────
+export interface VehicleFamilyFactory {
+  spotType(): SpotType;
+  createSpot(id: string): ParkingSpot;
+  createPricing(): PricingStrategy;
+}
+
+export class MotorcycleFamilyFactory implements VehicleFamilyFactory {
+  spotType(): SpotType { return SpotType.MOTORCYCLE; }
+  createSpot(id: string): ParkingSpot { return new ParkingSpot(id, SpotType.MOTORCYCLE); }
+  createPricing(): PricingStrategy { return new HourlyPricing(2.0); }
+}
+
+export class CarFamilyFactory implements VehicleFamilyFactory {
+  spotType(): SpotType { return SpotType.COMPACT; }
+  createSpot(id: string): ParkingSpot { return new ParkingSpot(id, SpotType.COMPACT); }
+  createPricing(): PricingStrategy { return new HourlyPricing(5.0); }
+}
+
+export class TruckFamilyFactory implements VehicleFamilyFactory {
+  spotType(): SpotType { return SpotType.LARGE; }
+  createSpot(id: string): ParkingSpot { return new ParkingSpot(id, SpotType.LARGE); }
+  createPricing(): PricingStrategy { return new HourlyPricing(12.0); }
+}
+
 export class Ticket {
   private static counter = 0;
   public readonly ticketId: string;
@@ -434,7 +494,8 @@ export class ParkingLot {
   private static instance: ParkingLot | null = null;
   private readonly floors: ParkingFloor[] = [];
   private readonly activeTickets = new Map<string, Ticket>();
-  private pricingStrategy: PricingStrategy = new HourlyPricing(5.0);
+  private pricingStrategy: PricingStrategy = new HourlyPricing(5.0); // fallback when a spot type has no family
+  private readonly pricingBySpotType = new Map<SpotType, PricingStrategy>();
 
   private constructor(public readonly name: string) {}
 
@@ -451,6 +512,16 @@ export class ParkingLot {
 
   public setPricingStrategy(strategy: PricingStrategy): void {
     this.pricingStrategy = strategy;
+  }
+
+  // Builds a spot and registers its matching pricing from one family, so the two cannot mismatch.
+  public provisionSpot(floor: ParkingFloor, id: string, family: VehicleFamilyFactory): ParkingSpot {
+    const spot = family.createSpot(id);
+    floor.addSpot(spot);
+    if (!this.pricingBySpotType.has(family.spotType())) {
+      this.pricingBySpotType.set(family.spotType(), family.createPricing());
+    }
+    return spot;
   }
 
   private isSpotCompatible(vehicleType: VehicleType, spotType: SpotType): boolean {
@@ -492,7 +563,7 @@ export class ParkingLot {
 
     ticket.exitTime = Date.now() + 7200000;
     const duration = ticket.exitTime - ticket.entryTime;
-    const fee = this.pricingStrategy.calculateFee(duration);
+    const fee = (this.pricingBySpotType.get(ticket.spot.type) ?? this.pricingStrategy).calculateFee(duration);
     ticket.fee = fee;
 
     const payment = PaymentFactory.createPayment(paymentType, fee);
@@ -510,15 +581,20 @@ export class ParkingLot {
 function runDriver() {
   const lot = ParkingLot.getInstance("Grand Plaza ParkingLot");
   const floor1 = new ParkingFloor("Floor 1");
-  floor1.addSpot(new ParkingSpot("F1-M1", SpotType.MOTORCYCLE));
-  floor1.addSpot(new ParkingSpot("F1-C1", SpotType.COMPACT));
-  floor1.addSpot(new ParkingSpot("F1-L1", SpotType.LARGE));
+  lot.provisionSpot(floor1, "F1-M1", new MotorcycleFamilyFactory());
+  lot.provisionSpot(floor1, "F1-C1", new CarFamilyFactory());
+  lot.provisionSpot(floor1, "F1-L1", new TruckFamilyFactory());
   lot.addFloor(floor1);
 
   const car1 = new Car("KA-01-AB-1234");
   const ticket = lot.parkVehicle(car1);
   if (ticket) {
     lot.checkoutVehicle(ticket.ticketId, PaymentType.UPI);
+  }
+  const moto = lot.parkVehicle(new Motorcycle("KA-01-XYZ-567"));
+  if (moto) {
+    // Motorcycle spot was provisioned with its own family pricing ($2/h), so this fee differs from the car's.
+    lot.checkoutVehicle(moto.ticketId, PaymentType.CARD);
   }
 }
 runDriver();
@@ -605,6 +681,32 @@ class HourlyPricing(PricingStrategy):
         hours = math.ceil(duration_ms / 3600000.0)
         return max(1.0, hours) * self.hourly_rate
 
+# ─── ABSTRACT FACTORY (SPOT + PRICING FAMILY PER VEHICLE CATEGORY) ────────────
+class VehicleFamilyFactory(ABC):
+    @abstractmethod
+    def spot_type(self) -> SpotType: pass
+
+    @abstractmethod
+    def create_spot(self, spot_id: str) -> ParkingSpot: pass
+
+    @abstractmethod
+    def create_pricing(self) -> PricingStrategy: pass
+
+class MotorcycleFamilyFactory(VehicleFamilyFactory):
+    def spot_type(self) -> SpotType: return SpotType.MOTORCYCLE
+    def create_spot(self, spot_id: str) -> ParkingSpot: return ParkingSpot(spot_id, SpotType.MOTORCYCLE)
+    def create_pricing(self) -> PricingStrategy: return HourlyPricing(2.0)
+
+class CarFamilyFactory(VehicleFamilyFactory):
+    def spot_type(self) -> SpotType: return SpotType.COMPACT
+    def create_spot(self, spot_id: str) -> ParkingSpot: return ParkingSpot(spot_id, SpotType.COMPACT)
+    def create_pricing(self) -> PricingStrategy: return HourlyPricing(5.0)
+
+class TruckFamilyFactory(VehicleFamilyFactory):
+    def spot_type(self) -> SpotType: return SpotType.LARGE
+    def create_spot(self, spot_id: str) -> ParkingSpot: return ParkingSpot(spot_id, SpotType.LARGE)
+    def create_pricing(self) -> PricingStrategy: return HourlyPricing(12.0)
+
 class Ticket:
     _counter = 0
     _counter_lock = Lock()
@@ -675,7 +777,8 @@ class ParkingLot:
                 cls._instance.name = name
                 cls._instance.floors = []
                 cls._instance.active_tickets = {}
-                cls._instance.pricing_strategy = HourlyPricing(5.0)
+                cls._instance.pricing_strategy = HourlyPricing(5.0)  # fallback when a spot type has no family
+                cls._instance.pricing_by_spot_type = {}
             return cls._instance
 
     @classmethod
@@ -687,6 +790,14 @@ class ParkingLot:
 
     def set_pricing_strategy(self, strategy: PricingStrategy):
         self.pricing_strategy = strategy
+
+    # Builds a spot and registers its matching pricing from one family, so the two cannot mismatch.
+    def provision_spot(self, floor: ParkingFloor, spot_id: str, family: VehicleFamilyFactory) -> ParkingSpot:
+        spot = family.create_spot(spot_id)
+        floor.add_spot(spot)
+        if family.spot_type() not in self.pricing_by_spot_type:
+            self.pricing_by_spot_type[family.spot_type()] = family.create_pricing()
+        return spot
 
     def _is_spot_compatible(self, vehicle_type: VehicleType, spot_type: SpotType) -> bool:
         if vehicle_type == VehicleType.MOTORCYCLE:
@@ -717,7 +828,8 @@ class ParkingLot:
 
         ticket.exit_time = int(time.time() * 1000) + 7200000
         duration = ticket.exit_time - ticket.entry_time
-        fee = self.pricing_strategy.calculate_fee(duration)
+        pricing = self.pricing_by_spot_type.get(ticket.spot.type, self.pricing_strategy)
+        fee = pricing.calculate_fee(duration)
         ticket.fee = fee
 
         payment = PaymentFactory.create_payment(payment_type, fee)
@@ -732,13 +844,17 @@ class ParkingLot:
 if __name__ == "__main__":
     lot = ParkingLot.get_instance("Grand Arena")
     f1 = ParkingFloor("Floor 1")
-    f1.add_spot(ParkingSpot("F1-M1", SpotType.MOTORCYCLE))
-    f1.add_spot(ParkingSpot("F1-C1", SpotType.COMPACT))
+    lot.provision_spot(f1, "F1-M1", MotorcycleFamilyFactory())
+    lot.provision_spot(f1, "F1-C1", CarFamilyFactory())
     lot.add_floor(f1)
     car = Car("KA-05-MM-9999")
     tkt = lot.park_vehicle(car)
     if tkt:
         lot.checkout_vehicle(tkt.ticket_id, PaymentType.UPI)
+    moto_ticket = lot.park_vehicle(Motorcycle("KA-01-XYZ-567"))
+    if moto_ticket:
+        # Motorcycle spot was provisioned with its own family pricing ($2/h), so this fee differs from the car's.
+        lot.checkout_vehicle(moto_ticket.ticket_id, PaymentType.CARD)
 `;
 
 export const content: ProblemContent = {
@@ -753,11 +869,13 @@ export const content: ProblemContent = {
       "Ticket",
       "PricingStrategy",
       "PaymentFactory",
+      "VehicleFamilyFactory",
     ],
     patterns: [
       { pattern: "Strategy", where: "`PricingStrategy` lets the fee rule change without touching exit-gate logic, and `HourlyPricing` is the shipped rule." },
       { pattern: "Singleton", where: "One `ParkingLot` is the source of truth across every gate." },
       { pattern: "Factory", where: "`PaymentFactory` resolves Cash, Card or UPI at checkout." },
+      { pattern: "Abstract Factory", where: "`VehicleFamilyFactory` creates a matching `ParkingSpot` and `PricingStrategy` together per vehicle category." },
     ],
     keyIdea: "Keep one queue of free spots per spot type so allocation is O(1) instead of scanning every floor, and put pricing and payment behind interfaces so extensions never touch the orchestrator.",
     hazard: "Two gates racing for the last spot. `ParkingSpot.reserve()` checks `isFree` and flips it inside one synchronized block, so only one entry wins.",
@@ -765,6 +883,45 @@ export const content: ProblemContent = {
       "Nearest spot to an entry gate: swap each queue for a min-heap keyed by walking distance, giving O(log S).",
       "Add EV charging spots with a new spot type and a compatibility entry.",
       "Surge or time-of-day pricing as one more `PricingStrategy`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "The lot adds EV charging spots. Which classes do you touch and what can go wrong?",
+        answer: "Add EV to SpotType, write an EvFamilyFactory that implements VehicleFamilyFactory with its own HourlyPricing rate, and add an EV case for cars in isSpotCompatible. ParkingLot.provisionSpot, parkVehicle and checkoutVehicle stay unchanged. The failure mode is a forgotten compatibility entry, because the EV spots would exist but never be allocated. If nobody provisions through the new family, checkout also silently falls back to the default 5.0 pricingStrategy.",
+        level: "senior",
+      },
+      {
+        question: "Two gates race for the last spot. What actually protects you in this code?",
+        answer: "Two guards exist. parkVehicle is synchronized on the ParkingLot, so the whole scan and reserve step runs one gate at a time. ParkingSpot.reserve is also synchronized and checks isFree and flips it in one block, which protects any caller that bypasses the lot. The cost is that the coarse lot lock also serializes checkoutVehicle, so a slow payment at an exit gate blocks every entry gate.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the fee for a two hour stay without waiting two hours?",
+        answer: "Today Ticket reads System.currentTimeMillis and checkoutVehicle adds a fixed 7200000 ms, so the duration is mocked but not injectable. Two seams help. Call HourlyPricing.calculateFee directly with boundary values like 3600001 ms and expect two billed hours. For the lookup, provision a spot through a fake VehicleFamilyFactory whose createPricing returns a stub PricingStrategy, then assert checkoutVehicle used it. A Clock passed into Ticket would remove the fixed offset.",
+        level: "senior",
+      },
+      {
+        question: "Payment fails at the exit gate. What state is the lot left in, and what about retries?",
+        answer: "When payment.process returns false, checkoutVehicle returns false before pay, release and the activeTickets remove, so the spot stays occupied and the ticket stays retryable. exitTime and fee are simply recomputed on the next attempt. The danger is a gateway that charged but timed out, because every retry builds a new Payment with a new transactionId. Real payments need an idempotency key derived from the ticketId.",
+        level: "senior",
+      },
+      {
+        question: "Fees depend on the spot, not the vehicle. Is that a problem?",
+        answer: "checkoutVehicle looks up pricingBySpotType using ticket.getSpot().getType(), so a motorcycle parked in a COMPACT spot pays the car rate of 5.0. That is correct if the business bills occupied space, but surprising if it bills the vehicle. To bill by vehicle, key the map by VehicleType and have the family expose it. Also provisionSpot uses putIfAbsent, so a second family for the same SpotType with a different rate is silently ignored.",
+        level: "staff",
+      },
+      {
+        question: "The lot runs on three gate servers. What breaks first?",
+        answer: "The Singleton and the activeTickets map live in one process, so each server would own a separate ParkingLot and double book the same spot. Ticket ids from the static AtomicInteger would also collide, since each process starts at TKT-1. Move spot state to a shared store where ParkingSpot.reserve becomes a conditional update, and take ids from a shared sequence. The cost is a network round trip on every entry, and the lot level lock no longer protects anything.",
+        level: "staff",
+      },
+      {
+        question: "Interviewer wants the nearest spot to each gate. How does the scan change and what does it cost?",
+        answer: "Replace the nested loop in parkVehicle with one min-heap per SpotType per gate, keyed by walking distance, so allocation is O(log S). checkoutVehicle pushes the released spot back after ParkingSpot.release. Both operations must stay under the same lot lock, otherwise a spot can sit in two heaps or vanish from all of them. The cost is memory per gate and the risk that a stale heap entry points to a spot someone reserved directly.",
+        level: "staff",
+      },
     ],
   },
   title: "Parking Lot",
@@ -815,9 +972,11 @@ Parking Lot  ·  UML Class Diagram
                                  │ - floors: List<ParkingFloor>       │
                                  │ - activeTickets: Map<id, Ticket>   │
                                  │ - pricingStrategy: PricingStrategy │
+                                 │ - pricingBySpotType: Map           │
                                  ├────────────────────────────────────┤
                                  │ + parkVehicle(v): Ticket           │
                                  │ + checkoutVehicle(id, type): bool  │
+                                 │ + provisionSpot(f, id, fam): Spot  │
                                  │ - isSpotCompatible(v, s): bool     │
                                  └─────────────────┬──────────────────┘
                                                    │
@@ -860,6 +1019,13 @@ Parking Lot  ·  UML Class Diagram
        extends │                             └──────────────────────────┘
   Motorcycle · Car · Truck
 
+  Abstract Factory: «interface» VehicleFamilyFactory { spotType(), createSpot(id), createPricing() }
+     MotorcycleFamilyFactory -> MOTORCYCLE spot + HourlyPricing(2.0)
+     CarFamilyFactory        -> COMPACT spot    + HourlyPricing(5.0)
+     TruckFamilyFactory      -> LARGE spot      + HourlyPricing(12.0)
+     ParkingLot.provisionSpot(floor, id, family) builds the spot, adds it to the floor and registers
+     the family's pricing for that SpotType, so a spot and its fee rule always match.
+
   AHA (thread safety): ParkingSpot.reserve() reads isFree AND flips it inside ONE
   synchronized block, so two entry gates racing for the last free spot can never
   both win, which removes double-booking on the hot allocation path.
@@ -870,6 +1036,7 @@ Parking Lot  ·  UML Class Diagram
           <ul>
             <li><strong>Composition spine</strong>: <code>ParkingLot</code> owns many <code>ParkingFloor</code> objects, and each floor owns many <code>ParkingSpot</code> objects, so releasing the lot tears down the whole tree in one place.</li>
             <li><strong>Polymorphic spot matching</strong>: the <code>isSpotCompatible</code> compatibility matrix maps a <code>VehicleType</code> to the set of <code>SpotType</code> values it may occupy, which keeps allocation rules in one readable method rather than scattered conditionals.</li>
+            <li><strong>Product families</strong>: each <code>VehicleFamilyFactory</code> creates a <code>ParkingSpot</code> and its <code>PricingStrategy</code> as one family, so a large spot can never be billed at the motorcycle rate.</li>
             <li><strong>Interface seams</strong>: <code>PricingStrategy</code> and the <code>Payment</code> hierarchy are the two extension points an interviewer usually probes, because new pricing rules and new payment rails plug in without touching the orchestrator.</li>
           </ul>
         </div>
@@ -883,7 +1050,10 @@ Parking Lot  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Fee Calculation)</strong>:
-              Injecting a <code>PricingStrategy</code> interface into the billing engine allows easy adjustments without rewriting exit-gate ticket verification. The blueprint ships one implementation, <code>HourlyPricing</code>, and a flat rate or any other rule would be one more class.
+              Injecting a <code>PricingStrategy</code> interface into the billing engine allows easy adjustments without rewriting exit-gate ticket verification. The blueprint ships one implementation, <code>HourlyPricing</code>, configured with a different rate per family, and a flat rate or any other rule would be one more class.
+            </li>
+            <li><strong>Abstract Factory Pattern (Spot and Pricing Families)</strong>:
+              <code>VehicleFamilyFactory</code> has <code>MotorcycleFamilyFactory</code>, <code>CarFamilyFactory</code> and <code>TruckFamilyFactory</code> implementations, and each creates a <code>ParkingSpot</code> of its own <code>SpotType</code> together with the <code>HourlyPricing</code> rate that belongs to it. <code>ParkingLot.provisionSpot</code> takes the family, adds the spot to a floor, and registers the pricing for that spot type, so checkout picks the fee rule from the spot that was used. See the <Link prefetch={false} href="/machine-coding/design-patterns/abstractfactory" className="content-internal-link">Abstract Factory</Link> page.
             </li>
             <li><strong>Singleton Pattern (ParkingLot)</strong>:
               Orchestrating state across distinct physical gates requires a single, concurrent source of truth (<code>ParkingLot</code>) to prevent overallocation or inconsistent occupancy counts.
@@ -892,7 +1062,7 @@ Parking Lot  ·  UML Class Diagram
               Resolves dynamic payment modes (Cash, Card, UPI) through a factory at checkout, which keeps the checkout controller decoupled from every concrete payment class.
             </li>
             <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle (OCP)</Link> (Pricing Rules)</strong>:
-              <code>ParkingLot</code> depends only on the <code>PricingStrategy</code> interface and accepts a new rule through <code>setPricingStrategy</code>, so a weekend surcharge or a seasonal rate adds a class and leaves the lot unchanged.
+              <code>ParkingLot</code> depends only on the <code>PricingStrategy</code> interface and accepts a new rule through <code>setPricingStrategy</code> as the fallback or through a new family, so a weekend surcharge or a seasonal rate adds a class and leaves the lot unchanged.
             </li>
             <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/liskovsubstitution" className="content-internal-link">Liskov Substitution Principle (LSP)</Link> (Vehicles and Payments)</strong>:
               <code>Motorcycle</code>, <code>Car</code> and <code>Truck</code> add nothing to <code>Vehicle</code>, and <code>CashPayment</code>, <code>CardPayment</code> and <code>UPIPayment</code> all honor <code>process()</code>, so checkout calls it without asking which payment it holds.
@@ -951,7 +1121,7 @@ Parking Lot  ·  UML Class Diagram
           <ol>
             <li>Vehicle arrives at Exit Gate and scans <code>Ticket</code>.</li>
             <li>System calculates duration: <code>duration = currentTime - entryTime</code>.</li>
-            <li>The active <code>PricingStrategy</code> calculates total fees.</li>
+            <li>The <code>PricingStrategy</code> registered for the occupied spot&rsquo;s <code>SpotType</code> calculates total fees, falling back to the lot&rsquo;s default strategy for a spot type with no family.</li>
             <li>The user selects a payment method, and the <code>PaymentFactory</code> resolves the concrete processor before issuing a checkout transaction.</li>
             <li>Upon success, the associated <code>ParkingSpot</code> is released, gate barrier raises, and a receipt prints.</li>
           </ol>
@@ -969,6 +1139,7 @@ Parking Lot  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Thread-Safe Spot Allocation</strong>: Use <code>synchronized</code> blocks on spot reservation methods in Java, or local Mutex locks in Python, wrapping both the availability check and the assignment inside a single atomic operation.</li>
+            <li><strong>Family Pricing Registry</strong>: the Java lot stores pricing in a <code>ConcurrentHashMap</code> and uses <code>putIfAbsent</code>, so concurrent provisioning of the same spot type keeps one rule. Provisioning normally happens at start-up, before gates open.</li>
             <li><strong>Atomic ID Generators</strong>: Ticket IDs are generated via <code>AtomicInteger</code> / lock-protected class counters to guarantee uniqueness across threads.</li>
             <li><strong>Concurrent Collections</strong>: Store active spot allocations in <code>ConcurrentHashMap</code> to prevent runtime crashes during read-heavy display status queries.</li>
           </ul>
@@ -1009,6 +1180,7 @@ Parking Lot  ·  UML Class Diagram
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleton" className="content-internal-link">Singleton</Link> keeps one authoritative <code>ParkingLot</code> so occupancy never forks across gates.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes <code>PricingStrategy</code> swappable at runtime.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> resolves the concrete <code>Payment</code> type at checkout.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/abstractfactory" className="content-internal-link">Abstract Factory</Link> creates a matching spot and pricing rule together through <code>VehicleFamilyFactory</code>.</li>
           </ul>
           <h3>Core Concepts</h3>
           <ul>

@@ -155,7 +155,7 @@ Broker           FIX GW         Order Router     Risk Engine      Sequencer     
   │                │                │                │                │                │── exec report ►│                │
   │◄───────────────│◄───────────────│────────────────│────────────────│────────────────│◄───────────────│── FIX to       │
   │  Fill confirm  │                │                │                │                │                │   buyer/seller │
-  │  (< 10μs e2e)  │                │                │                │                │                │                │
+  │  (<10μs match) │                │                │                │                │                │                │
   │                │                │                │                │                │                │ (async)        │
   │                │                │                │                │                │── book delta ──│───────────────►│
   │                │                │                │                │                │                │   Multicast UDP│

@@ -7,7 +7,7 @@ export const architectureAscii = `
 │  │  - Render game world                      │                         │
 │  │  - Capture player input                   │                         │
 │  │  - Client-side prediction                 │                         │
-│  │  - Interpolation for remote players       │                         │
+│  │  - Interpolate remote players (~66ms back)│                         │
 │  │  - Send inputs via UDP                    │                         │
 │  │  - Receive state via UDP                  │                         │
 │  └──────────────────────┬────────────────────┘                         │
@@ -26,27 +26,27 @@ export const architectureAscii = `
 │  │Matchmaker│  │ Lobby      │  │ Profile &  │  │ Leaderboard  │        │
 │  │ Service  │  │ Service    │  │ Inventory  │  │ Service      │        │
 │  │          │  │            │  │ Service    │  │              │        │
-│  │- Glicko-2│  │- Room CRUD │  │            │  │- Redis Sorted│        │
-│  │  rating  │  │- Ready up  │  │- PostgreSQL│  │  Sets        │        │
-│  │- Queue   │  │- Invite    │  │  player DB │  │- ZREVRANK    │        │
-│  │  by skill│  │  friends   │  │- Redis     │  │  for rank    │        │
-│  │- Widen   │  │- Transfer  │  │  session   │  │- Per-season  │        │
-│  │  search  │  │  to game   │  │  cache     │  │  leaderboard │        │
+│  │- Glicko-2│  │- Room CRUD │  │            │  │- Redis sorted│        │
+│  │  rating  │  │- Ready up  │  │- PostgreSQL│  │  set, ZADD   │        │
+│  │- Queue   │  │- Invite    │  │  player DB │  │  composite   │        │
+│  │  by skill│  │  friends   │  │- Redis     │  │  tie-break   │        │
+│  │- Widen   │  │- Transfer  │  │  session   │  │- ZREVRANK    │        │
+│  │  search  │  │  to game   │  │  cache     │  │  for rank    │        │
 │  │  over    │  │  server    │  │            │  │              │        │
 │  │  time    │  │            │  │            │  │              │        │
 │  └────┬─────┘  └────────────┘  └────────────┘  └──────────────┘        │
 │       │                                                                │
-│       │  Matched → allocate game server                                │
+│       │  Matched, so allocate a game server (Agones)                   │
 │       │                                                                │
 └───────│────────────────────────────────────────────────────────────────┘
         │
 ┌───────▼────────────────────────────────────────────────────────────────┐
-│              GAME SERVER LAYER (Stateful, Per-Session)                 │
+│     GAME SERVER LAYER (50K nodes, 10 sessions per node, 1 per core)    │
 │                                                                        │
 │  ┌──────────────────────────────────────────────────────────────┐      │
-│  │  Dedicated Game Server (one per game session)                │      │
+│  │  Game session (about 20 players, one simulation thread)      │      │
 │  │                                                              │      │
-│  │  Game Loop (30 ticks/sec = every 33ms):                      │      │
+│  │  Game loop (30 ticks/sec = 33ms budget, about 23ms used):    │      │
 │  │  ┌───────────────────────────────────────────────────────┐   │      │
 │  │  │  tick() {                                             │   │      │
 │  │  │    1. Receive all player inputs since last tick       │   │      │
@@ -63,22 +63,22 @@ export const architectureAscii = `
 │  │  └───────────────────────────────────────────────────────┘   │      │
 │  │                                                              │      │
 │  │  Networking:                                                 │      │
-│  │  - Input: UDP from clients (unreliable, fast)                │      │
-│  │  - State: UDP to clients (delta compressed)                  │      │
-│  │  - Reliable events: TCP/WS (kills, scores, chat)             │      │
+│  │  - Input: UDP from clients (~64 B datagrams)                 │      │
+│  │  - State: UDP to clients (~200 B delta datagrams)            │      │
+│  │  - Reliable events: acked layer on UDP (kills, scores)       │      │
 │  │                                                              │      │
 │  │  Anti-Cheat (server-authoritative):                          │      │
 │  │  - Client sends "I pressed W" NOT "I'm at position X"        │      │
 │  │  - Server simulates what pressing W does                     │      │
-│  │  - Mismatch → reject and correct client                      │      │
+│  │  - Mismatch: reject and correct the client                   │      │
 │  │  - ✅ Prevents: speed hacks, teleporting, infinite health    │      │
 │  │  - ❌ Harder: wallhack (only send visible player positions)  │      │
 │  └──────────────────────────────────────────────────────────────┘      │
 │                                                                        │
 │  Orchestration: Agones (K8s-native game server orchestrator)           │
-│  - Pool of "ready" servers (pre-warmed)                                │
-│  - Matchmaker requests → Agones allocates → returns address            │
-│  - Game ends → recycle server (terminate pod, start fresh)             │
+│  - Pool of Ready servers per cluster (under ~5K nodes each)            │
+│  - Matchmaker requests, Agones allocates and returns the address       │
+│  - Game ends, so the pod shuts down and a fresh one replaces it        │
 │                                                                        │
 └────────────────────────────────────────────────────────────────────────┘
 
@@ -91,7 +91,7 @@ export const architectureAscii = `
 │  │   results    │  │ - Match      │  │ - Matchmaking│  │ - ~5 MB   │   │
 │  │ - Events     │  │   history    │  │   queues     │  │   per 20  │   │
 │  │ - Anti-cheat │  │ - Inventory  │  │ - Leaderboard│  │   min game│   │
-│  │   reports    │  │ - Purchases  │  │ - Presence   │  │           │   │
+│  │   reports    │  │ - Purchases  │  │ - Checkpoint │  │           │   │
 │  └──────────────┘  └──────────────┘  └──────────────┘  └───────────┘   │
 │                                                                        │
 └────────────────────────────────────────────────────────────────────────┘

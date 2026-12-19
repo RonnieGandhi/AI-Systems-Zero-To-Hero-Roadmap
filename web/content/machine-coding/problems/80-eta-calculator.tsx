@@ -222,7 +222,7 @@ class RouteMonitor {
         this.etaEngine = etaEngine;
     }
 
-    public void startRoute(Route route, TransportMode mode, String destinationNodeId) {
+    public synchronized void startRoute(Route route, TransportMode mode, String destinationNodeId) {
         this.activeRoute = route;
         this.activeMode = mode;
         this.targetNodeId = destinationNodeId;
@@ -230,7 +230,7 @@ class RouteMonitor {
     }
 
     // Dynamic Deviation and Re-routing Pipeline
-    public Route processGPSUpdate(GeoPoint currentGPS) {
+    public synchronized Route processGPSUpdate(GeoPoint currentGPS) {
         if (activeRoute == null) return null;
 
         // Calculate minimum distance from GPS coordinate to nodes on planned route
@@ -735,15 +735,54 @@ export const content: ProblemContent = {
       "RouteMonitor",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`TransportMode` speed factors CAR 1.0, BIKE 2.0 and WALKING 6.0 plug into the same edge relaxation." },
-      { pattern: "State Machine", where: "`RouteMonitor` moves through On-Route, Deviated-Warning and Rerouting, driven by `deviationStartMs`." },
+      { pattern: "Lazy Evaluation", where: "`RoadEdge.getWeight(mode)` computes base time times live multiplier times the `TransportMode` factor only when Dijkstra relaxes the edge." },
+      { pattern: "Debounce Timer", where: "`RouteMonitor` stamps `deviationStartMs` on the first off-route reading and re-routes only once 10 seconds have passed." },
     ],
     keyIdea: "Keep one graph for every mode. `RoadEdge.getWeight(mode)` computes base time times live multiplier times mode factor on demand and returns infinity for a disallowed mode, so Dijkstra skips it and traffic changes need no rebuild.",
-    hazard: "One noisy GPS reading must not trigger a re-route. `RouteMonitor` starts a timer once the user is over 50m off the route, resets it on return, and re-routes only after 10 seconds. `liveMultiplier` is `volatile`.",
+    hazard: "One noisy GPS reading must not trigger a re-route. `RouteMonitor` starts a timer once the user is over 50m off the route, resets it on return, and re-routes only after 10 seconds. The monitor methods are `synchronized`.",
     extensions: [
       "Use A* with a Haversine lower bound from `GeoPoint.distanceTo` to expand fewer nodes on large graphs.",
       "Feed a rush-hour schedule into `liveMultiplier` so weights change by time of day.",
       "Add a transit mode as one more `TransportMode` factor plus allowed-mode entries on edges.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A traffic feed calls setLiveMultiplier on an edge while another thread is inside calculateFastestRoute. Is the answer wrong?",
+        answer: "It can be a mix. The liveMultiplier field is volatile, so the write is visible, but ETAEngine reads it edge by edge through RoadEdge.getWeight with no snapshot. A route can use the old value for one edge and the new value for the next. The result is still a real path with a plausible time, and the next search is consistent. If a stable answer matters, copy the multipliers into a versioned map at the start of each search. The cost is a copy per search.",
+        level: "senior",
+      },
+      {
+        question: "How do you test that RouteMonitor re-routes after ten seconds without actually waiting?",
+        answer: "processGPSUpdate calls System.currentTimeMillis directly, so a test cannot move time. I would inject a clock into RouteMonitor, defaulting to the system one, and use a fake that I advance by hand. Then send a GPS point sixty meters off the route, advance nine seconds and assert null, advance two more and assert a new Route. Add a second case where a near point resets deviationStartMs. A fake ETAEngine graph with two paths makes the new route easy to recognise.",
+        level: "senior",
+      },
+      {
+        question: "A highway segment is long and the user is on it, but the nodes are two kilometers apart. What does RouteMonitor do?",
+        answer: "It reports a false deviation. processGPSUpdate measures distance only to the nodes in activeRoute, so a driver in the middle of a long edge is far from every node and exceeds maxAllowedDeviationMeters. After ten seconds it re-routes for no reason. The fix is to measure distance from the GPS point to each route segment between consecutive nodes, using the stored location of each RoadNode. It costs more math per update, still linear in route length. Dense node spacing hides the bug in the demo.",
+        level: "staff",
+      },
+      {
+        question: "Operations wants to close a road completely. How do you model it without breaking Dijkstra?",
+        answer: "Do not use zero or a negative number in setLiveMultiplier, because weights below zero break the rule that makes ETAEngine correct, and a validation check should reject them. A closure needs its own signal. I would add a closed flag to RoadEdge that makes getWeight return Double.MAX_VALUE, the same value ETAEngine already treats as blocked and skips. That reuses the mode filter path with no change to the search. The failure mode is a closed bridge that leaves the target unreachable, so the engine returns null and the caller must handle it.",
+        level: "senior",
+      },
+      {
+        question: "The graph grows to a whole country and thousands of users ask for routes. What do you change in ETAEngine?",
+        answer: "Each call builds fresh HashMaps and a PriorityQueue and can expand most of the graph, so latency and garbage both grow. First step is A star using GeoPoint.distanceTo as the heuristic, divided by the fastest possible speed so it never overestimates. That bound must hold after traffic, so a multiplier below one would break it. Preprocessing such as contraction hierarchies speeds up queries but fixes weights, so live traffic needs a re-customization pass. I would also shard the graph by region.",
+        level: "staff",
+      },
+      {
+        question: "Every GPS tick finds the user off route and calculateFastestRoute returns null because the target became unreachable. What happens?",
+        answer: "After ten seconds, each later processGPSUpdate runs a full Dijkstra search again, because deviationStartMs is only cleared by startRoute or by returning to the path. The synchronized method holds this user's monitor during the search, so their updates queue up behind it. I would add a cooldown after a failed re-route and surface an unreachable state to the caller. The cost is a short delay before the next try. Other users are unaffected because each has their own RouteMonitor.",
+        level: "senior",
+      },
+      {
+        question: "We need one way streets, turn restrictions, and a time penalty at traffic lights. Which parts of the model move?",
+        answer: "One way is already natural, since RoadGraph.addEdge stores only the source adjacency list, so a two way street needs two RoadEdge objects. Turn restrictions and light delays depend on the previous edge, but ETAEngine keeps state per node id. I would change the Dijkstra state to the pair of incoming edge and node, and add a transition cost method to RoadGraph. The cost is a larger state space and predecessors that store edges. Without it, a banned turn can appear in the cheapest path.",
+        level: "staff",
+      },
     ],
   },
   title: "ETA Calculator",
@@ -794,7 +833,7 @@ ETA Calculator  ·  UML Class Diagram
                     └───────────────────────────────┬───────────────────────────────┘
                                                     │
                           ┌─────────────────────────┴──────────────────────────┬──────────────────────────────────────────────────────┐
-                          │ searches                                           │ weighted edges                                       │ tracks drift
+                          │ searches                                           │ weighted edges                                       │ used by
                           ▼                                                    ▼                                                      ▼
   ┌───────────────────────────────────────────────┐     ┌────────────────────────────────────────────┐     ┌────────────────────────────────────────────────────┐
   │                   RoadGraph                   │     │                  RoadEdge                  │     │                    RouteMonitor                    │
@@ -846,9 +885,9 @@ ETA Calculator  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Encapsulates travel mode formulas (Car, Bike, Walking) as independent, interchangeable speed adapters.</li>
-            <li><strong>State Machine Pattern</strong>: Tracks user deviation states (On-Route, Deviated-Warning, Rerouting).</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates graph generation, Dijkstra search algorithms, speed calculations, and deviation tracking.</li>
+            <li><strong>Lazy Evaluation</strong>: <code>RoadEdge.getWeight(mode)</code> computes the weight on demand from base time, live multiplier, and the mode factor held by the <code>TransportMode</code> enum, so one graph serves every mode.</li>
+            <li><strong>Debounce Timer</strong>: <code>RouteMonitor</code> keeps a single <code>deviationStartMs</code> timestamp. It is set on the first off-route reading, cleared on return, and a re-route fires only after the threshold elapses. This is a timer flag rather than a full State pattern with state classes.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>RoadGraph</code> stores the network, <code>ETAEngine</code> runs Dijkstra, <code>RoadEdge</code> computes weights, and <code>RouteMonitor</code> tracks deviation.</li>
           </ul>
         </div>
       ),
@@ -885,7 +924,7 @@ ETA Calculator  ·  UML Class Diagram
           <ol>
             <li><strong>Dijkstra Route Solving</strong>:
               <ol type="a">
-                <li>Initialize distances to all nodes as Infinity, and the start node as 0.</li>
+                <li>Record the start node at time 0. Any node without a recorded time counts as Infinity.</li>
                 <li>Add the start node to the priority queue.</li>
                 <li>For each node, iterate over outgoing edges. Skip edges that block the selected transport mode.</li>
                 <li>Calculate edge weights using traffic multipliers: <code>{"weight = baseTime * liveMultiplier * modeFactor"}</code>. Relax edges and update predecessors.</li>
@@ -895,7 +934,7 @@ ETA Calculator  ·  UML Class Diagram
               <ol type="a">
                 <li>Calculate the minimum distance between the user's current GPS coordinates and the planned route nodes using the Haversine formula.</li>
                 <li>If the user is within 50 meters of the path, reset the timer.</li>
-                <li>If they are further than 50 meters away, start the deviation timer. If they remain off-path for more than 10 seconds, trigger re-routing.</li>
+                <li>If they are further than 50 meters away, start the deviation timer. If a later update still finds them off-path at least 10 seconds after the timer started, trigger re-routing from the nearest route node.</li>
               </ol>
             </li>
           </ol>
@@ -909,11 +948,14 @@ ETA Calculator  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Ensuring routes remain accurate during concurrent updates:
+            Traffic updates and GPS updates can arrive while routes are being computed, so each piece of shared state has its own protection.
           </p>
           <ul>
-            <li><strong>Atomic Traffic Multipliers</strong>: Edges use volatile variables to ensure real-time traffic updates are immediately visible to active routing threads.</li>
-            <li><strong>Concurrent Graph Collections</strong>: Utilizes thread-safe copy-on-write lists and concurrent maps to prevent race conditions when updating the road network.</li>
+            <li><strong>Visible Traffic Multipliers</strong>: In Java <code>liveMultiplier</code> is <code>volatile</code>, so a traffic update is seen by the next edge relaxation on any thread. Python guards each edge with a <code>Lock</code>.</li>
+            <li><strong>Concurrent Graph Collections</strong>: Java keeps nodes in a <code>ConcurrentHashMap</code> and adjacency lists in <code>CopyOnWriteArrayList</code>, so a search iterating edges never sees a half-updated list. Python guards the graph with an <code>RLock</code>.</li>
+            <li><strong>Serialized Monitor Updates</strong>: <code>startRoute()</code> and <code>processGPSUpdate()</code> are <code>synchronized</code> in Java and take an <code>RLock</code> in Python, so the route, mode and deviation timer change together.</li>
+            <li><strong>TypeScript</strong>: The blueprint has no locks because JavaScript runs one update at a time on its event loop and nothing awaits inside these methods.</li>
+            <li><strong>Known Limitation</strong>: A route search reads each edge weight separately, so a traffic update that lands mid search can mix old and new weights in one result. The next search sees consistent data.</li>
           </ul>
         </div>
       ),
@@ -948,8 +990,7 @@ ETA Calculator  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates per-mode travel-time formulas.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models on-route, deviated, and re-routing phases.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates graph storage, search, weighting, and deviation tracking.</li>
           </ul>
         </div>
       ),

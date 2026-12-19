@@ -11,7 +11,7 @@ const tablePatterns = [
   {
     "pattern": "Strangler Fig Migration",
     "mechanic": "API gateways steer requests incrementally from old monolith code to new microservices.",
-    "role": "Ensures zero-downtime migrations and isolates rewrite risks."
+    "role": "Enables low-downtime, reversible migrations and isolates rewrite risks."
   },
   {
     "pattern": "Saga Orchestration",
@@ -69,7 +69,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Enabling incremental code migrations, maintaining atomic multi-service transactions, and guaranteeing reliable system integration streams.</p>
+              <p className="text-sm mt-1">Enabling incremental code migrations, coordinating multi-service transactions without distributed locks (sagas give eventual consistency, not atomicity), and guaranteeing reliable system integration streams.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -85,7 +85,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">Each pattern answers one question. Strangler answers how to migrate, saga answers how to keep a multi-service workflow consistent without distributed locks, and outbox answers how to update a database and publish an event without losing either one.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🌿 The Strangler Fig</p>
@@ -93,7 +93,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⚖️ Sagas & Compensations</p>
-              <p className="text-xs mt-1">Avoid locking distributed transactions. Run local updates instantly. On failure, fire undo actions in reverse chronological order.</p>
+              <p className="text-xs mt-1">Avoid locking distributed transactions. Each service commits its own local transaction. On failure, fire compensating actions (semantic undos such as a refund) in reverse order. Intermediate states are visible to others, since sagas lack isolation.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📬 Atomic Outbox Delivery</p>
@@ -138,10 +138,10 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <p className="text-sm">Walk three patterns as parallel paths. <strong>Strangler:</strong> the proxy routes traffic so new features go to the new service while the old monolith shrinks. <strong>Saga:</strong> choreographed or orchestrated steps with compensations on failure. <strong>Outbox:</strong> an atomic local write plus an outbox row, where a relay publishes to the bus for reliable at-least-once delivery.</p>
-          <h3 className="text-sm font-semibold mt-3">Diagram A: Strangler Fig and Saga</h3>
+          <h3 className="text-sm font-semibold mt-3">Diagram A: Strangler Fig, Saga, and Transactional Outbox</h3>
           <AsciiDiagram diagram={diagram1} />
-          <h3 className="text-sm font-semibold mt-3">Diagram B: Transactional Outbox (optional service mesh for mTLS only)</h3>
-          <p className="text-sm text-muted mb-2">The outbox diagram below is the critical path for reliable events. Service mesh sidecars (Envoy) are optional infrastructure for mTLS and observability, so mention them briefly and do not over-index unless the interviewer asks about zero-trust networking.</p>
+          <h3 className="text-sm font-semibold mt-3">Diagram B: Service mesh sidecar (optional, for mTLS only)</h3>
+          <p className="text-sm text-muted mb-2">Diagram A holds the three patterns, with the outbox as the critical path for reliable events. Service mesh sidecars (Envoy) are optional infrastructure for mTLS and observability, so mention them briefly and do not over-index unless the interviewer asks about zero-trust networking.</p>
           <AsciiDiagram diagram={diagram2} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
@@ -183,7 +183,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The Database Outbox Table Bloat</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> In high-throughput databases (thousands of writes/sec), if the background outbox event relay crashes, the local `outbox` table continues accumulating events rapidly, eventually bloating database disks and degrading queries.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Implement automated, high-speed purging or partition truncation of processed records (`WHERE published = true`) in the outbox table.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement automated, high-speed purging or partition truncation of processed records (`WHERE published = true`) in the outbox table. Because a relay can crash after publishing but before marking a row, delivery is at-least-once, so consumers must be idempotent (dedupe on the event id).</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">

@@ -35,9 +35,9 @@ class BoundingBox {
 
     public BoundingBox(List<Point> polygon) {
         double minLa = Double.MAX_VALUE;
-        double maxLa = Double.MIN_VALUE;
+        double maxLa = -Double.MAX_VALUE;
         double minLn = Double.MAX_VALUE;
-        double maxLn = Double.MIN_VALUE;
+        double maxLn = -Double.MAX_VALUE;
 
         for (Point p : polygon) {
             if (p.getLat() < minLa) minLa = p.getLat();
@@ -613,16 +613,55 @@ export const content: ProblemContent = {
       "EventType",
     ],
     patterns: [
-      { pattern: "Bounding Box Proxy", where: "`SpatialIndex.getCandidates()` rejects far zones with min and max lat and lng checks before any polygon math runs." },
-      { pattern: "State Transition Observer", where: "`GeofenceMonitor` turns raw location updates into ENTER and EXIT events per user." },
+      { pattern: "Two-Phase Filter", where: "`SpatialIndex.getCandidates()` rejects far zones with min and max lat and lng checks before `PointInPolygonTester` runs any polygon math." },
+      { pattern: "Set-Difference State Tracking", where: "`GeofenceMonitor` compares each user's previous and current zone sets to emit ENTER and EXIT events." },
       { pattern: "Single Responsibility", where: "Coordinates, bounding boxes, crossing geometry, index lookups and transition state each live in their own class." },
     ],
     keyIdea: "Layer the work. A bounding box rejects most zones for free, ray casting with the even-odd rule decides exact containment for the few candidates, and ENTER and EXIT fall out of a set difference between a user's previous and current zones.",
-    hazard: "A zone added mid-query corrupting the index, or two updates for one user producing wrong transitions. `SpatialIndex` methods and `updateLocation()` are `synchronized`, and active zones sit in a `ConcurrentHashMap`.",
+    hazard: "A zone added mid-query corrupting the index, or two updates for one user producing wrong transitions. Java `SpatialIndex` methods and `updateLocation()` are `synchronized`, and Python locks the same spots.",
     extensions: [
       "Replace the linear zone scan in `getCandidates()` with a grid or R-tree so lookup is sublinear in zone count.",
       "Dwell time: fire ENTER only after a user stays inside a zone for N seconds, which absorbs GPS jitter at the boundary.",
       "Circular zones with a radius via another containment test behind the same `contains()` signature.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "An admin deletes a zone while users are standing inside it. What do those users see?",
+        answer: "SpatialIndex.removeZone only edits the zone list and never touches userActiveZonesMap in GeofenceMonitor. On the next updateLocation for each user, getCandidates no longer returns that zone, so newActiveZones lacks it while previousActiveZones still has it. The monitor emits an EXIT event for a zone that was deleted, not left. Adding a zone behaves the same way and sends a surprise ENTER. If that is wrong for the product, give the monitor a removal hook that clears the id from every set, or tag such events.",
+        level: "senior",
+      },
+      {
+        question: "How would you test PointInPolygonTester so that boundary bugs show up?",
+        answer: "Use plain data and no clock. A square zone gives the demo case, where 5,5 is outside and 15,15 is inside. Then add a concave L shaped GeoZone, with a point inside its bounding box but in the notch, to prove the bounding box is only a filter and ray casting decides. Add a point on an edge and a point level with a vertex, which the half open comparison on viy and vjy handles. Finally replay a path through GeofenceMonitor and assert the exact sequence of ENTER and EXIT events.",
+        level: "senior",
+      },
+      {
+        question: "The system holds fifty thousand zones and thousands of users send updates every few seconds. Where does it hurt first?",
+        answer: "SpatialIndex.getCandidates scans every zone in a linear loop while holding the index lock, and updateLocation holds the monitor lock around it, so all users queue behind each other. I would replace the list with a grid or R tree and give readers an immutable snapshot, swapped atomically when addZone or removeZone runs, so queries take no lock. The monitor lock can become one per user. The cost is rebuilding the snapshot on each zone change, which is fine because zone edits are rare.",
+        level: "staff",
+      },
+      {
+        question: "GPS jitter at a boundary makes a parked user flip between inside and outside. How do you stop the event storm?",
+        answer: "GeofenceMonitor only stores a Set of zone ids per user, so it has no memory of when anything happened. I would store a small state per user and zone, including the time of the first reading on the new side, and emit ENTER or EXIT only after a dwell period such as ten seconds, the same idea as a debounce. The clock must be injected so tests can advance it. The cost is delayed events, and a very short visit never fires. A distance buffer around the edge is another option.",
+        level: "senior",
+      },
+      {
+        question: "Why does updateLocation return a List of GeofenceEvent instead of calling listeners?",
+        answer: "The method is synchronized, so a listener callback would run foreign code while the monitor lock is held. A slow or re entrant listener would block every user, or deadlock if it called back in. Returning the list keeps the lock short and makes tests simple, since you just assert the list. The caller then publishes. The tradeoff is that state is already updated when the method returns, so a caller crash after that loses the events. A queue or outbox fixes it.",
+        level: "senior",
+      },
+      {
+        question: "A delivery zone crosses the antimeridian, with vertices at longitude 179 and minus 179. What breaks?",
+        answer: "Everything geometric. BoundingBox takes min and max longitude, so it spans almost the whole world, and PointInPolygonTester treats the edge from 179 to minus 179 as a long planar line across the map. A point at longitude 0 can then test as inside. The fix is to shift such a zone into a zero to 360 longitude range together with the incoming points, or to split it into two GeoZone parts that share one zoneId and merge their results in the monitor. The cost is extra handling in the index.",
+        level: "staff",
+      },
+      {
+        question: "The monitor must run on many nodes and survive a restart. What happens to userActiveZonesMap?",
+        answer: "It lives in one JVM, so a restart empties it. The next updateLocation for a user inside a zone then emits a false ENTER, because the previous set is empty. For many nodes, route each userId to the same node by consistent hashing or a queue key, so one place owns that user's diff and event order. Zones can be replicated to every node. Persist the active set per user, with a write after each change, and accept a possible duplicate event after a crash, so consumers must be idempotent.",
+        level: "staff",
+      },
     ],
   },
   title: "Geofencing Library",
@@ -730,8 +769,8 @@ Geofencing Library  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Proxy Pattern (Bounding Box Guard)</strong>: acts as a fast check proxy in front of the ray-casting algorithm, bypassing expensive mathematical calculations for distant polygons.</li>
-            <li><strong>State Transition Observer Pattern</strong>: Listens for location coordinates and translates changes into geofence crossings.</li>
+            <li><strong>Two-Phase Filter (Bounding Box Guard)</strong>: A cheap bounding-box check runs in front of the ray-casting algorithm, so expensive math is skipped for distant polygons. It is a plain pre-filter inside <code>SpatialIndex</code>, not a Proxy object.</li>
+            <li><strong>Set-Difference State Tracking</strong>: <code>GeofenceMonitor</code> remembers each user's last zone set and turns changes into ENTER and EXIT events. It returns the events to the caller, so there are no observers or listeners.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates coordinates representation, polygon bounding boxes, crossing geometry, index lookups, and lifecycle state changes.</li>
           </ul>
         </div>
@@ -749,7 +788,7 @@ Geofencing Library  ·  UML Class Diagram
           <h3>Ray Casting For Exact Containment</h3>
           <p>For each surviving candidate the tester casts a horizontal ray from the point and counts how many polygon edges it crosses. An odd number of crossings means the point is inside, even means outside, which is the classic even-odd rule. This handles concave and oddly shaped zones that a simple distance check cannot, and it runs in time proportional to the polygon's edges.</p>
           <h3>Events From A Set Difference</h3>
-          <p>Containment alone is not enough; users want to know when they cross a boundary. The monitor keeps the set of zones a user was last inside and compares it with the freshly computed set. Zones newly present fire an enter event, zones newly absent fire an exit, and unchanged zones stay silent. Modeling transitions as a set difference makes enter and exit fall out naturally with no special casing.</p>
+          <p>Containment alone is not enough because users want to know when they cross a boundary. The monitor keeps the set of zones a user was last inside and compares it with the freshly computed set. Zones newly present fire an enter event, zones newly absent fire an exit, and unchanged zones stay silent. Modeling transitions as a set difference makes enter and exit fall out naturally with no special casing.</p>
           <ol>
             <li>Reject far zones using bounding-box comparisons.</li>
             <li>Ray cast against each candidate and apply the even-odd rule.</li>
@@ -777,7 +816,7 @@ Geofencing Library  ·  UML Class Diagram
               <ol type="a">
                 <li>Cast a horizontal ray to the right from the test point.</li>
                 <li>For each polygon edge, check if the ray intersects the segment.</li>
-                <li>Tally intersections: if the total number of crossings is odd, the point is inside the polygon; if even, it is outside.</li>
+                <li>Tally intersections: if the total number of crossings is odd, the point is inside the polygon, and if even, it is outside.</li>
               </ol>
             </li>
             <li><strong>Zone Transition Eviction</strong>:
@@ -797,11 +836,13 @@ Geofencing Library  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Handling spatial indexing under dynamic, multi-threaded zone additions and updates:
+            Zones can be added or removed while device updates are being processed, so both the index and the per-user state need protection.
           </p>
           <ul>
-            <li><strong>Thread-Safe Indexing</strong>: Enforces strict synchronization boundaries around spatial zone registries, preventing index corruption during query sweeps.</li>
-            <li><strong>Concurrent State Lookups</strong>: Utilizes thread-safe memory stores for tracking active user locations, ensuring multiple incoming device updates do not conflict.</li>
+            <li><strong>Thread-Safe Indexing</strong>: In Java every <code>SpatialIndex</code> method is <code>synchronized</code>, so a query never sees a half-modified zone list. Python guards the same methods with a <code>Lock</code>.</li>
+            <li><strong>Serialized State Updates</strong>: <code>updateLocation()</code> is <code>synchronized</code> in Java and takes an <code>RLock</code> in Python, so two updates for one user cannot interleave their read of the previous set and write of the new one. The Java map is a <code>ConcurrentHashMap</code>, although the method lock is what makes the diff atomic.</li>
+            <li><strong>TypeScript</strong>: The blueprint has no locks because JavaScript runs one update at a time on its event loop, and the update code never awaits.</li>
+            <li><strong>Known Limitation</strong>: One lock covers all users, so updates for different users are serialized. A per-user lock or striped lock would remove that bottleneck.</li>
           </ul>
         </div>
       ),
@@ -836,7 +877,7 @@ Geofencing Library  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> isolates the containment test behind a clean boundary.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> is the natural extension if you add circular zones behind the same containment signature.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates indexing, geometry, and event tracking.</li>
           </ul>
         </div>

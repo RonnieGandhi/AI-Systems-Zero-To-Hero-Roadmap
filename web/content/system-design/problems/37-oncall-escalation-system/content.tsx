@@ -6,18 +6,21 @@ import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Alerts / day (normal)", calculation: "Given (steady state operations)", value: "10,000" },
+  { metric: "Alerts / day (normal)", calculation: "Given, spread over all teams (most teams page rarely)", value: "10,000" },
+  { metric: "Alerts / min (avg)", calculation: "10,000 ÷ 1,440", value: "~6.9" },
   { metric: "Alerts / sec (avg)", calculation: "10,000 ÷ 86,400", value: "~0.12" },
-  { metric: "Alerts / sec (cascade peak)", calculation: "100K alerts/min ÷ 60, before grouping", value: "~1,667 ungrouped alerts per second. The design target is well under 1 effective page per second for a single correlated storm after deduplication and grouping" },
-  { metric: "Active On-Call Schedules", calculation: "Derived", value: "50,000 teams" },
-  { metric: "Initial notifications / day", calculation: "10K alerts x ~2.5 channels avg", value: "~25,000" },
+  { metric: "Alerts / sec (cascade peak)", calculation: "100K alerts/min ÷ 60, before grouping. That is about 14,400 times the average rate", value: "~1,667" },
+  { metric: "Pages / sec (cascade peak)", calculation: "Design target for one correlated storm after deduplication and grouping. A modeled target, not a guarantee", value: "< 1" },
+  { metric: "Active On-Call Schedules", calculation: "Given, one schedule per team", value: "50,000 teams" },
+  { metric: "Escalation timers open at once", calculation: "Only unacknowledged, unresolved alerts hold a timer, so thousands at most in a storm", value: "~thousands" },
+  { metric: "Initial notifications / day", calculation: "10K alerts x ~2.5 channels avg, an upper bound because grouping lowers it", value: "~25,000" },
   { metric: "Escalations / day", calculation: "~5% of alerts reach L1+", value: "~500" },
 ];
 
 const timerComparisonHeaders = ["Approach", "Precision", "Durability", "DB Load", "Complexity"];
 const timerComparisonRows = [
-  { "Approach": "Redis Sorted Set ⭐", "Precision": "~100 ms target with 100 ms polling", "Durability": "Volatile execution index. PostgreSQL stores durable escalation state and timers can be rebuilt after Redis loss", "DB Load": "Extremely Low", "Complexity": "Low" },
-  { "Approach": "Database Polling", "Precision": "Low (bounded by polling frequency)", "Durability": "High", "DB Load": "High (frequent sequential queries)", "Complexity": "Low" },
+  { "Approach": "Redis Sorted Set ⭐", "Precision": "~100 ms target with 100 ms polling", "Durability": "Volatile execution index. PostgreSQL stores durable escalation state and timers can be rebuilt after Redis loss", "DB Load": "None for polling", "Complexity": "Low" },
+  { "Approach": "Database Polling", "Precision": "Bounded by the polling interval, and 1 second is acceptable here", "Durability": "High", "DB Load": "Low at this volume with a partial index on next_action_at and SKIP LOCKED, but heavy at millions of timers", "Complexity": "Low" },
   { "Approach": "Kafka Delayed Messages", "Precision": "Low (requires bucketed queues)", "Durability": "High", "DB Load": "None", "Complexity": "High" }
 ];
 
@@ -74,6 +77,7 @@ const groupingComparisonRows = [
 const scaleDerivationYaml = `# Capacity Math and Peak Volume Projections
 steady_state_traffic:
   daily_alerts: 10000 alerts per day
+  average_alerts_per_minute: 10000 / 1440 ≈ 6.9
   average_ingestion_qps: 10000 / 86400 ≈ 0.12 alerts per second
   active_schedules: 50000 teams
   daily_notifications: 10000 alerts * 2.5 channels average ≈ 25000 notifications per day
@@ -90,6 +94,8 @@ const timelineYaml = `team_alert_lifecycle:
     level_0:
       target: "Primary on call (Alice)"
       channels: ["push", "sms"]
+      renotify: # P0 and P1 only, a voice call if the first two channels produced no ack
+        - { after_seconds: 120, channels: ["voice_call"] }
       ack_timeout_seconds: 300 # 5 minutes
     level_1:
       target: "Secondary on call (Bob)"
@@ -102,9 +108,11 @@ const timelineYaml = `team_alert_lifecycle:
     level_3:
       target: "VP of Engineering (Dave)"
       channels: ["voice_call", "sms"]
+      repeat_every_seconds: 900 # no further level exists, so re-page Dave every 15 minutes until acknowledged
 
   execution_trace:
     t0_00: "Alert ingested and dispatched to Alice via Push and SMS"
+    t2_00: "No ACK from Alice yet, so a voice call is added at level 0"
     t5_00: "No ACK received from Alice, escalating to Level 1 and dispatching to Bob via Push, SMS, and Voice"
     t15_00: "No ACK received from Bob, escalating to Level 2 and dispatching to Carol via Voice"
     t30_00: "No ACK received from Carol, escalating to Level 3 and dispatching to Dave via Voice and SMS"
@@ -164,7 +172,8 @@ const groupingExplanation = `alert_grouping_and_deduplication:
     without_grouping: "Cascading outage causes 500 downstream microservices to fire alerts, overwhelming on call with alarm fatigue"
 
   sliding_window_strategy:
-    window_duration_seconds: 300 # 5 minute sliding correlation window
+    initial_batch_seconds: 30 # P2 and P3 wait 30 to 60 seconds before the first page, like Alertmanager's group_wait of 30 seconds
+    window_duration_seconds: 300 # 5 minute sliding correlation window (Alertmanager's default group_interval is also 5 minutes, but it paces updates to an open group and is not a correlation window)
     emergency_bypass: "P0 and P1 notifications dispatch immediately"
     correlation_after: "Correlation continues in parallel so later related alerts can be consolidated"
     correlation_keys:
@@ -262,7 +271,7 @@ execution_paths:
   synchronous_path: Webhook Ingest -> Authenticate and normalize -> Advisory dedup check in Redis -> Validate the active incident in PostgreSQL on cache hit or miss -> Persist PostgreSQL alert state and outbox row atomically -> HTTP 202 Accepted
   asynchronous_path: PostgreSQL CDC/outbox -> alert-events -> Alert Grouper -> grouped-alerts -> Schedule Router -> escalation-actions -> Escalation Timers in Redis ZSET -> Notification Router -> provider callbacks -> notification-events
   urgent_path: alert-events -> Urgent Router for P0/P1 -> urgent-alerts -> Schedule Router -> escalation-actions, while normal correlation continues independently
-  dead_letter_queue: "Failed events move to alert-events-dlq or grouped-alerts-dlq after 3 retries. Operators can replay a DLQ event after the root cause is fixed because the original source event ID remains the idempotency key. A separate lag alert pages if consumer lag exceeds 30 seconds."`;
+  dead_letter_queue: "Failed events move to alert-events-dlq or grouped-alerts-dlq after 3 retries. Operators can replay a DLQ event after the root cause is fixed because the original source event ID remains the idempotency key. A separate lag alert pages if lag on urgent-alerts exceeds 10 seconds or on any other topic exceeds 30 seconds, because the end to end budget is 30 seconds."`;
 
 const oncallApiSignatures = `// Core API Interface Contracts for On-Call Escalation Engine
 interface IngestAlertRequest {
@@ -494,7 +503,7 @@ Response: 200 OK
   "coverage_status": "covered"
 }`;
 
-const commonApiErrors = buildApiErrors(["auth", "queue"], [
+const commonApiErrors = buildApiErrors([], [
   "401 Unauthorized: webhook signature, integration token, or authentication credentials are invalid",
   "404 Not Found: requested alert_id, team_id, or schedule_id does not exist",
   "409 Conflict: alert state, expected version, or schedule override is stale because another operation changed it first",
@@ -728,7 +737,8 @@ WHERE alert_id = 'alert-9912'
 const alertStormCode = `alert_storm_mitigation_hierarchy:
   stage_1_ingestion_deduplication:
     mechanism: "Deterministic SHA-256 fingerprint from normalized team_id + alert_name + service + severity + priority + sorted labels"
-    action: "If an active alert exists with that key and priority, increment the occurrence counter and merge the payload instead of paging"
+    action: "If an active alert exists with that key and priority, record the event in alert_events and count the repeat instead of paging. The count is a Redis counter flushed to occurrence_count every 5 seconds, so one hot fingerprint at 1,667 events per second does not serialize on a single row lock"
+    window: "Deduplication lasts as long as the alert is active, not for 5 minutes. A repeat firing after the alert resolved is a new incident"
     storage: "Redis key alert:dedup:{team_id}:{fingerprint} with a 5 minute TTL as an advisory cache. A Redis hit only accelerates the lookup and never suppresses an alert without authoritative PostgreSQL validation. The PostgreSQL active-alert uniqueness constraint remains authoritative"
 
   stage_2_sliding_window_grouping:
@@ -741,8 +751,8 @@ const alertStormCode = `alert_storm_mitigation_hierarchy:
 
   stage_4_personal_rate_limiting:
     mechanism: "Token bucket per responder device"
-    limit: "Maximum 10 pages per hour per responder"
-    overflow: "Excess non-P0 alerts queue into hourly email summaries"`;
+    limit: "Maximum 10 pages per hour per responder, applied to P2 and P3 only"
+    overflow: "Excess P2 and P3 alerts queue into hourly email summaries. P0 and P1 are never rate limited per responder, they only face a high global guardrail"`;
 
 const scheduleGapCode = `schedule_gap_detection_and_fallback:
   scenario:
@@ -799,18 +809,18 @@ const overrideExplanation = `schedule_override_resolution:
     step_3: "If schedule is unassigned, trigger fallback escalation ladder to team management"`;
 
 const fiveNinesExplanation = `five_nines_availability_architecture:
-  target_slo: "99.999% availability (maximum 5.26 minutes of downtime per calendar year)"
+  target_slo: "99.999% availability (about 5.26 minutes of downtime per year, since 525,600 minutes x 0.001% = 5.26)"
 
   architectural_pillars:
     active_active_multi_region:
       topology: "Dual-region hot deployment across us-east-1 and eu-west-1 with active active stateless ingress and workers"
-      database: "Each team schedule has a home write region with synchronous replication within its failure domain and tested cross-region replication for disaster recovery"
+      database: "Each team has a home region whose PostgreSQL primary has a synchronous standby in another zone. Cross-region replication is asynchronous, so a whole-region loss can lose the last second or so of state. Monitoring sources retry webhooks until they receive 202, and the other region accepts new alerts for the team after failover"
       fencing: "A monotonically increasing schedule ownership epoch fences stale regional writers after failover so only the current owner can commit schedule changes"
 
     provider_redundancy:
-      push_gateways: "Dual delivery pipelines across Apple APNs and Google FCM"
-      sms_gateways: "Primary dispatch via Twilio with automatic failover to MessageBird or Sinch on latency spike"
-      voice_calls: "Primary routing via Twilio Voice with automatic failover to Vonage or Nexmo"
+      push_gateways: "APNs serves iOS and FCM serves Android, so they are not substitutes for each other. Push redundancy comes from also sending SMS and voice"
+      sms_gateways: "Primary dispatch via Twilio with automatic failover to a second SMS provider such as Bird (formerly MessageBird) or Sinch on latency spike"
+      voice_calls: "Primary routing via Twilio Voice with automatic failover to Vonage"
 
     chaos_engineering:
       validation: "Automated chaos drills periodically sever regional links, fail the active schedule region, and simulate telecom blackouts to verify alert continuity and failover behavior"`;
@@ -882,175 +892,191 @@ export const content: ProblemContent = {
     slug: "37-oncall-escalation-system",
     targetLevel: "senior",
     sheetGuidance: {
-      arch25: "Ingest alerts, deduplicate and group related signals, route to the active on call schedule, dispatch multi channel notifications, monitor acknowledgment timeouts, and escalate if unacknowledged. Mirror Datadog and Prometheus Alertmanager notification separation.",
-      arch50: "Add schedule overrides, maintenance silences, incident correlation, and durable notification queues.",
-      arch75: "Staff level: 100K alerts per minute during cascading outages, deduplication state machine, and ensuring the paging path never fails when monitoring systems crash."
+      arch25: "Ingest signed alert webhooks, store the alert and an outbox row in one PostgreSQL transaction, return 202, and page the on-call responder from the active schedule. Cover the escalation ladder with its 5, 10 and 15 minute timeouts, deduplication by fingerprint, and a compare-and-swap acknowledge.",
+      arch50: "Add the Redis sorted set timer index with PostgreSQL as the source of truth, schedule overrides and gap handling, maintenance silences, and the grouping layers that turn 100K alerts per minute into under 1 page per second.",
+      arch75: "Go to staff depth with the 30 second dispatch budget, provider failure and unknown delivery state, the 99.999% paging path with region fencing and an external dead man's switch, and what breaks first at 10x.",
     },
     preamble: {
-      prompt: "Design an on call escalation system like PagerDuty. Ingest alerts from monitoring systems, route to the right on call engineer via schedules and escalation policies, notify across channels, and escalate if unacknowledged.",
+      prompt: "Design an on-call escalation system like PagerDuty. Monitoring tools post alerts by webhook, 10,000 per day normally and up to 100,000 per minute in a cascading outage. The system resolves who is on call for 50,000 teams, pages them by push, SMS and voice, escalates through a ladder when nobody acknowledges, and must stay available at 99.999% even when the monitoring stack is failing.",
       clarifyingQuestions: [
         {
-          question: "Alert volume during steady state vs cascading outage peak?",
-          why: "A peak rate of 100,000 alerts per minute during site wide incidents necessitates aggressive grouping and deduplication because the system cannot page responders for every raw event."
+          question: "What is the alert rate in a normal day against a cascading outage?",
+          why: "10,000 alerts per day is about 0.12 per second, but a storm reaches 100K per minute, about 1,667 per second, which is 14,400 times the average. The design must be sized for the storm and must collapse it into under 1 page per second, because a human cannot act on 1,667 pages.",
         },
         {
-          question: "Acknowledgment timeout and escalation chain depth?",
-          why: "A standard progression starts with a 5 minute timeout for the primary on call, advances to a 10 minute timeout for the secondary on call, and then escalates to the engineering manager, which drives the state machine timers."
+          question: "How long does each level wait for an acknowledgment, and what happens after the last level?",
+          why: "A 5 minute primary, 10 minute secondary and 15 minute manager timeout put the VP page at the 30 minute mark. We also need a rule after the last level, which here re-pages every 15 minutes until someone acknowledges.",
         },
         {
-          question: "Notification channels and delivery guarantees?",
-          why: "SMS, voice, and push notifications have varying latency characteristics, requiring a durable queue to buffer dispatches if downstream APIs experience outages."
+          question: "Which channels are required, and may a page be sent twice?",
+          why: "Push, SMS and voice have different latency and failure modes, and providers do not give exactly-once delivery. We choose at-least-once dispatch with idempotency keys, so a rare duplicate page is acceptable and a lost page is not.",
         },
         {
-          question: "Schedule complexity including weekly rotations, overrides, and follow the sun coverage?",
-          why: "Timezone conversions and daylight saving transitions invalidate naive cron-based schedule calculations."
-        }
+          question: "Do P0 and P1 pages wait for grouping?",
+          why: "If the first page waits for a 30 to 60 second grouping window, the 30 second dispatch target fails. P0 and P1 bypass grouping and correlation continues in the background, while P2 and P3 wait.",
+        },
+        {
+          question: "Do we run the monitoring that sends the alerts?",
+          why: "If not, we must detect when a source goes silent, since a dead monitoring stack sends no alerts at all. That requires a heartbeat or dead man's switch checked from outside the paging path.",
+        },
       ],
       inScope: [
-        "Escalation policy state machine",
-        "Schedule management",
-        "Acknowledgment timeout",
-        "Multi-channel alert",
-        "Capacity estimation with shown math"
+        "Webhook ingestion with authentication, replay protection and idempotency",
+        "Deduplication by fingerprint and grouping of related alerts into incidents",
+        "On-call schedules with rotations, overrides and gap handling",
+        "Escalation ladder with durable timers, and compare-and-swap acknowledge",
+        "Push, SMS and voice dispatch with provider failover and reconciliation",
+        "Maintenance silences and the 99.999% paging path",
       ],
       outOfScope: [
-        "Full incident management war-room UI",
-        "Building a single monitoring tool vs integrating with upstream systems",
-        "Log search and distributed trace analysis"
+        "Alert rule evaluation, which is covered in Distributed Metrics Aggregation",
+        "Full incident management war-room UI and chat integrations",
+        "Log search and distributed trace analysis",
+        "Building the monitoring tool itself",
       ],
       assumptions: [
-        "10,000 alerts per day under normal operation, bursting to 100,000 alerts per minute during cascading outages",
-        "99.999% availability for the paging path because an outage in alerting causes site incidents to go unnoticed",
-        "First provider dispatch attempt from ingestion within 30 seconds at p99. Final device delivery remains provider dependent",
-        "A 5 minute deduplication window per incident fingerprint and priority"
-      ]
+        "10,000 alerts per day across 50,000 teams, with a storm peak of 100,000 alerts per minute (about 1,667 per second) before grouping",
+        "Escalation ladder with 5, 10 and 15 minute acknowledgment timeouts, so the fourth level is paged at 30 minutes",
+        "First provider dispatch within 30 seconds at p99 for P0 and P1, with final device delivery depending on the provider",
+        "Deduplication lasts while an alert is active, and the Redis fingerprint cache and the correlation window are both 5 minutes",
+        "99.999% availability for the paging path, which is about 5.26 minutes of downtime per year",
+      ],
     },
     probes: [
       {
-        question: "How does the escalation policy state machine work?",
-        answer: "When an alert arrives with a service identifier, severity level, normalized priority, and labels, the router matches it to an escalation policy, such as mapping checkout service critical alarms to priority P1. The alert transitions through discrete states starting at TRIGGERED, moving to NOTIFIED_PRIMARY, and advancing to ACKNOWLEDGED if confirmed within five minutes, or ESCALATED_SECONDARY if unacknowledged, until reaching RESOLVED. Every transition is persisted in the append only alert_events table with an immutable timestamp. The incident captures the selected escalation policy and policy version so later policy edits do not silently change an active escalation. The same transaction writes the alert event and outbox row, allowing the post incident timeline and MTTA / MTTR metrics to be reconstructed without depending on provider callbacks. Every accepted source event is retained in the immutable alert event history, while duplicate source event identifiers are deduplicated by a database uniqueness constraint and return the existing alert result. If an alert remains unacknowledged at the five minute mark, the engine dispatches notifications to the next responder in the ladder across their configured channels. A resolved source event or an authorized manual resolve follows the same transactional state transition path and cancels pending escalation actions. The normalized priority maps to communication tiers. P1 triggers phone calls and SMS messages, whereas P3 routes exclusively to Slack. The state machine is idempotent because the source event identifier prevents replayed webhooks from creating duplicate incidents, while repeated alert fingerprints update the existing active incident during the configured deduplication window. The stored source event time prevents a late resolved event from overwriting a newer firing state or a late firing event from reopening an already resolved incident without an explicit new source event.",
-        level: "senior"
+        question: "Monitoring tools retry webhooks and fire the same alert every minute. How do you avoid duplicate pages?",
+        answer: "There are three layers. First, source_event_id has a unique index on alert_events, so a retried webhook returns the original result with 202 and creates nothing. Second, the fingerprint (team, dedup_key, priority) has a partial unique index on active alerts, so a repeated firing finds the existing alert and only records the event and counts the repeat. Third, a Redis key with a 5 minute TTL answers the common case quickly, but a Redis hit alone never suppresses a page, because the database decides. The dedup lasts as long as the alert is active, so a firing after resolve is a new incident that pages again. The failure mode is a wrong fingerprint, where too coarse hides a distinct problem and too fine pages twice, so priority is part of the key and a move to P0 pages as a new alert.",
+        level: "senior",
       },
       {
-        question: "How do on call schedules handle rotations and overrides?",
-        answer: "An on call schedule consists of layered rotations, such as a primary weekly rotation and a secondary daily rotation. PostgreSQL stores base rotation definitions plus materialized schedule assignments with the schedule identifier, user identifier, layer, priority, start timestamp, end timestamp, and schedule version. Determining the current on call responder uses an indexed timestamp-range query against those assignments, with overrides taking precedence for the matching time window. All timestamps are stored in UTC and rendered in local time using timezone-aware libraries to prevent daylight saving errors. For global teams, follow the sun schedules configure three eight-hour shift layers across geographical regions. The active responder is cached in Redis with a 60-second TTL to accelerate the hot evaluation path on every incoming alert. Cache entries carry the schedule version, and schedule changes publish invalidations so stale assignments are not reused. Critical pages revalidate the effective assignment and schedule version against the authoritative database before provider dispatch. Materialized schedule assignments keep the database query bounded and indexed for arbitrary point in time lookups. A background scheduler materializes future assignments and continuously checks for coverage gaps.",
-        level: "senior"
+        question: "How do you fire the escalation exactly 5 minutes after the first page and survive a crash?",
+        answer: "PostgreSQL stores the state and next_action_at for each open alert, and a Redis sorted set indexes the timers with the due time as the score and alert_id:level as the member. Workers poll ZRANGEBYSCORE about every 100 ms and take a 5 second lease with SET NX before acting, then revalidate in PostgreSQL that the escalation is still due. They dispatch under a stable idempotency key and only then remove the timer. If Redis is lost, we rebuild the index from the partial index on next_action_at, and only unacknowledged alerts hold a timer, so that is thousands of rows. If a worker dies after the lease starts, the lease expires and another worker fires the same key, so the worst case is a repeated provider call, not a missed page. At this volume a polled SKIP LOCKED query would also work, and Redis is chosen for sub-second precision.",
+        level: "senior",
       },
       {
-        question: "ACK timeout: what if an engineer's phone is set to silent?",
-        answer: "The system deploys a multi channel waterfall strategy that starts with a push notification, sends an SMS at thirty seconds, and triggers an interactive voice call at two minutes if still unacknowledged. Voice calls often provide stronger attention than app notifications, but device settings can still suppress or redirect calls. Each channel monitors delivery through provider webhooks. The escalation timer starts when the notification is accepted for dispatch rather than when the original alert is ingested. The responder can acknowledge through the mobile application, an SMS reply, or an interactive phone keypress. If the primary responder has not acknowledged by the five minute deadline, the system escalates to the secondary on call engineer without resolving the primary incident. Engineers can also acknowledge with a snooze duration, which suppresses repeat notifications for one hour unless alert severity escalates.",
-        level: "senior"
+        question: "Alice acknowledges at the same moment the timer worker is paging Bob. Who wins?",
+        answer: "The acknowledge is a compare-and-swap UPDATE on status and version. If it affects one row, Alice wins, the version increments, and the handler removes the timer with ZREM. The removal is best effort, so the worker also rechecks the alert state in PostgreSQL right before the provider call and skips the page if it is acknowledged. A narrow window remains between that check and the provider call, where Bob can still get a page that arrives just after Alice's acknowledge, and we accept that because the opposite error, a missed page, is far worse. A second acknowledger sees zero rows updated, gets 409, and a retry with the new version returns already_acknowledged. The same compare-and-swap protects resolve and snooze.",
+        level: "senior",
       },
       {
-        question: "How do you prevent 100 pages for one cascading outage?",
-        answer: "The platform applies multi stage noise reduction. P0 and P1 alerts use the urgent lane immediately. For lower priorities, a 30 to 60 second microbatch reduces duplicate pages during the initial burst. Second, a sliding five minute correlation window keeps the incident grouped while related alerts continue arriving. Third, deduplication maintains state so repeated monitoring evaluations do not create duplicate pages. Fourth, maintenance windows suppress matching alerts during scheduled deployments. Fifth, dependency-aware correlation suppresses alerts from backend services when their shared load balancer or upstream database is already known to be down. Finally, personal rate limiting caps notification volume at ten pages per responder per hour. P1 critical events use a reserved emergency lane so an important page is not blocked by ordinary rate limits.",
-        level: "staff"
+        question: "The on-call engineer's phone is on silent. How does the page still reach them?",
+        answer: "Level 0 sends push and SMS together, and for P0 and P1 adds a voice call 2 minutes later if there is no acknowledgment, so the page changes channel before the 5 minute timeout. A voice call is harder to ignore than a notification, but iOS Focus modes and Android Do Not Disturb can still silence calls unless the user allows repeated calls or starred contacts. Push can bypass them only when the app holds a critical alert entitlement on iOS or Do Not Disturb access on Android. The responder can acknowledge by app, SMS reply or by pressing 1 on the call. If nobody acknowledges by minute 5, level 1 pages the secondary on push, SMS and voice, and the primary is not resolved or removed. The risk is that a silent phone stays unnoticed for 5 minutes, which is why teams choose the ladder timeouts, and a shorter first timeout is a configuration, not a redesign.",
+        level: "senior",
       },
       {
-        question: "Why separate alert evaluation from notification delivery?",
-        answer: "Separating evaluation from notification follows the proven architecture of Prometheus Alertmanager and Datadog. The evaluation engine assesses metrics and determines whether a threshold is breached, while the notification service handles dispatch, grouping, deduplication, and suppression. If an external messaging API such as Slack or Twilio experiences downtime during an incident, durable notification attempts remain queued for retry with exponential backoff rather than being dropped. The system must not treat Kafka as a provider delay queue. Retry timing is tracked through notification state and scheduled workers or retry topics. Additionally, an external heartbeat probe monitors the paging path independently so the system never relies on the alerting pipeline to monitor itself.",
-        level: "staff"
+        question: "How do schedules handle rotations, overrides, daylight saving time and gaps?",
+        answer: "Recurring rotations are stored in PostgreSQL and expanded into schedule_assignments rows with UTC start and end times, so a lookup is an indexed range query for a team and a timestamp, and it stays under the 10 ms budget with a 60 second Redis cache keyed by schedule version. Overrides are checked first and win for their window, and overlapping overrides for one schedule are rejected at write time under a per-schedule lock. Timezone rules are applied when the assignments are generated, which prevents a daylight saving shift from moving a handoff by an hour. A daily job scans all 50,000 schedules 7 days ahead and notifies admins about gaps, and at runtime an empty slot falls to the secondary, then the manager, then the VP, so an accepted alert is never dropped.",
+        level: "senior",
       },
       {
-        question: "What happens when a provider accepts a notification but its delivery webhook is lost?",
-        answer: "The notification attempt enters an UNKNOWN provider state rather than being treated as a failed delivery. The durable notification record keeps the idempotency key, provider, and request state so the worker does not blindly send a duplicate through another provider. The callback state transition and its notification event are committed through the transactional outbox. The system waits for callback reconciliation for a bounded period. It then retries using the same logical idempotency identity where the provider supports it. If provider semantics do not support safe replay, the router uses a controlled fallback policy for critical alerts and records the possibility of duplicate delivery. The incident state machine remains independent of any single provider callback, and delivery reconciliation updates the notification attempt without rewriting the underlying incident history.",
-        level: "staff"
+        question: "A core database fails and 100,000 alerts per minute arrive. How do you keep this from becoming 1,667 pages per second?",
+        answer: "Four layers cut the volume, and each one has a limit. Fingerprint deduplication collapses repeats. For P2 and P3 a 30 to 60 second initial batch mirrors Alertmanager's group_wait of 30 seconds, and a 5 minute correlation window keeps later alerts in the same incident. Dependency correlation then groups symptoms behind a known failing database, and we suppress only alerts proven to be derivative so the root cause alert is never hidden. P0 and P1 bypass the batch and go straight to the urgent lane, but correlation continues so the incident still becomes one page for the responder. Per-responder rate limits of 10 pages per hour apply to P2 and P3 only, and P0 and P1 are exempt. The target is under 1 page per second, and the failure mode is a wrong dependency graph, so suppressed alerts stay stored and visible.",
+        level: "staff",
       },
       {
-        question: "What breaks first at 10 times alert volume?",
-        answer: "At ten times normal volume, notification provider rate limits, especially for SMS and voice channels, fail first, accompanied by write contention on the deduplication store. Ungrouped alerts quickly create a notification storm that exhausts worker pools. The solution requires aggressive ingestion side grouping before notification dispatch, asynchronous notification buffering with backpressure, pre provisioned throughput allocations with telecom carriers, durable per recipient notification attempts, and circuit breakers with automated channel failover.",
-        level: "senior"
-      }
+        question: "A provider accepts the request but the delivery webhook never arrives. What do you do?",
+        answer: "The notification_attempt goes to UNKNOWN, not failed, because a failure would trigger a blind resend and a duplicate page. The record keeps the idempotency key, provider and provider_message_id. A reconciler first waits a bounded time for the callback, then queries the provider by message ID. If it is still unresolved, it retries with the same idempotency key where the provider supports it. Where it does not, critical alerts use a controlled fallback to another provider, and the attempt records that a duplicate is possible. The incident state machine does not depend on any callback, so an escalation timer still fires on schedule, and callbacks only update the attempt row and emit a notification event through the outbox. The risk accepted is a duplicate page, never a silent loss.",
+        level: "staff",
+      },
+      {
+        question: "Where does the 30 second dispatch budget go, and how do you know the paging path itself is alive?",
+        answer: "The budget for a P0 or P1 page is about 2 seconds from PostgreSQL commit to Kafka through CDC, about 1 second in the urgent router, about 1 second in the schedule router with a cached lookup and a revalidation against the database, and about 1 second to create the attempt, which leaves most of the 30 seconds for the provider call and retries. Because that is tight, the urgent-alerts lag alert fires at 10 seconds and other topics at 30 seconds. For liveness, an external probe sends a synthetic P1 every minute from outside our infrastructure and pages through a separate small path if it does not arrive within 3 minutes. Each monitoring source also sends a heartbeat, so a silent source pages a human, because a dead monitoring stack otherwise produces no alerts at all.",
+        level: "staff",
+      },
+      {
+        question: "How do you reach 99.999%, and what is still lost in a region failure?",
+        answer: "99.999% allows about 5.26 minutes of downtime per year, so a single region cannot meet it. Stateless ingress and workers run active active in two regions, while each team has one home region for writes, with a synchronous standby in another zone, and a fencing epoch so that after failover the old region cannot commit schedule or alert state. SMS and voice use at least two providers each behind circuit breakers, and push is APNs for iOS and FCM for Android, which are not redundant with each other, so SMS and voice cover push failure. Cross-region replication is asynchronous, so a full regional loss can drop the last second of state, but webhook senders retry until they see 202, and the other region accepts the retried alert. We test this with failover drills, and an untested failover is not counted.",
+        level: "staff",
+      },
+      {
+        question: "What breaks first at 10x, with 1M alerts per day and 17K alerts per second in a storm?",
+        answer: "The hot path breaks before the providers do. At 17K alerts per second the ingest transaction, one alert_events insert plus an outbox row each, becomes a database write limit, and one hot fingerprint turns occurrence_count into a single row-lock queue. We batch repeats into a Redis counter flushed every 5 seconds, write repeat events to alert_events in batches, and shard the database by team so no single primary takes the whole storm. Providers then limit SMS and voice throughput, which is why grouping must cut a storm to under 1 page per second per team before dispatch and why we pre-negotiate throughput with carriers. The remaining risk is a fan-in of many teams from one root cause, which needs cross-team correlation.",
+        level: "staff",
+      },
     ],
     evolution: [
       {
         phase: "Phase 1: Basic paging",
-        description: "Webhook ingestion resolves a static on call schedule and dispatches Slack notifications and emails, with manual acknowledgment in the web interface. There is no deduplication, which works effectively for a single engineering team.",
-        components: [
-          "Webhook API",
-          "Static schedule",
-          "Slack integration",
-          "PostgreSQL incidents"
-        ],
-        trigger: "Cascading outage pages every engineer 50 times"
+        description: "Webhook ingestion resolves a static on-call schedule and sends Slack messages and email, with manual acknowledgment in the web interface and no deduplication. This is enough for a single engineering team.",
+        components: ["Webhook API", "Static schedule", "Slack and email", "PostgreSQL incidents"],
+        trigger: "A cascading outage pages every engineer dozens of times and nobody can find the real signal.",
       },
       {
-        phase: "Phase 2: Escalation policies and multi channel delivery",
-        description: "Escalation policies with configurable timers dispatch SMS and voice calls through Twilio. A dedicated deduplication and grouping service processes incoming events, while rotation schedules support calendar overrides and Kafka queues buffer notification dispatch.",
-        components: [
-          "Escalation state machine",
-          "Twilio SMS/voice",
-          "Dedup/grouping",
-          "Rotation schedules",
-          "Kafka notify queue"
-        ],
-        trigger: "99.999% availability requirement necessitating multi region failover"
+        phase: "Phase 2: Escalation policies and multi-channel delivery",
+        description: "Versioned escalation policies with timers dispatch push, SMS and voice through Twilio, while a deduplication and grouping service handles storms. Rotation schedules gain overrides, a Redis sorted set drives the timers over PostgreSQL state, and Kafka buffers the notification path through a transactional outbox.",
+        components: ["Escalation state machine", "Twilio SMS and voice", "Dedup and grouping", "Rotation schedules and overrides", "Redis timer index", "Transactional outbox and Kafka"],
+        trigger: "The 99.999% target for the paging path rules out a single region and a single provider per channel.",
       },
       {
-        phase: "Phase 3: Enterprise on call platform",
-        description: "The platform ingests 100,000 alerts per minute with cross service incident correlation, maintenance silence scheduling, and global follow the sun rotations. External synthetic heartbeats monitor paging pipeline health, backed by an active active multi region deployment with explicit disaster recovery controls.",
-        components: [
-          "Alert correlation",
-          "Silence API",
-          "Global schedules",
-          "External heartbeat",
-          "Multi region DR"
-        ],
-        trigger: "Acquisition integrates 50 teams with different escalation policies"
-      }
+        phase: "Phase 3: Enterprise on-call platform",
+        description: "The platform absorbs 100,000 alerts per minute with cross-service correlation, maintenance silences and follow-the-sun schedules. Two active regions with schedule ownership and fencing epochs, multiple providers per channel, and an external heartbeat protect the paging path.",
+        components: ["Alert correlation", "Silence API", "Global schedules", "External heartbeat", "Multi-region failover with fencing"],
+        trigger: "An acquisition brings 50 more teams with different escalation policies, and an incident shows a provider outage and a region loss can overlap.",
+      },
     ],
     operational: {
       slos: [
         {
-          metric: "P0/P1 alert ingest to first provider dispatch",
-          target: "< 30 sec p99 for first provider dispatch",
-          rationale: "Responders must receive alerts rapidly, accounting for queue processing and telecom provider delivery latency."
+          metric: "P0 and P1 ingest to first provider dispatch",
+          target: "< 30 sec p99",
+          rationale: "Responders need a page within seconds. The budget is about 2 seconds for CDC publication, a few seconds of routing, and the rest for the provider call and one retry.",
         },
         {
           metric: "Paging path availability",
           target: "99.999%",
-          rationale: "If paging is unavailable during an infrastructure outage, system incidents can go undetected."
+          rationale: "If paging is down during an outage, nobody learns about the outage. That is about 5.26 minutes of downtime per year.",
         },
         {
           metric: "Deduplication invariant",
-          target: "No duplicate page for the same accepted source event ID, and no duplicate page within the configured fingerprint window unless state or severity changes",
-          rationale: "The source event uniqueness constraint prevents replay duplicates, while the active incident uniqueness constraint, grouping state, and idempotent notification attempts prevent repeated paging for the same incident."
+          target: "No duplicate page for one source event ID, and none for an active fingerprint unless its state or priority changes",
+          rationale: "The unique index on source_event_id stops replays, the active-alert unique index stops repeated firings, and idempotent notification attempts stop duplicate provider calls.",
         },
         {
           metric: "Alert event publication p99",
-          target: "< 2 sec from PostgreSQL commit to Kafka availability",
-          rationale: "The request path returns after the durable database commit, while timely CDC publication is required to keep notification latency within the 30 second end to end SLO."
+          target: "< 2 sec from PostgreSQL commit to Kafka",
+          rationale: "The request returns after the durable commit, and slow CDC would eat the 30 second budget.",
         },
         {
           metric: "Schedule lookup p99",
-          target: "< 10ms",
-          rationale: "Every incoming alert requires schedule resolution, necessitating an in memory Redis cache."
-        }
+          target: "< 10 ms",
+          rationale: "Every alert needs schedule resolution, so a cache keyed by schedule version protects the database.",
+        },
+        {
+          metric: "Paging path liveness",
+          target: "A synthetic P1 from outside arrives within 3 minutes of being sent",
+          rationale: "An external probe is the only way to notice that the pipeline itself has stopped.",
+        },
       ],
       incidents: [
         {
-          scenario: "Twilio outage causing SMS and voice delivery failures",
-          detection: "Delivery webhook failure rate exceeding 50%",
-          mitigation: "Automatically fail over to push notifications and email, buffer failed deliveries for retries, update delivery state, and activate the fallback bridge line."
+          scenario: "Twilio outage stops SMS and voice delivery",
+          detection: "Delivery callback failure rate passes 50% and attempts sit in UNKNOWN.",
+          mitigation: "Circuit breakers switch SMS and voice to the second provider, push and email continue, and unresolved attempts are reconciled by provider message ID before any resend.",
         },
         {
-          scenario: "Cascading alert storm reaching 100,000 alerts per minute",
-          detection: "Ingestion reaches about 100,000 alerts per minute vs a normal average of about 6.9 alerts per minute, roughly 14,400 times the baseline, with growing notification queue depth",
-          mitigation: "Enable aggressive sliding window grouping, widen deduplication windows, and suppress dependent downstream alerts."
+          scenario: "Cascading alert storm of 100,000 alerts per minute",
+          detection: "Ingestion is about 14,400 times the 6.9 alerts per minute average and notification queue depth keeps growing.",
+          mitigation: "Widen grouping, rely on dependency correlation, flush repeat counters in batches, and keep P0 and P1 on the urgent lane while P2 and P3 wait for grouping.",
         },
         {
-          scenario: "Incorrect responder paged due to schedule bug",
-          detection: "Acknowledgment from unexpected user coinciding with a daylight saving time transition",
-          mitigation: "Correct schedule data, manually reroute active incidents, and enforce timezone-aware integration tests."
-        }
+          scenario: "Redis timer index is lost",
+          detection: "The timer reconciler finds alerts with a due next_action_at that have no sorted set entry.",
+          mitigation: "Rebuild from PostgreSQL next_action_at, which covers only unacknowledged alerts. Leases and idempotency keys stop double pages while workers catch up.",
+        },
+        {
+          scenario: "Wrong responder paged around a daylight saving change",
+          detection: "An acknowledgment arrives from an unexpected user right after a time change.",
+          mitigation: "Correct the schedule data, reroute open incidents by hand, and add timezone tests around handoffs.",
+        },
       ],
       costDrivers: [
-        "Twilio SMS and voice calls costing $0.01 to $0.05 per notification multiplied by monthly volume",
-        "Kafka notification queue disk retention and replay traffic during extended downstream provider outages",
-        "Interactive voice calls for P1 incidents costing up to ten times standard SMS rates"
+        "SMS per-message fees plus carrier surcharges and per-minute voice charges, multiplied by monthly volume (check current provider pricing).",
+        "Voice calls for P0 and P1 incidents, which cost more per page than SMS, so they are limited to the levels and priorities that need them.",
+        "Kafka retention of 7 days across 5 topics, plus replay traffic during a long provider outage.",
+        "Running two active regions and multiple providers per channel for 99.999%, which doubles the baseline infrastructure.",
       ],
-      multiRegion: "The default deployment uses an active passive secondary region. Schedule data is synchronously replicated within the primary region and continuously replicated to the standby region, while durable notification queues are replicated or reconstructable. The 99.999% design uses active active ingress and workers with explicit schedule ownership, fencing epochs, and tested cross-region failover."
-    }
+      multiRegion: "Stateless ingress and workers run in two regions, and each team has a home region that owns its writes, with a synchronous standby in another zone and asynchronous replication to the second region. A fencing epoch stops a stale region from committing after failover. Monitoring sources retry webhooks until they see 202, so a retried alert lands in the surviving region, and the paging providers are used from both regions so a region loss does not remove a channel.",
+    },
   },
   title: "Design an On-Call Escalation System (like PagerDuty / OpsGenie)",
   order: 37,
@@ -1094,14 +1120,14 @@ export const content: ProblemContent = {
           <section>
             <h3>Reliability and Operational Objectives</h3>
             <p>
-              Notification delivery within thirty seconds and no intentional loss after an accepted alert is durably persisted form the core service level objectives. The reliability of the paging path itself is paramount because failure in the alert infrastructure blinds engineering teams to production outages.
+              Dispatch of the first page within thirty seconds and no loss after an accepted alert is durably persisted are the core service level objectives. The reliability of the paging path itself is paramount because failure in the alert infrastructure blinds engineering teams to production outages.
             </p>
             <ul>
               <li><strong>Five Nines Availability</strong>: Deliver 99.999% availability for the paging path because monitoring failures should not prevent alert dispatch after an alert has been durably accepted.</li>
-              <li><strong>Low Propagation Latency</strong>: Route P0 and P1 alerts from initial webhook ingestion to the first responder notification attempt within 30 seconds at p99. Lower priority alerts can use the configured grouping window.</li>
+              <li><strong>Low Propagation Latency</strong>: Route P0 and P1 alerts from initial webhook ingestion to the first responder notification attempt within 30 seconds at p99. Lower priority alerts can wait 30 to 60 seconds for grouping.</li>
               <li><strong>Durable Notification Delivery</strong>: Provide at least once provider dispatch attempts after an alert is durably accepted, with provider delivery tracked separately because external channels can fail or delay indefinitely.</li>
               <li><strong>Cascading Outage Scale</strong>: Ingest and process more than 100,000 alerts per minute during severe site wide infrastructure collapses.</li>
-              <li><strong>Alert Deduplication</strong>: Maintain a 5 minute deduplication window per incident fingerprint and priority to suppress redundant notifications without requiring distributed transport exactly once semantics. P0 and P1 alerts bypass the grouping delay but still use the same idempotency controls.</li>
+              <li><strong>Alert Deduplication</strong>: Deduplicate by incident fingerprint and priority for as long as the alert stays active, and use a 5 minute correlation window to group related alerts, so redundant notifications are suppressed without requiring exactly once transport. P0 and P1 alerts bypass the grouping delay but still use the same idempotency controls.</li>
               <li><strong>Immutable Audit Logging</strong>: Persist an append only audit trail capturing alert timestamps, notification dispatches, and responder acknowledgment actions.</li>
             </ul>
           </section>
@@ -1143,6 +1169,9 @@ export const content: ProblemContent = {
               The architecture receives alert webhooks from external monitoring providers. It authenticates and normalizes each payload, deduplicates repeated signals, evaluates the active on call schedule, and dispatches multi channel notifications with automated escalation when acknowledgments do not arrive.
             </p>
             <AsciiDiagram diagram={architectureAscii} />
+            <p>
+              Reading the diagram from the top, a webhook is authenticated, normalized, checked against the Redis advisory cache and then validated in PostgreSQL. The alert row and its outbox row commit together, and the service returns 202. Debezium publishes the outbox to Kafka, where P0 and P1 take the urgent lane and P2 and P3 go through the grouper. The schedule router resolves the team, the policy version and the on-call responder, and the escalation engine stores the next due time in PostgreSQL and in the Redis sorted set. The notification router creates an idempotent attempt and calls a provider, and provider callbacks come back through the callback handler into the same database. For P0 and P1 the latency budget is about 2 seconds for CDC, about 3 seconds across the urgent router, schedule router and attempt creation, and the rest of the 30 seconds for the provider call and one retry.
+            </p>
           </section>
         </div>
       ),
@@ -1164,7 +1193,7 @@ export const content: ProblemContent = {
           <section>
             <h3>2. Escalation Timer Implementation with Redis Sorted Sets ⭐</h3>
             <p>
-              Scanning database tables on a periodic interval creates heavy query overhead and high contention. We use Redis Sorted Sets as a fast execution index with approximately 100 millisecond polling and short leases. PostgreSQL remains the durable source for escalation state and next action times:
+              Only unacknowledged alerts hold a timer, so at this volume a polled query on a partial index would also work. We use a Redis sorted set as the execution index for its sub-second precision, with approximately 100 millisecond polling and short leases. PostgreSQL remains the durable source for escalation state and next action times, so Redis can always be rebuilt:
             </p>
             <CodeBlock language="text" code={redisTimerCode} />
           </section>
@@ -1287,7 +1316,7 @@ export const content: ProblemContent = {
                 },
                 {
                   "Concern Scenario": "Telecom Provider Blackouts",
-                  "System Solution Design": "Integrate redundant message gateways. Switch Twilio SMS to Vonage or MessageBird automatically on timeout or error."
+                  "System Solution Design": "Integrate redundant message gateways. A circuit breaker switches SMS from Twilio to a second provider automatically on timeout or error."
                 },
                 {
                   "Concern Scenario": "PostgreSQL Primary Failure",
@@ -1295,7 +1324,7 @@ export const content: ProblemContent = {
                 },
                 {
                   "Concern Scenario": "Timer Resolution Drift",
-                  "System Solution Design": "Align system clocks using NTP across all hosts, maintaining precision within 10 milliseconds."
+                  "System Solution Design": "Align system clocks with NTP across all hosts, and compute timer due times from the database clock so a skewed worker host cannot fire early or late."
                 }
               ]}
             />
@@ -1352,7 +1381,7 @@ export const content: ProblemContent = {
           <section>
             <h3>3. Achieving Five Nines (99.999% SLO) ⭐</h3>
             <p>
-              Limiting downtime to under five minutes per year requires active active multi region deployment, multi-carrier redundancy, and continuous chaos testing:
+              Limiting downtime to about five minutes per year requires active active multi region deployment, multi-carrier redundancy, and continuous chaos testing:
             </p>
             <CodeBlock language="yaml" code={fiveNinesExplanation} />
           </section>
@@ -1443,7 +1472,7 @@ export const content: ProblemContent = {
               <li>Clarify the core loop: ingest alerts, match the active on call schedule, notify primary responders, and start escalation timers.</li>
               <li>Model on call schedules as time bounded rotations with override support for temporary swaps and holiday coverage.</li>
               <li>Design an escalation ladder: push notifications, SMS texts, and interactive voice calls with press-to-acknowledge DTMF confirmation and configurable per step timeouts.</li>
-              <li>Deduplicate alerts by fingerprint (combining service, cluster, and error signature) to prevent notification storms during cascading failures.</li>
+              <li>Deduplicate alerts by fingerprint (combining service, cluster, and error signature) for as long as the alert is active, and group related alerts over a 5 minute window to prevent notification storms during cascading failures.</li>
               <li>Use a durable timer engine utilizing Redis Sorted Sets so escalation steps fire reliably even if worker nodes restart.</li>
               <li>Track delivery and acknowledgment state per channel because an unacknowledged push should trigger the next escalation tier automatically.</li>
               <li>For 99.999% availability, describe an active active multi region deployment with explicit schedule ownership and external paging provider failover across multiple push, SMS, and voice providers.</li>

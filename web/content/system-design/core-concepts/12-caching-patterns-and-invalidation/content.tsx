@@ -15,7 +15,7 @@ const tableCachingPatterns = [
   },
   {
     "pattern": "Write-Through",
-    "pros": "Zero cache staleness, highly consistent, and ideal for read-heavy key sets",
+    "pros": "Cache stays in step with the database on the normal path, and reads of recently written keys hit the cache",
     "cons": "Write latency increases (must write synchronously to both cache and database)"
   },
   {
@@ -29,16 +29,16 @@ const tableEvictions = [
   {
     "policy": "LRU (Least Recently)",
     "evicts": "Evicts items that have not been read for the longest time",
-    "use": "Standard general-purpose caching (Redis `allkeys-lru` default)"
+    "use": "Standard general-purpose caching (Redis offers approximated LRU via <code>allkeys-lru</code>, but its default policy is <code>noeviction</code>)"
   },
   {
     "policy": "LFU (Least Frequently)",
     "evicts": "Evicts items with the lowest access frequency counter",
-    "use": "Ideal for static assets that must maintain permanent popularity"
+    "use": "Good when a stable set of keys stays popular and one-off scans should not push them out"
   },
   {
     "policy": "TTL (Time To Live)",
-    "evicts": "Evicts keys immediately upon expiration of absolute epoch duration",
+    "evicts": "Expires keys once their time limit passes (Redis removes them lazily on access plus periodic sampling)",
     "use": "Ephemerals, shopping carts, session tokens, or OTP entries"
   }
 ];
@@ -52,7 +52,7 @@ const tableUsage = [
   {
     "strategy": "Event-Driven",
     "how": "Listen to a CDC database change event, then publish an invalidate command to Redis",
-    "best": "Strong consistency"
+    "best": "Low staleness (still eventually consistent)"
   },
   {
     "strategy": "Key Versioning",
@@ -81,7 +81,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Cut read latency from milliseconds to microseconds and keep the database from becoming the bottleneck on hot keys.</p>
+              <p className="text-sm mt-1">Cut read latency from disk-backed query times to sub-millisecond lookups and keep the database from becoming the bottleneck on hot keys.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -203,7 +203,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐂 The Cache Stampede (Thundering Herd)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A hot key like <code>homepage_feed</code> expires and hundreds of threads miss at once, each querying the database for the same row.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Use a lock so only one thread rebuilds the key (singleflight), or probabilistic early refresh (XFetch) to recompute before expiry.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use a lock or request coalescing so only one caller rebuilds the key (singleflight collapses duplicates within one process, so across servers use a short distributed lock or lease), or probabilistic early refresh (XFetch) to recompute before expiry.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -266,19 +266,19 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>The XFetch Probabilistic Cache Expiration Algorithm</h3>
-          <p className="text-sm">To eliminate the Cache Stampede entirely without blocking thread pools, high-scale systems deploy **XFetch**. Instead of waiting for a key to expire to trigger recomputation, readers evaluate a probabilistic test during normal gets:</p>
-          <CodeBlock language="python" code={"# Probabilistic early compute check\nimport random, math\n\ndef should_recompute(remaining_ttl, compute_time, beta=1.0):\n    # beta > 1.0 makes early recomputation more aggressive\n    return (remaining_ttl - (compute_time * beta * math.log(random.random()))) < 0"} />
-          <p className="text-sm">If the test evaluates to `True`, the reader returns the current cached value immediately, but asynchronously kicks off a background thread to refresh the cache key from the database.</p>
+          <p className="text-sm">To reduce Cache Stampedes without locking, systems use <strong>XFetch</strong> (from the paper on optimal probabilistic cache stampede prevention). Instead of waiting for a key to expire to trigger recomputation, readers evaluate a probabilistic test during normal gets:</p>
+          <CodeBlock language="text" code={"# Probabilistic early compute check (Python-style pseudocode)\nimport random, math\n\ndef should_recompute(remaining_ttl, compute_time, beta=1.0):\n    # beta > 1.0 makes early recomputation more aggressive\n    # log(random()) is negative, so the term below shrinks remaining_ttl\n    return remaining_ttl + compute_time * beta * math.log(random.random()) <= 0"} />
+          <p className="text-sm">If the test is true, that reader recomputes the value before the key expires (a common variant serves the cached value and refreshes in a background task). Because the chance rises as expiry nears and as recompute cost grows, usually one reader refreshes early instead of everyone missing at once.</p>
           
           <h3>Cache Consistency Race Conditions</h3>
-          <p className="text-sm">Under high concurrency, the Cache-Aside pattern (write: update DB, delete cache) has a rare but catastrophic race condition:</p>
+          <p className="text-sm">Under high concurrency, the Cache-Aside pattern (write: update DB, delete cache) has a rare race condition that can leave stale data in the cache:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li>Cache is empty. Client A queries key $K$, misses, then queries the DB and gets value $V1$.</li>
             <li>Client B updates key $K$ in the DB to $V2$, then deletes the cache key, which is currently empty anyway.</li>
             <li>Client A (delayed by CPU scheduling) writes stale value $V1$ back into the cache.</li>
-            <li>The cache now stores stale value $V1$ indefinitely until the next TTL or write.</li>
+            <li>The cache now stores stale value $V1$ while the database holds $V2$, until the TTL expires or the next write deletes the key.</li>
           </ol>
-          <p className="text-sm"><strong>Mitigation:</strong> Enforce short TTL values as a safety net, or use transactional locking layers (e.g., MySQL locks or Redis locks) during cache recomputation.</p>
+          <p className="text-sm"><strong>Mitigation:</strong> Keep a TTL as a safety net, or use leases or version checks (for example set the cache only if the version is not older) or a lock during recomputation.</p>
 
           <h3>Multi-Layer Cache Stack</h3>
           <p className="text-sm">Caching is not only &quot;Redis in front of Postgres.&quot; Production systems stack several layers, each with a different TTL, invalidation cost, and hit ratio:</p>

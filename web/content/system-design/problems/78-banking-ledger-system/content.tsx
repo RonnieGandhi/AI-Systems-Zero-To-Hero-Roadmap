@@ -31,7 +31,7 @@ const commonApiErrors = buildApiErrors(["payment"], []);
 const kafkaEventDesign = `Topic: ledger-events
   Partitions: 128
   Partition key: account_id
-  Retention: 7 years (banking compliance)
+  Retention: 30 days (the ledger tables and the S3 archive are the 7-year record, and consumers replay older history from the ledger)
 
 Producer: Ledger Service via transactional outbox (the outbox row commits inside the ACID posting transaction)
   Event: { txn_id, account_id, entries[], balance_after, idempotency_key, timestamp }
@@ -284,7 +284,7 @@ export const content: ProblemContent = {
       costDrivers: [
         "Storage at 500 GB per day, about 180 TB per year, and about 1.3 PB over 7 years, which makes monthly partitions and S3 Glacier archival the main lever.",
         "Write IOPS and WAL volume on the primary and its synchronous standby, because every posting inserts at least 2 entries and updates 2 balance rows.",
-        "Kafka retention of 7 years on ledger-events across 128 partitions, plus ClickHouse analytics storage.",
+        "Kafka retention of 30 days on ledger-events across 128 partitions, about 15 TB if an event is about as large as its entries (500 GB per day x 30), plus ClickHouse analytics storage. The ledger tables and S3 archive carry the 7 year record.",
         "Read capacity for 100K balance reads per second, split between the Redis balance cache and read replicas.",
         "Audit export and nightly recompute compute, which read a day of entries for every account.",
       ],

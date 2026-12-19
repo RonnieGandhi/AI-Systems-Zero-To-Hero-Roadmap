@@ -105,8 +105,10 @@ class PlaylistManager {
             if (node == null) return;
 
             // If removing the currently playing node, advance current pointer
-            if (node == current) {
+            boolean wasCurrent = (node == current);
+            if (wasCurrent) {
                 current = getNextNodeLogical();
+                if (current == node) current = null; // sole song wrapped onto itself
             }
 
             // Unlink node
@@ -125,13 +127,15 @@ class PlaylistManager {
             nodeMap.remove(songId);
             shuffleOrder.remove(songId);
 
-            // Adjust shuffle index
+            // Re-sync the shuffle index with the surviving current song
             if (shuffleMode == ShuffleMode.SHUFFLE) {
                 if (shuffleOrder.isEmpty()) {
                     shuffleIndex = -1;
                     current = null;
+                } else if (current != null) {
+                    shuffleIndex = shuffleOrder.indexOf(current.song.getId());
                 } else {
-                    shuffleIndex = Math.min(shuffleIndex, shuffleOrder.size() - 1);
+                    shuffleIndex = -1;
                 }
             }
         } finally {
@@ -368,7 +372,7 @@ public class Main {
 
         System.out.println("Toggling Shuffle...");
         manager.toggleShuffle();
-        System.out.println("Skip next in shuffle: " + manager.next());
+        System.out.println("Shuffle next returned a song: " + (manager.next() != null));
 
         System.out.println("Removing Stairway to Heaven (s3)...");
         manager.removeSong("3");
@@ -479,6 +483,7 @@ export class PlaylistManager {
 
       if (node === this.current) {
         this.current = this.getNextNodeLogical();
+        if (this.current === node) this.current = null; // sole song wrapped onto itself
       }
 
       // Unlink DLL
@@ -501,8 +506,10 @@ export class PlaylistManager {
         if (this.shuffleOrder.length === 0) {
           this.shuffleIndex = -1;
           this.current = null;
+        } else if (this.current) {
+          this.shuffleIndex = this.shuffleOrder.indexOf(this.current.song.id);
         } else {
-          this.shuffleIndex = Math.min(this.shuffleIndex, this.shuffleOrder.length - 1);
+          this.shuffleIndex = -1;
         }
       }
     } finally {
@@ -793,6 +800,8 @@ class PlaylistManager:
 
             if node == self.current:
                 self.current = self._get_next_node_logical()
+                if self.current is node:
+                    self.current = None  # sole song wrapped onto itself
 
             # Unlink DLL
             if node.prev:
@@ -813,8 +822,10 @@ class PlaylistManager:
                 if not self.shuffle_order:
                     self.shuffle_index = -1
                     self.current = None
+                elif self.current:
+                    self.shuffle_index = self.shuffle_order.index(self.current.song.id)
                 else:
-                    self.shuffle_index = min(self.shuffle_index, len(self.shuffle_order) - 1)
+                    self.shuffle_index = -1
 
     def move_before(self, song_id_to_move: str, target_song_id: str) -> None:
         with self.lock:
@@ -980,16 +991,55 @@ export const content: ProblemContent = {
       "ShuffleMode",
     ],
     patterns: [
-      { pattern: "State", where: "`RepeatMode` and `ShuffleMode` decide what `next()` and `prev()` mean over one stored order." },
-      { pattern: "Command", where: "Extension ready. Wrapping add, remove and move as commands gives undo and redo for playlist edits." },
+      { pattern: "Indexed linked list", where: "`nodeMap` finds a `PlaylistNode` in O(1) and the doubly linked list relinks it without shifting." },
+      { pattern: "Enum state machine", where: "`RepeatMode` and `ShuffleMode` decide what `next()` and `prev()` mean over one stored order." },
       { pattern: "Single Responsibility", where: "`Song` is plain data while `PlaylistManager` owns list layout and navigation rules." },
     ],
     keyIdea: "Pair a hash map from song id to node with a doubly linked list, so lookup is O(1) and a move relinks only two neighbors. Repeat and shuffle are a policy layer, so shuffle walks a Fisher-Yates id permutation and never rearranges the list.",
-    hazard: "Removing the currently playing node leaves `current` dangling. `removeSong()` advances `current` with the same logic as `next()` before unlinking, and fixes `head` and `tail`, all under one `ReentrantLock`.",
+    hazard: "Removing the currently playing node leaves `current` dangling. `removeSong()` advances `current` as `next()` would before unlinking, clears it if the sole song wrapped onto itself, re-syncs `shuffleIndex`, and fixes `head` and `tail`.",
     extensions: [
       "Add undo and redo for removes and moves by storing each edit as a command.",
       "Add a play-next insert right after `current` using `nodeMap` and a relink.",
       "Let several playlists share one `Song` catalog, each with its own `PlaylistManager`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A user turns shuffle on in the middle of a playlist. Will every song still be played?",
+        answer: "Not without repeat all. toggleShuffle calls generateShuffleOrder, which shuffles all ids and then sets shuffleIndex to wherever the current song landed in that permutation. next() only walks forward from that index, so songs earlier in the permutation are never reached, and with repeat NONE the playlist stops early. The fix is to swap the current id to position zero after Collections.shuffle and set shuffleIndex to zero. Then the rest of the permutation is the full remaining queue.",
+        level: "senior",
+      },
+      {
+        question: "A song is added with addSong while shuffle is on. When will it play?",
+        answer: "Last. addSong appends the id to the end of shuffleOrder, so the new song waits behind every song already queued, which feels non random. I would insert it at a random slot after shuffleIndex, using a random index between shuffleIndex plus one and the list size. The linked list part stays an O(1) tail append. The shuffleOrder insert is an ArrayList insert and costs O(n), which is acceptable for a playlist but worth saying out loud.",
+        level: "senior",
+      },
+      {
+        question: "Product wants a Play Next button. Which class changes and what must stay consistent?",
+        answer: "Only PlaylistManager. Add insertAfterCurrent under the same lock. It creates a PlaylistNode, puts it into nodeMap, and relinks it between current and current.next, fixing tail if current was the tail. In shuffle mode the id must also go into shuffleOrder at shuffleIndex plus one, or the song would be in the list but never reached by next(). If current is null, fall back to the tail append used by addSong.",
+        level: "senior",
+      },
+      {
+        question: "How do you test removeSong on the playing song deterministically, since shuffle is random?",
+        answer: "Collections.shuffle in generateShuffleOrder uses a fresh random source, so I would pass a Random through the constructor and seed it in tests. Then the permutation is fixed and I can assert exact next songs. I would cover removing the current song at head, in the middle and at tail, the sole song case where current becomes null, and the shuffle case where shuffleIndex must equal the position of the surviving current id after shuffleOrder.remove.",
+        level: "senior",
+      },
+      {
+        question: "With 200 thousand songs and shuffle on, removeSong is no longer constant time. Why, and how would you fix it?",
+        answer: "shuffleOrder is an ArrayList of ids. shuffleOrder.remove(songId) scans and shifts, and the follow up indexOf(current) scans again, so each removal is linear. Because getNextNodeLogical already reads nodeMap.get on every id, I would not remove from shuffleOrder at all. Leave the stale id and skip entries whose node is gone, and compact the list when stale entries pass half. Then shuffleIndex never shifts. The cost is a loop in next() and extra memory until compaction.",
+        level: "staff",
+      },
+      {
+        question: "Why a doubly linked list plus nodeMap and not just an ArrayList with an index for current?",
+        answer: "For a few hundred songs an ArrayList is simpler and fast enough. The list pays off for big playlists with frequent drag and drop, because moveBefore touches only neighbor pointers. It also keeps current as a node reference, so a move or remove elsewhere cannot make a stored index point at the wrong song. The costs are a node plus a hash entry per song, no random access by position, and getOrderedPlaylist walking every node.",
+        level: "staff",
+      },
+      {
+        question: "Two people share one playlist, each listening on their own device. What in PlaylistManager is wrong for that?",
+        answer: "It mixes the shared order with one listener's cursor. head, tail and nodeMap are the playlist, but current, shuffleIndex, shuffleOrder, repeatMode and shuffleMode belong to a listener. Two listeners would fight over next(). I would split a Playlist class for the list and a PlaybackSession per listener holding the cursor and modes, with removeSong notifying sessions so they advance past a deleted current node. Across several processes the node pointers become stored ids and each move is a small transaction.",
+        level: "staff",
+      },
     ],
   },
   title: "Music Playlist Manager",
@@ -1004,9 +1054,9 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Constant-time O(1) Operations</strong>: Supports adding, removing, and re-linking list nodes in constant time using combined DLL and Map indexing.</li>
-              <li><strong>Repeat Playback State Machine</strong>: Handles standard traversal variants (None, Single-track repeat, Full-list wrapping repeat) smoothly.</li>
-              <li><strong>Stateless Shuffle Controller</strong>: Integrates shuffle mode using pointer indices, allowing quick toggle actions without corrupting the base DLL hierarchy.</li>
+              <li><strong>Constant-time O(1) Operations</strong>: Supports adding, removing, and re-linking list nodes in constant time using combined DLL and Map indexing. While shuffle is on, removal also scans <code>shuffleOrder</code>, which is linear.</li>
+              <li><strong>Repeat Playback State Machine</strong>: Handles standard traversal variants (none, single-track repeat, and full-list wrapping repeat).</li>
+              <li><strong>Non-destructive Shuffle</strong>: Integrates shuffle mode using a permutation of song ids and an index, allowing quick toggles without touching the base DLL order.</li>
               <li><strong>O(1) Track Movement API</strong>: Re-links pointers between target and destination nodes instantly to handle drag-and-drop operations efficiently.</li>
             </ul>
           </section>
@@ -1082,9 +1132,9 @@ Music Playlist Manager  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>State Pattern / State Machine</strong>: Manages the active playlist navigation flow using explicit transition rules driven by active shuffle and repeat statuses.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples track entity models (Song) from list navigation rules and playlist layout tables (PlaylistManager).</li>
-            <li><strong>Command Pattern (Extension Ready)</strong>: Simplifies undo/redo tracking for playlist adjustments (e.g. undoing a song deletion or movement) by encapsulating actions.</li>
+            <li><strong>Enum State Machine</strong>: Navigation rules in <code>next()</code> and <code>prev()</code> branch on the <code>RepeatMode</code> and <code>ShuffleMode</code> enums. This is a lightweight state machine rather than separate state classes.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples the track model (<code>Song</code>) from list navigation rules and layout (<code>PlaylistManager</code>).</li>
+            <li><strong>Command Pattern (not implemented)</strong>: Undo and redo for edits is listed as an extension, and the blueprint contains no command objects.</li>
           </ul>
         </div>
       ),
@@ -1097,11 +1147,11 @@ Music Playlist Manager  ·  UML Class Diagram
         <div className="stack-md">
           <p>A playlist must reorder instantly and skip correctly under four combinations of repeat and shuffle. The design rests on one data-structure pairing and one clean split of concerns.</p>
           <h3>Why A Map Plus A Linked List</h3>
-          <p>A linked list alone gives O(1) insertion and deletion but O(n) lookup to find the node to delete; an array gives O(1) lookup but O(n) shifts on reorder. The aha moment is combining them: a hash map from song id to node provides the pointer in O(1), and the doubly linked list then unlinks or relinks that node by touching only its two neighbors. Drag-and-drop reordering therefore costs a few pointer updates regardless of playlist length.</p>
+          <p>A linked list alone gives O(1) insertion and deletion but O(n) lookup to find the node to delete, while an array gives O(1) lookup but O(n) shifts on reorder. The aha moment is combining them: a hash map from song id to node provides the pointer in O(1), and the doubly linked list then unlinks or relinks that node by touching only its two neighbors. Drag-and-drop reordering therefore costs a few pointer updates regardless of playlist length.</p>
           <h3>Removing The Playing Node Safely</h3>
-          <p>Deleting the currently playing node is the subtle case. The manager first advances the current pointer using the same logic that next would use, then unlinks the old node, so playback continues seamlessly rather than dangling on a freed node.</p>
+          <p>Deleting the currently playing node is the subtle case. The manager first advances the current pointer using the same logic that next would use, then unlinks the old node, so playback continues seamlessly rather than dangling on a freed node. If the only song wrapped onto itself, current is cleared, and in shuffle mode the index is re-synced to the surviving current song.</p>
           <h3>Traversal Is A Separate Policy Layer</h3>
-          <p>The list stores order once; repeat and shuffle only reinterpret how to step through it. Repeat-one returns the same node, repeat-all wraps head to tail, and shuffle walks a precomputed Fisher-Yates permutation by index instead of following next pointers. Keeping the permutation separate means toggling shuffle off restores the original order untouched, because the underlying list was never rearranged.</p>
+          <p>The list stores order once, and repeat and shuffle only reinterpret how to step through it. Repeat-one returns the same node, repeat-all wraps head to tail, and shuffle walks a precomputed Fisher-Yates permutation by index instead of following next pointers. Keeping the permutation separate means toggling shuffle off restores the original order untouched, because the underlying list was never rearranged.</p>
           <ol>
             <li>Look up the target node in the map in O(1).</li>
             <li>Insert, remove, or move by relinking only neighbor pointers.</li>
@@ -1145,11 +1195,13 @@ Music Playlist Manager  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Ensuring correct state transitions during parallel updates and skips:
+            Skips, removals and moves all rewrite shared pointers, so each language serializes them with one lock.
           </p>
           <ul>
-            <li><strong>Granular Synchronization & Locks</strong>: Thread-safety is achieved by locking operations using ReentrantLocks in Java, Mutex queuing in TypeScript, and RLocks in Python that change adjacent pointers (e.g. deletions or movements) to prevent playlist corruption.</li>
-            <li><strong>Thread-Safe Playback State Updates</strong>: Volatile pointer markers prevent race conditions between active background audio players and user-driven playlist modifications.</li>
+            <li><strong>Java</strong>: One <code>ReentrantLock</code> wraps every public method, including reads such as <code>getCurrentlyPlaying()</code> and <code>getOrderedPlaylist()</code>. The lock covers the list pointers, <code>nodeMap</code>, the repeat and shuffle modes and the shuffle permutation together, so a removal can never interleave with a skip.</li>
+            <li><strong>TypeScript</strong>: An <code>AsyncMutex</code> queues callers so each operation runs to completion before the next starts.</li>
+            <li><strong>Python</strong>: A single <code>RLock</code> guards the same state.</li>
+            <li><strong>Limits</strong>: The blueprint uses no volatile fields or lock-free reads, and a real audio thread would call <code>next()</code> through the same locked API.</li>
           </ul>
         </div>
       ),
@@ -1184,8 +1236,8 @@ Music Playlist Manager  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> drives repeat and shuffle traversal modes.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> frames reversible playlist edits for undo.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> is the fuller form of the enum-driven repeat and shuffle modes used here.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> is the natural extension for reversible playlist edits.</li>
           </ul>
         </div>
       ),

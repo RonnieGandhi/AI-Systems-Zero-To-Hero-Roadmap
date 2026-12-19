@@ -5,8 +5,8 @@ export const diagram1 = `
   ┌────────────────────────────┐             ┌────────────────────────────┐
   │ user_id 0 – 99,999    ────►│ Shard A     │ user_id 100 ──► hash(100)  │
   │ user_id 100k – 199k   ────►│ Shard B     │      % 3 = 1 ─────────────►│ Shard B
-  └────────────────────────────┘             │ (use consistent hashing      │
-                                             │  when N changes frequently)  │
+  └────────────────────────────┘             │ (use consistent hashing    │
+                                             │  when N changes often)     │
                                              └────────────────────────────┘
 
       Directory Lookup Sharding                  Geo-Located Sharding

@@ -336,7 +336,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Walk through the query parsing and execution pipeline.",
-        answer: "For a query such as '\"apple juice\" site:example.com', execution progresses through nine stages: (1) Tokenizer converts text to lowercase and splits on whitespace or punctuation into ['apple', 'juice']. (2) Stopword removal drops frequent grammatical words such as 'the', 'a', and 'is'. (3) Stemmer reduces word variants like 'running' to 'run' using the Porter stemmer algorithm. (4) Parser identifies the quoted phrase query and extracts the site operator to filter candidate document IDs by domain. (5) Spell correction detects misspelled terms like 'aplle' and suggests 'apple' by calculating edit distance over the term dictionary using SymSpell. (6) Retrieval fetches posting lists for each term from index shards; while default boolean AND intersection serves as the canonical interview model, production systems balance recall and precision using minimum-should-match or Block-Max WAND algorithms, positional adjacency checks for phrases, and union semantics for OR queries. (7) Scoring applies BM25 over the candidate set, selecting the top 1,000 candidates for reranking. (8) Reranking evaluates the top 1,000 candidates through a machine learning model (such as LambdaMART) using more than 200 normalized features, with an optional secondary neural cross-encoder rescoring the top 100 to 200. (9) Snippet generation extracts the highest-density passage containing the query terms for the final top 10 results. To satisfy an external SLO of < 200 ms p99, the pipeline targets an internal execution budget of ~110 ms (allocating 10 ms for parsing, 35 ms for shard scatter-gather and local scoring, 50 ms for ML reranking, and 15 ms for snippet extraction and response assembly), leaving ~90 ms of headroom for network jitter, queueing, speculative hedging, and tail-latency mitigation.",
+        answer: "For a query such as '\"apple juice\" site:example.com', execution progresses through nine stages: (1) Tokenizer converts text to lowercase and splits on whitespace or punctuation into ['apple', 'juice']. (2) Stopword removal drops frequent grammatical words such as 'the', 'a', and 'is'. (3) Stemmer reduces word variants like 'running' to 'run' using the Porter stemmer algorithm. (4) Parser identifies the quoted phrase query and extracts the site operator to filter candidate document IDs by domain. (5) Spell correction detects misspelled terms like 'aplle' and suggests 'apple' by calculating edit distance over the term dictionary using SymSpell. (6) Retrieval fetches posting lists for each term from index shards, and while default boolean AND intersection serves as the canonical interview model, production systems balance recall and precision using minimum-should-match or Block-Max WAND algorithms, positional adjacency checks for phrases, and union semantics for OR queries. (7) Scoring applies BM25 over the candidate set, selecting the top 1,000 candidates for reranking. (8) Reranking evaluates the top 1,000 candidates through a machine learning model (such as LambdaMART) using more than 200 normalized features, with an optional secondary neural cross-encoder rescoring the top 100 to 200. (9) Snippet generation extracts the highest-density passage containing the query terms for the final top 10 results. To satisfy an external SLO of < 200 ms p99, the pipeline targets an internal execution budget of ~110 ms (allocating 10 ms for parsing, 35 ms for shard scatter-gather and local scoring, 50 ms for ML reranking, and 15 ms for snippet extraction and response assembly), leaving ~90 ms of headroom for network jitter, queueing, speculative hedging, and tail-latency mitigation.",
         level: "senior",
       },
       {
@@ -871,7 +871,7 @@ export const content: ProblemContent = {
               <li>
                 The likelihood of the entire query being slowed down by at least one laggy shard scales exponentially:
                 <br />
-                <code>P(at least one shard is slow) = 1 - (1 - 0.01)¹⁰⁰ = 63%</code>
+                <code>P(at least one shard is slow) = 1-(1-0.01)¹⁰⁰ = 63%</code>
               </li>
               <li>Without software-level mitigations, 63% of all user search queries would suffer from high tail latency.</li>
             </ul>
@@ -908,7 +908,7 @@ export const content: ProblemContent = {
               <li>
                 The BM25 formula depends heavily on <strong>Inverse Document Frequency (IDF)</strong>:
                 <br />
-                <code>IDF(q) = ln(1 + (N - n(q) + 0.5) / (n(q) + 0.5))</code>
+                <code>IDF(q) = ln(1 + (N-n(q)+0.5) / (n(q)+0.5))</code>
                 <br />
                 Where <code>N</code> is the total documents in the corpus and <code>n(q)</code> is the count of documents containing the term. This is the smoothed form that Lucene and Elasticsearch use. The +1 inside the log keeps IDF positive for a term that appears in more than half of the documents, whereas the original form without it (the log of the bare ratio) goes negative for such terms.
               </li>

@@ -9,11 +9,11 @@ export const summary = "CDNs cache content at edge PoPs near users, cutting late
 
 const tableTradeoffs = [
   {
-    "benefit": "**Vastly Reduced Latency** (TTFB goes from ~300ms to <20ms globally)",
+    "benefit": "**Vastly Reduced Latency** (for a cache hit, TTFB drops from a cross-ocean origin round trip, often hundreds of milliseconds, to a nearby edge round trip, often tens of milliseconds)",
     "cost": "**Stale Content Risks** (cache invalidation lag means users may see outdated state)"
   },
   {
-    "benefit": "**Origin Cost Protection** (offloads 99% of bandwidth and read compute from database/origin)",
+    "benefit": "**Origin Cost Protection** (a high hit ratio, often well above 90% for static assets, offloads most bandwidth and read compute from the database and origin)",
     "cost": "**Additional Egress Fees** (commercial CDNs charge per gigabyte of transferred data)"
   },
   {
@@ -25,7 +25,7 @@ const tableTradeoffs = [
 const tableUsage = [
   {
     "problem": "YouTube Video Playback",
-    "usage": "Permanent edge-caching of video segments (chunks) near users"
+    "usage": "Long-lived edge caching of video segments (chunks) near users, since segments are immutable"
   },
   {
     "problem": "Instagram Photo Loading",
@@ -121,7 +121,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
-              <p className="text-xs mt-1">Read latency (Time to First Byte - TTFB), bandwidth/egress costs, and central database availability.</p>
+              <p className="text-xs mt-1">Read latency (Time to First Byte, TTFB), bandwidth/egress costs, and central database availability.</p>
             </div>
           </div>
         </div>
@@ -137,7 +137,7 @@ export const content: ConceptContent = {
           <AsciiDiagram diagram={diagram1} />
           
           <h3>The Request Flow</h3>
-          <p className="text-sm">A client request always hits the Edge PoP first. If there is a miss, it propagates through Shield caches before ever querying your origin server:</p>
+          <p className="text-sm">A client request normally hits the Edge PoP first. On a miss, an optional Shield cache tier can absorb the request before it reaches your origin server:</p>
           <AsciiDiagram diagram={diagram2} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
@@ -155,12 +155,12 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm mb-2">Cache TTL, cache key design, and the split between dynamic and static content determine CDN effectiveness, so we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Edge PoPs</strong>: Highly distributed small data centers globally situated inside Internet Service Providers (ISPs).</li>
+            <li><strong>Edge PoPs</strong>: Highly distributed data centers around the world, many located at or inside Internet Service Providers (ISPs) and internet exchanges.</li>
             <li><strong>Anycast Routing</strong>: Routes users to the topologically nearest Edge PoP automatically using the same shared IP address.</li>
             <li><strong>Origin Shields</strong>: A high-capacity centralized cache tier protecting the primary backend API from thundering herds.</li>
             <li><strong>Optimized Cache Keys</strong>: Defining unique cache identifiers (e.g. omitting tracking tokens) to maximize hit ratios.</li>
             <li><strong>TCP Edge Termination</strong>: Ends client connection handshakes close to the user, speeding up subsequent TLS connections.</li>
-            <li><strong>Dynamic API caching</strong>: Short-TTL edge cache on public GET endpoints like product catalog or config, used when responses are identical across users. Never cache personalized or auth-gated payloads without key normalization.</li>
+            <li><strong>Dynamic API caching</strong>: Short-TTL edge cache on public GET endpoints like product catalog or config, used when responses are identical across users. Never cache personalized or auth-gated payloads in a shared cache unless the cache key includes the user or variant, and mark such responses <code>Cache-Control: private</code> otherwise.</li>
             <li><strong>Pull versus push origins</strong>: Pull CDNs fetch on first miss, which is simple and lazy, while push CDNs pre-upload assets before traffic arrives for live events and app releases. Pick push when you know the catalog ahead of a spike.</li>
           </ul>
         </div>
@@ -260,10 +260,10 @@ export const content: ConceptContent = {
           <p className="text-sm"><strong>Vary Headers:</strong> When serving dynamic responses (like compression formats <code>gzip</code> vs <code>brotli</code>), the origin returns <code>Vary: Accept-Encoding</code>. This instructs the CDN to cache distinct variants for the exact same URL based on the client's capabilities.</p>
           
           <h3>Anycast Routing Mechanics</h3>
-          <p className="text-sm">Anycast is a network routing technique where multiple physical machines globally advertise the exact same IP address using the BGP (Border Gateway Protocol) routing mesh. When a user requests your site, internet routers naturally forward the packets to the topologically closest hop. This ensures instant hardware-level routing near users without geo-DNS delays.</p>
+          <p className="text-sm">Anycast is a network routing technique where multiple physical machines globally advertise the exact same IP address using the BGP (Border Gateway Protocol) routing mesh. When a user requests your site, internet routers naturally forward the packets to the topologically closest hop. This routes users to a nearby PoP in network terms without relying on geo-DNS, although BGP "closest" is not always geographically closest, and a route change can shift a user mid-connection.</p>
 
           <h3>Edge Compute & Serverless Functions</h3>
-          <p className="text-sm">Modern CDNs (Cloudflare Workers, Fastly Compute, AWS Lambda@Edge) allow running lightweight JavaScript/Rust code directly inside Edge PoPs. Rather than just returning cached files, you can execute logic at the edge: (1) authenticating API tokens, (2) performing A/B testing splits, (3) dynamically resizing images, or (4) stitching personalized HTML templates (SSI) with sub-20ms latencies.</p>
+          <p className="text-sm">Modern CDNs (Cloudflare Workers, Fastly Compute, AWS Lambda@Edge) allow running lightweight JavaScript/Rust code directly inside Edge PoPs. Rather than just returning cached files, you can execute logic at the edge: (1) authenticating API tokens, (2) performing A/B testing splits, (3) dynamically resizing images, or (4) stitching personalized HTML templates (SSI) with low added latency.</p>
 
           <h3>Signed URLs & HMAC Security</h3>
           <p className="text-sm">For paid or private content (e.g. Netflix movies or Dropbox files), you cannot expose public URLs. CDNs secure content with <strong>Signed URLs</strong>: the origin generates a temporary access URL containing an expiration timestamp and a cryptographic HMAC signature. The Edge PoP validates the signature locally without contacting the origin, immediately blocking hotlinking or unauthorized sharing.</p>

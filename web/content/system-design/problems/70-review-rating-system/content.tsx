@@ -113,12 +113,12 @@ const esReviewMapping = `{
 // Filter by: rating >= 4, verified only, sort by helpful`;
 
 const ftRows = [
-  { concern: "Review written but aggregate not updated", solution: "Kafka at-least-once delivery to aggregation worker; idempotent UPDATE" },
+  { concern: "Review written but aggregate not updated", solution: "Kafka at-least-once delivery to the aggregation worker, with an idempotent UPDATE" },
   { concern: "Duplicate review", solution: "UNIQUE(product_id, user_id) constraint prevents duplicates" },
-  { concern: "Rating cache stale", solution: "TTL 5 min; invalidated on write; worst case 5-min lag" },
-  { concern: "Fake review flood", solution: "Rate limit per user (max 5 reviews/day); async ML detection" },
+  { concern: "Rating cache stale", solution: "TTL of 5 min, invalidated on write, so the worst case is a 5-min lag" },
+  { concern: "Fake review flood", solution: "Rate limit per user (max 5 reviews/day) plus async ML detection" },
   { concern: "Vote spam", solution: "One vote per user per review (DB primary key constraint + Redis dedup)" },
-  { concern: "Aggregate drift", solution: "Nightly batch: recompute all aggregates from reviews table; overwrite running values" },
+  { concern: "Aggregate drift", solution: "Nightly batch: recompute all aggregates from the reviews table and overwrite the running values" },
 ];
 
 const kafkaEventDesign = `Topic: review-created
@@ -223,7 +223,7 @@ export const content: ProblemContent = {
         { "scenario": "Review bombing", "detection": "100 1-star in 10 min", "mitigation": "Rate limit; suppress pending review" }
       ],
       "costDrivers": ["ES cluster 5B docs", "Redis hot SKU cache", "S3 100 TB review media", "Kafka aggregator"],
-      "multiRegion": "Reviews follow product catalog region; aggregates cached per region; global seller may need cross-region read replica."
+      "multiRegion": "Reviews follow the product catalog region and aggregates are cached per region. A global seller may need a cross-region read replica."
     }
   },
   title: "Design a Review and Rating System",
@@ -274,7 +274,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math before you size Elasticsearch. Total review count and new reviews per day tell you index growth; product-page read QPS drives Redis aggregate cache sizing.</p>
+          <p>Run this math before you size Elasticsearch. Total review count and new reviews per day tell you index growth, and product-page read QPS drives Redis aggregate cache sizing.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),

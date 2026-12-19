@@ -7,7 +7,7 @@ import { getAllCoreConcepts } from "@/lib/content";
 export const metadata: Metadata = {
   title: "Core Concepts – System Design Foundations",
   description:
-    "36 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, API contracts, idempotency, vector embeddings, interview patterns, and more.",
+    "42 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, API contracts, idempotency, vector embeddings, interview patterns, and more.",
   alternates: {
     canonical: "https://thedesignround.com/system-design/core-concepts",
   },

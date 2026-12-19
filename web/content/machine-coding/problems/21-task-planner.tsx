@@ -5,7 +5,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 
 export const title = "Task Planner (Jira-lite)";
-export const summary = "Design a dynamic task planning system supporting projects, capacity-allocated sprints, task lifecycle flows under the State Design Pattern, and real-time status transitions with an Observer model.";
+export const summary = "Design a dynamic task planning system supporting capacity-allocated sprints, task lifecycle flows under the State Design Pattern, and real-time status transitions with an Observer model.";
 export const category = "Productivity";
 export const difficulty = 3;
 export const keyFocus = "State Pattern, Observer Pattern, Factory Method, Capacity Check";
@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.*;
 
 enum TaskStatus { TODO, IN_PROGRESS, REVIEW, DONE }
-enum TaskType { BUG, FEATURE, STORY }
+enum TaskType { BUG, FEATURE }
 
 interface TaskState {
     boolean transitionTo(Task task, TaskStatus nextStatus);
@@ -216,8 +216,9 @@ public class Main {
         sprint.addTask(t3); // Triggers capacity check log
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
+        // Two threads race to start the SAME task: the lock lets exactly one transition win
         executor.submit(() -> t1.transitionTo(TaskStatus.IN_PROGRESS));
-        executor.submit(() -> t2.transitionTo(TaskStatus.IN_PROGRESS));
+        executor.submit(() -> t1.transitionTo(TaskStatus.IN_PROGRESS));
 
         executor.shutdown();
         executor.awaitTermination(1, TimeUnit.SECONDS);
@@ -520,14 +521,53 @@ export const content: ProblemContent = {
     patterns: [
       { pattern: "State", where: "`TodoState`, `InProgressState`, `ReviewState` and `DoneState` each hold their own legal moves, and `DoneState` is terminal." },
       { pattern: "Observer", where: "A successful `Task.transitionTo()` notifies every `TaskObserver`, such as `ConsoleTaskLogger`." },
-      { pattern: "Factory Method", where: "`TaskFactory.createTask()` builds `BugTask` or `FeatureTask` from a `TaskType`, so callers never construct subclasses." },
+      { pattern: "Static Factory", where: "`TaskFactory.createTask()` builds `BugTask` or `FeatureTask` from a `TaskType`, so callers never construct subclasses." },
     ],
     keyIdea: "Encode legal transitions in the current state's class, not a big switch. TODO moves only to IN_PROGRESS, REVIEW moves to DONE or back, and DONE rejects everything, so a new status is one new class.",
     hazard: "Two threads moving one task, or two adds passing a stale story point sum. `Task.transitionTo()` holds the per-task `ReentrantLock` across the state check and notify, and `Sprint.addTask()` sums under the sprint lock.",
     extensions: [
       "Add a `BLOCKED` status as a new `TaskState` class and wire only the edges that reach it.",
       "Make capacity a hard limit by having `Sprint.addTask()` return false instead of only warning when the sum would exceed the cap.",
-      "Support `STORY` tasks with a new subclass and a case in `TaskFactory.createTask()`, since `TaskType` already lists it.",
+      "Support `STORY` tasks with a new `TaskType` value, a new subclass and a case in `TaskFactory.createTask()`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Add a BLOCKED status that a task can enter from IN_PROGRESS and leave back to IN_PROGRESS. What changes?",
+        answer: "Add BLOCKED to TaskStatus and a BlockedState class. Then edit only InProgressState.transitionTo to accept BLOCKED, and BlockedState to accept IN_PROGRESS. Task, Sprint and TaskFactory stay the same, which is the point of the State pattern. The failure mode is forgetting one edge, because a missing branch just returns false and the task silently gets stuck. Add a test per edge.",
+        level: "senior",
+      },
+      {
+        question: "Two threads call t1.transitionTo(IN_PROGRESS) together. What does each one see?",
+        answer: "Task.transitionTo takes the per task ReentrantLock, reads the old status, and asks the current state. The first thread moves TodoState to InProgressState, notifies observers and returns true. The second thread then sees InProgressState, which rejects IN_PROGRESS, so it returns false with no second notification. The guard is the lock around check plus setState plus notify. Without it both could read TODO and fire two events.",
+        level: "senior",
+      },
+      {
+        question: "Sprint capacity must become a hard limit. What is the change and what race remains?",
+        answer: "In Sprint.addTask, return false before tasks.add when currentSP plus the new story points exceeds capacity. Callers must now check the boolean. The sum and the add already sit under the sprint lock, so two threads cannot both pass on a stale sum. What remains is the story points of a Task being final, which they are. A task added to two sprints is still not blocked, so add a duplicate check.",
+        level: "senior",
+      },
+      {
+        question: "An observer is slow, or calls back into the same task. What does the current code do?",
+        answer: "notifyObservers runs inside transitionTo while the task lock is held. A slow observer therefore blocks every other transition on that task. A callback on the same thread works because ReentrantLock is reentrant, but it can see a half finished chain of events. A callback from another thread that needs the lock will deadlock if the first thread waits for it. Fix by collecting the old and new status under the lock and notifying after unlock.",
+        level: "staff",
+      },
+      {
+        question: "Move the observer call outside the lock. What new problem do you create?",
+        answer: "Two quick transitions, say TODO to IN_PROGRESS then IN_PROGRESS to REVIEW from two threads, could now notify in the wrong order, because thread B may call observers before thread A. ConsoleTaskLogger would print them swapped. You would add a per task sequence number or a queue drained by one thread, the same way MatchScorecard does it. The cost is more state in Task and a more complex transitionTo.",
+        level: "staff",
+      },
+      {
+        question: "How would you test the race on one task deterministically?",
+        answer: "Create a task from TaskFactory.createTask, attach a counting TaskObserver, and release two threads from a CountDownLatch so both call transitionTo(IN_PROGRESS). Assert exactly one call returned true, the final getStatus is IN_PROGRESS, and the observer count is one. Repeat the run a few hundred times, since a missing lock only fails sometimes. For Sprint, run many addTask calls against a hard cap and assert the story point sum never exceeds capacity.",
+        level: "senior",
+      },
+      {
+        question: "Why State classes instead of a switch over TaskStatus inside Task?",
+        answer: "A switch in Task.transitionTo would grow with every status and every edge, and each edit risks breaking other edges. With TodoState and its siblings, an edge lives in exactly one class and DoneState stays terminal by returning false. The cost is one new object per transition, since each state creates a fresh InProgressState or ReviewState, and the legal graph is spread across four files. A table of allowed pairs would be simpler if states carried no behavior.",
+        level: "staff",
+      },
     ],
   },
   title: "Task Planner (Jira-lite)",
@@ -542,7 +582,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Backlog & Sprint Allocations</strong>: Support Project, Sprint, and Task hierarchical trees.</li>
+              <li><strong>Sprint Allocations</strong>: Group tasks into capacity-limited sprints.</li>
               <li><strong>State Machine Transitions (State Pattern)</strong>: Enforce valid task status migrations using distinct TaskState pattern entities.</li>
               <li><strong>Sprint Velocity warnings</strong>: Calculate sprint story point loads, firing warnings if capacity limits are breached.</li>
               <li><strong>Observer Updates</strong>: Enable subscribers to receive log updates upon task state transitions.</li>
@@ -632,7 +672,7 @@ Task Planner (Jira-lite)  ·  UML Class Diagram
   │ BugTask │     │ FeatureTask │     │         «enum»         │     │       «enum»        │
   ├─────────┤     ├─────────────┤     │        TaskType        │     │     TaskStatus      │
   └─────────┘     └─────────────┘     ├────────────────────────┤     ├─────────────────────┤
-                                      │ BUG / FEATURE / STORY  │     │ TODO / IN_PROGRESS  │
+                                      │     BUG / FEATURE      │     │ TODO / IN_PROGRESS  │
                                       └────────────────────────┘     │ REVIEW / DONE       │
                                                                      └─────────────────────┘
 
@@ -659,7 +699,7 @@ Task Planner (Jira-lite)  ·  UML Class Diagram
             <li><strong>State Design Pattern (Task Lifecycles)</strong>:
               Decouples complex transition logics from the task entity itself, defining discrete behaviors inside dedicated state classes (satisfies SRP).
             </li>
-            <li><strong>Factory Method Pattern (Task Creation)</strong>:
+            <li><strong>Static Factory (Task Creation)</strong>:
               Encapsulating Bug and Feature task configurations within a simple factory guarantees code expansion (OCP) as additional card types are created.
             </li>
             <li><strong>Observer Pattern (Task Subscriptions)</strong>:
@@ -680,7 +720,7 @@ Task Planner (Jira-lite)  ·  UML Class Diagram
           <ol>
             <li>A transition request arrives at the task, which records the current status and delegates to its active state object.</li>
             <li>Each state knows only its own outgoing edges: TODO allows only a move to IN_PROGRESS, REVIEW allows DONE or a bounce back to IN_PROGRESS, and DONE is terminal and rejects everything.</li>
-            <li>If the state accepts the move it swaps the task to the new state object and the task notifies observers; otherwise the request is rejected and nothing changes.</li>
+            <li>If the state accepts the move it swaps the task to the new state object and the task notifies observers. Otherwise the request is rejected and nothing changes.</li>
           </ol>
           <p>The aha moment is that the set of valid transitions is encoded in the type of the current state, not in a sprawling conditional. Adding a new status is a new class with its own edges, and no existing state needs editing, which is the Open-Closed Principle made concrete.</p>
           <h3>Capacity Accounting</h3>
@@ -697,14 +737,9 @@ Task Planner (Jira-lite)  ·  UML Class Diagram
           <h3>Task Allocation Sequence</h3>
           <ol>
             <li>Caller requests new task creation: <code>TaskFactory.createTask(BUG, "JIRA-1", "Fix Login", 3)</code>.</li>
-            <li>Register task item to backlog lists.</li>
-            <li>Assignee allocates cards to Sprint bucket: <code>sprint.addTask(task)</code>.</li>
-            <li>Sum total Sprint allocated story points:
-              <ol type="a">
-                <li>If the new total exceeds the sprint cap, trigger capacity alerts.</li>
-                <li>Otherwise, append the task.</li>
-              </ol>
-            </li>
+            <li>Caller adds the task to a sprint: <code>sprint.addTask(task)</code>.</li>
+            <li>The sprint sums its allocated story points under its lock. If the new total exceeds the cap it prints a capacity warning.</li>
+            <li>The task is appended either way, because capacity is a soft limit.</li>
             <li>During execution, assignees transition task status: <code>task.transitionTo(IN_PROGRESS)</code>, delegating evaluation directly to the current <code>TaskState</code> strategy.</li>
           </ol>
         </div>
@@ -722,6 +757,8 @@ Task Planner (Jira-lite)  ·  UML Class Diagram
           <ul>
             <li><strong>Atomic Status Transition Locks</strong>: Acquire exclusive locks per task prior to altering state values or notifying listeners.</li>
             <li><strong>Synchronized Sprints</strong>: Guard additions to sprint lists with locks to prevent concurrent sum calculations from triggering race conditions.</li>
+            <li><strong>Known limitation</strong>: observers run while the task lock is held, so a slow observer delays other transitions on that task, and an observer must not call back into the same task from another thread. <code>setState</code> is only called from inside <code>transitionTo</code>, which already holds the lock.</li>
+            <li><strong>Other languages</strong>: the Python blueprint mirrors Java with a <code>threading.Lock</code> per task and per sprint. The TypeScript blueprint has no locks because a single-threaded event loop runs each method to completion.</li>
           </ul>
         </div>
       ),

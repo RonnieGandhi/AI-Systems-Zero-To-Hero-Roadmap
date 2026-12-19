@@ -37,8 +37,8 @@ export const architectureAscii = `
      │                      │                             │
 ┌────▼──────────────────────▼─────────────────────────────▼─────┐
 │                          Kafka                                │
-│  (post-events, story-events, like-events, follow-events,      │
-│   comment-events, notification-events)                        │
+│  (post_events, story_events, like_events, follow_events,      │
+│   comment_events, notification_events)                        │
 └────┬────────────────┬──────────────────┬─────────────────┬────┘
      │                │                  │                 │
 ┌────▼────┐    ┌──────▼───────┐   ┌──────▼──────┐   ┌──────▼─────┐
@@ -68,11 +68,11 @@ export const architectureAscii = `
 │ │              │  │ (Object   │  │          │  │ (Vitess)     │ │
 │ │              │  │  Storage) │  │ • Feed   │  │              │ │
 │ │ • Posts      │  │           │  │   cache  │  │ • Users      │ │
-│ │ • Feeds      │  │ • Images  │  │ • Like   │  │ • Follows    │ │
+│ │ • user_posts │  │ • Images  │  │ • Like   │  │ • Follows    │ │
 │ │ • Stories    │  │   (4 sizes│  │   counts │  │ • Blocks     │ │
 │ │ • Comments   │  │   per     │  │ • Story  │  │ • Auth       │ │
-│ │ • User feed  │  │   image)  │  │   tray   │  │ • Settings   │ │
-│ │   timelines  │  │ • Videos  │  │ • Session│  │              │ │
+│ │ • Likes,     │  │   image)  │  │   tray   │  │ • Settings   │ │
+│ │   counters   │  │ • Videos  │  │ • Session│  │              │ │
 │ │              │  │   (HLS)   │  │ • Explore│  │ Source of    │ │
 │ │ Write-       │  │ • Story   │  │   cache  │  │ truth for    │ │
 │ │ optimized    │  │   media   │  │          │  │ social graph │ │

@@ -466,14 +466,48 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Strategy", where: "`RankingModel.score(features)` lets `LinearRankingModel` be swapped for a tree model without touching extraction." },
-      { pattern: "Decorator", where: "Feature augmenters append PageRank and CTR signals to a candidate without changing the parsing layers." },
+      { pattern: "Value Object", where: "`FeatureVector`, `SearchDocument` and `LinearRankingModel` hold only final fields, so one instance is safe to share across ranking calls." },
     ],
-    keyIdea: "Two stages: a cheap inverted-index lookup recalls broad candidates, then BM25, PageRank, CTR and recency are packed into a `FeatureVector` for only those. The model reads only that vector, so latency stays bounded and models swap freely.",
+    keyIdea: "Two stages: a cheap index lookup recalls broad candidates (the blueprint starts from that candidate list), then BM25, PageRank, CTR and recency are packed into a `FeatureVector` for only those. The model reads only that vector, so latency stays bounded and models swap freely.",
     hazard: "Keyword stuffing inflating relevance, and no objective way to compare models. BM25 saturates term frequency against document length. NDCG at K divides position-discounted gain by the ideal order and returns 0 when IDCG is 0.",
     extensions: [
       "Add a tree-based `RankingModel` implementation and compare it to the linear one by NDCG.",
       "Add a new signal such as title match as one more `FeatureVector` field plus a model weight.",
       "Learn the weights offline from human relevance labels instead of hand-tuning them.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants a title match signal. Which classes change and which stay the same?",
+        answer: "I add a titleMatch field to FeatureVector and a matching weight to LinearRankingModel, then compute it where the driver builds the vector next to BM25Extractor.compute. SearchDocument also needs a title field. The RankingModel interface and NDCGEvaluator do not change, because they only see score(features) and relevance lists. The cost is that every existing LinearRankingModel constructor call must pass one more weight, so I would consider a builder once there are many signals.",
+        level: "senior",
+      },
+      {
+        question: "Why does the model take a FeatureVector and not the SearchDocument and the query?",
+        answer: "If RankingModel.score took the document and query, every model would repeat extraction and know about BM25Extractor. With FeatureVector as the contract, extraction happens once per candidate and a tree model or LinearRankingModel reads the same four numbers. That also lets you log the vectors for offline training and replay them against a new model. The cost is that a signal not in the vector is invisible to the model, so adding signals means changing a shared type.",
+        level: "senior",
+      },
+      {
+        question: "Is BM25Extractor.compute a faithful BM25? What would you fix before shipping?",
+        answer: "No. The idf line uses Math.log(1 + 10 / (1 + tf)), so it depends on the term count inside one document and a made up constant 10, not on how many documents in the corpus contain the term. A rare term and a common one score the same. AVG_DOC_LENGTH is also fixed at 15. I would give BM25Extractor a corpus statistics object with document frequency, document count and average length, built when the index is built, and compute idf from it.",
+        level: "staff",
+      },
+      {
+        question: "The demo computes recency against a hard coded time of 3000. How would you make that testable and correct?",
+        answer: "The driver writes 1.0 / (1.0 + (3000L - publishTimeMs) / 1000.0), so the current time is baked in and the result never changes. I would inject a clock, or pass a now value into the code that builds each FeatureVector, so a test can fix the time and check that a newer SearchDocument gets a higher recency. It also needs a guard because a publish time after now makes the denominator below one, which pushes recency above one. Clamp the age at zero.",
+        level: "senior",
+      },
+      {
+        question: "How would you compare a new tree model with LinearRankingModel without trusting one query?",
+        answer: "Both implement RankingModel, so I run the same candidate lists and FeatureVectors through each, sort by score, and feed the human relevance labels in ranked order to NDCGEvaluator.computeNDCG. Then I average NDCG at K over many labelled queries. One query is noise. The evaluator returns 0 when ideal DCG is 0, so queries with no relevant document should be excluded from the average or they drag both models down equally and hide differences.",
+        level: "staff",
+      },
+      {
+        question: "Ranking now runs on many request threads while an indexer adds documents. What do you change?",
+        answer: "The scoring classes are safe already, since SearchDocument, FeatureVector and LinearRankingModel have only final fields and BM25Extractor and NDCGEvaluator use only arguments and locals. The unsafe part is the shared candidate ArrayList, which would throw ConcurrentModificationException if the indexer writes during a loop. I would have the indexer build a new immutable list and publish it by swapping one volatile reference, so each request ranks a stable snapshot. The cost is a few seconds of staleness.",
+        level: "staff",
+      },
     ],
   },
   title: "Search Ranking (Learning to Rank)",
@@ -503,7 +537,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A two-stage pipeline retrieves candidates, turns each document into a feature vector, scores it through a pluggable ranking model, and measures quality with NDCG. The model is an interface so a linear scorer can be swapped for a tree model without touching extraction. Field and method names mirror the code blueprint.</p>
+          <p>A two-stage pipeline retrieves candidates, turns each document into a feature vector, scores it through a pluggable ranking model, and measures quality with NDCG. The model is an interface so a linear scorer can be swapped for a tree model without touching extraction. Stage one retrieval is described but not coded, so the blueprint starts from a ready candidate list. The other names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Search Ranking (Learning to Rank)  ·  UML Class Diagram
 ========================================================================================================================
@@ -551,7 +585,7 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
   Legend:   △ implements    ──▶ association    FeatureVector = model input    NDCG = ranking quality metric
 `} />
           <ul>
-            <li><strong>RankingModel and LinearRankingModel</strong>: The scoring contract and a weighted-sum implementation; swapping models never touches feature extraction.</li>
+            <li><strong>RankingModel and LinearRankingModel</strong>: The scoring contract and a weighted-sum implementation. Swapping models never touches feature extraction.</li>
             <li><strong>BM25Extractor and FeatureVector</strong>: Compute the relevance signal and pack it with PageRank, CTR, and recency into the vector the model consumes.</li>
             <li><strong>NDCGEvaluator</strong>: Scores ranking quality against labeled relevance so model changes can be compared objectively.</li>
           </ul>
@@ -588,7 +622,7 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Scoring Models)</strong>: Isolates model scoring strategies (Linear weights vs tree decision arrays) under unified rankers.</li>
-            <li><strong>Decorator Pattern (Feature Augmenters)</strong>: Incrementally appends new signal checks (PageRank, CTR details) to candidate doc models without modifying parsing layers.</li>
+            <li><strong>Value Object (Immutable Features)</strong>: <code>FeatureVector</code>, <code>SearchDocument</code> and <code>LinearRankingModel</code> are built once with final fields and never mutated, so ranking calls can share them freely. Adding a signal means adding one field to <code>FeatureVector</code> and one weight to the model.</li>
           </ul>
         </div>
       ),
@@ -601,7 +635,7 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Two-Stage Retrieval &amp; Ranking</h3>
           <ol>
-            <li><strong>Retrieve Candidates</strong>: Scan the inverted index to fetch a broad selection of query matches (Stage 1).</li>
+            <li><strong>Retrieve Candidates</strong>: Scan the inverted index to fetch a broad selection of query matches (Stage 1). The blueprint skips this step and starts from a fixed candidate list.</li>
             <li><strong>Build Vectors</strong>: Compute dynamic BM25 densities and fetch PageRank/CTR profiles for retrieved matches.</li>
             <li><strong>Run Model Scoring</strong>: Feed assembled feature vectors into model weight calculations to get final scores (Stage 2).</li>
             <li><strong>Evaluate Quality</strong>: Run dynamic NDCG calculations comparing the model's top ranked results against manual relevance ratings.</li>

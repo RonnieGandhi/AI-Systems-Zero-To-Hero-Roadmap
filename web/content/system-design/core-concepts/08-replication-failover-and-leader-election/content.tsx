@@ -140,7 +140,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Narrate the replication path as interview steps. <strong>Step 1 (write path):</strong> the client sends a mutation to the primary leader. <strong>Step 2 (replicate):</strong> the leader streams WAL entries to followers, where sync waits for quorum and async acknowledges immediately. <strong>Step 3 (read path):</strong> route analytics to replicas and state whether stale reads are acceptable. <strong>Step 4 (heartbeat loss):</strong> followers miss leader heartbeats and start an election. <strong>Step 5 (failover):</strong> a new leader is promoted, and a proxy or DNS cuts traffic over to the survivor.</p>
+          <p className="text-sm">Narrate the replication path as interview steps. <strong>Step 1 (write path):</strong> the client sends a mutation to the primary leader. <strong>Step 2 (replicate):</strong> the leader streams WAL entries to followers, where sync waits for the required replicas to acknowledge and async acknowledges immediately. <strong>Step 3 (read path):</strong> route analytics to replicas and state whether stale reads are acceptable. <strong>Step 4 (heartbeat loss):</strong> followers miss leader heartbeats and start an election. <strong>Step 5 (failover):</strong> a new leader is promoted, and a proxy or DNS cuts traffic over to the survivor.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -151,14 +151,14 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Synchronous versus asynchronous replication, and Raft versus Bully, are the two tables we walk through on the whiteboard:</p>
+          <p className="text-sm mb-2">Synchronous versus asynchronous replication, and Raft versus Paxos, are the two tables we walk through on the whiteboard:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li>Sync replication blocks until replicas persist, while async acknowledges immediately, so your RPO and RTO follow from this choice:</li>
           </ul>
           <ContentTable headers={["Type Model", "Behavioral Mechanic", "Durability Benefit", "Latency Cost"]} rows={tableReplication} />
 
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li>Production clusters use Raft or Paxos for leader election, while Bully is textbook-only and rarely deployed at scale:</li>
+            <li>Production clusters use Raft or Paxos-family consensus for leader election. Both need a majority quorum to make progress:</li>
           </ul>
           <ContentTable headers={["Consensus Algorithm", "Liveness Heartbeat", "Safety Validation"]} rows={tableElectionAlgorithms} />
         
@@ -189,20 +189,20 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Failover interviews pivot to RPO and RTO, split-brain, and flapping, so we bring these up first:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">⏱️ RPO &amp; RTO Framing</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>RPO (Recovery Point Objective):</strong> How much data you can lose in a failure. Synchronous replication gives an RPO of roughly 0, while async replication gives an RPO equal to the unreplicated WAL (seconds to minutes).</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>RPO (Recovery Point Objective):</strong> How much data you can lose in a failure. Synchronous replication gives an RPO of roughly 0, while async replication gives an RPO equal to whatever WAL had not yet reached a replica. That is usually small but unbounded when lag grows.</p>
             <p className="text-xs"><strong>RTO (Recovery Time Objective):</strong> How fast you must restore service. Leader election, DNS or proxy cutover, and replica catch-up together set the floor, so state why your replication mode matches the product SLA.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">📉 Replica Lag &amp; Stale Reads</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Async replicas trail the primary by replication lag. Routing reads to lagging secondaries returns stale balances, inventory counts, or session state.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Monitor <code>seconds_behind_master</code>, route critical reads to the primary or a caught-up replica, or use read-your-writes routing after mutations.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Monitor replication lag (for example <code>Seconds_Behind_Source</code> in MySQL 8.0.22 and later, or <code>pg_stat_replication</code> lag columns in PostgreSQL), route critical reads to the primary or a caught-up replica, or use read-your-writes routing after mutations.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ Split-Brain (Dual Masters)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> After a partition, the minority side may promote a new leader while the old leader still accepts writes, and both paths corrupt shared state.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Leaders must hold quorum (N/2 + 1). A leader in a minority partition steps down when it cannot reach a majority.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Leaders must hold quorum (a majority, floor(N/2) + 1). Raft-style systems can enable a check-quorum rule so a leader that cannot reach a majority steps down, and fencing tokens stop a stale leader from corrupting shared state.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -222,7 +222,7 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">These production patterns show replication and election in the wild:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Relational DB Failovers (PostgreSQL/MySQL)</strong>: High Availability setups utilize ZooKeeper or Consul to monitor database nodes, executing DNS updates to point traffic to the newly promoted replica.</li>
-            <li><strong>Kafka partition Leadership (KRaft)</strong>: Uses integrated Raft quorum metadata to coordinate partition leader promotions inside broker clusters without ZooKeeper external dependencies.</li>
+            <li><strong>Kafka partition Leadership (KRaft)</strong>: Uses integrated Raft quorum metadata to coordinate partition leader promotions inside broker clusters without an external ZooKeeper dependency. Replica sets for the data itself are still managed through Kafka's in-sync replica (ISR) mechanism, and the Raft quorum only holds cluster metadata.</li>
           </ul>
         </div>
       )
@@ -264,12 +264,12 @@ export const content: ConceptContent = {
           <h3>Consensus Leader Election Mechanics (Raft Protocol)</h3>
           <p className="text-sm">In a Raft-based consensus cluster (e.g. etcd, Consul), leader election operates inside a strict logical state machine:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li>Nodes operate in one of three states: **Leader**, **Follower**, or **Candidate**.</li>
-            <li>The Leader sends periodic **Heartbeats** (AppendEntries commands with zero data) to followers to maintain authority.</li>
-            <li>If a Follower stops receiving heartbeats for a randomized **Election Timeout** (typically 150ms-300ms), it transitions to a **Candidate** state.</li>
-            <li>The Candidate increments the logical **Term** counter, votes for itself, and sends `RequestVote` RPC calls to all other nodes.</li>
-            <li>Other nodes grant their vote if the candidate's logical Term is higher and its logged transactions index is at least as up-to-date as theirs.</li>
-            <li>If the Candidate receives votes from a majority quorum (N/2 + 1 nodes), it transitions to **Leader** and immediately begins broadcasting heartbeats.</li>
+            <li>Nodes operate in one of three states: <strong>Leader</strong>, <strong>Follower</strong>, or <strong>Candidate</strong>.</li>
+            <li>The Leader sends periodic <strong>heartbeats</strong> (empty <code>AppendEntries</code> RPCs) to followers to maintain authority.</li>
+            <li>If a Follower stops receiving heartbeats for a randomized <strong>election timeout</strong> (the Raft paper suggests 150 to 300 ms, while etcd defaults to 1000 ms), it becomes a <strong>Candidate</strong>.</li>
+            <li>The Candidate increments its <strong>term</strong> counter, votes for itself, and sends <code>RequestVote</code> RPCs to all other nodes.</li>
+            <li>A node grants its vote if the candidate's term is at least its own, it has not already voted in that term, and the candidate's log is at least as up-to-date as its own.</li>
+            <li>If the Candidate receives votes from a majority quorum (floor(N/2) + 1 nodes), it becomes <strong>Leader</strong> and immediately begins broadcasting heartbeats.</li>
           </ol>
           <p className="text-sm">The randomized election timeout window is critical to prevent split votes where multiple candidates divide the quorum equally.</p>
         </div>

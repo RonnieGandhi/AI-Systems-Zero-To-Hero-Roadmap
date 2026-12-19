@@ -1289,6 +1289,45 @@ export const content: ProblemContent = {
       "Remote monitoring: a listener sends each `Snapshot` as a heartbeat and a missed beat forces flashing red.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "An ambulance is requested from the north while east west is green. Trace exactly what the lights do and why it is safe.",
+        answer: "requestEmergency() only queues the axis in PhaseContext. On the next tick(), the controller asks the current state through onEmergency(). GreenState for the other axis returns a new YellowState, so the green is not cut off abruptly. Then AllRedState.next() sees emergencyAxis() and enters EmergencyState for north south. Every picture still goes through Intersection.violation(), so conflicting approaches never proceed together. The cost is a delay of about 6 seconds of yellow and all red.",
+        level: "senior",
+      },
+      {
+        question: "Why does the design ignore an emergency during yellow, all red and pedestrian walk?",
+        answer: "PhaseState.onEmergency() defaults to returning this, so only GreenState and EmergencyState override it. Yellow and all red are clearance intervals that protect cars already in the junction, and cutting them short is the classic crash cause. PedestrianState also holds for its 12 seconds. The request stays queued in PhaseContext, and the next() of AllRedState or PedestrianState picks it up. The price is a bounded wait, which a test can assert.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the 30 second green cycle and the ambulance race without sleeping or flaky threads?",
+        answer: "SignalController takes a Clock and the demo uses ManualClock. The test advances one second and calls tick(), then checks controller.snapshot() against Intersection.violation(). The demo's run() does that for every second and counts violations, which must stay zero. For races, inParallel() fires three requestPedestrian() calls and two requestEmergency() calls together. They only enqueue under the controller lock, so the outcome is deterministic once tick() runs.",
+        level: "senior",
+      },
+      {
+        question: "Where does the safety rule live, and what happens if a new PhaseState has a bug and asks for two greens?",
+        answer: "The rule lives in one static method, Intersection.violation(), and show() throws IllegalStateException before touching any SignalHead. SignalController.enter() catches that, replaces the next state with a FlashingRedState carrying the conflict message, and shows that instead. So a buggy state degrades to all flashing red, not to a crash. The tradeoff is that the bug is visible only as a stuck intersection, so the listener log must carry the reason string.",
+        level: "staff",
+      },
+      {
+        question: "Listeners are called inside enter() while the controller lock is held. What goes wrong and how would you fix it?",
+        answer: "A slow SignalListener, such as one that posts to a remote monitor, blocks tick() and every request call, so phase changes can run late. Because lights change before the listener loop, the picture stays safe but timing drifts. Fix it by copying the Snapshot and listener list inside the lock, then notifying after releasing it, or by handing snapshots to a bounded queue with a worker thread. The cost is that listeners may see snapshots slightly after the change.",
+        level: "staff",
+      },
+      {
+        question: "Why are phases State classes and the timing a TimingPlan Strategy, rather than one class with a switch?",
+        answer: "State classes own lights, duration and next() so SignalController.tick() never branches on the phase. Adding a new phase, such as a protected left turn, means one new class and a change to the next() that leads into it. TimingPlan only answers how long a green lasts, from FixedTimePlan or ActuatedPlan, and cannot touch yellow, all red or the safety check. Mixing them would let a tuning change break clearance time.",
+        level: "senior",
+      },
+      {
+        question: "We now control 50 intersections that must coordinate green waves. What in this design helps and what would you change?",
+        answer: "Each SignalController is self contained with its own lock, clock and state, so 50 of them scale independently. For a green wave, give each one a start offset of distance over speed and start it with a delayed start() instead of the immediate AllRedState. Share one Clock source so offsets stay aligned. The risk is clock drift between devices, so a heartbeat listener should force flashing red through reportFault() if a controller loses sync.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Traffic Signal Controller",
   order: 106,
   sections: [

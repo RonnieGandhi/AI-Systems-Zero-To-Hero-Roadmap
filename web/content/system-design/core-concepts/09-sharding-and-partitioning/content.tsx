@@ -18,7 +18,7 @@ const tablePartitionStrategies = [
     "strategy": "Hash-Based",
     "how": "Apply hash function to partition key modulo node count: `hash(key) % N`.",
     "pros": "Ensures uniform data distribution across nodes.",
-    "cons": "Adding/removing nodes remaps almost 100% of keys (requires Consistent Hashing)."
+    "cons": "Changing N remaps most keys (going from N to N+1 moves roughly N/(N+1) of them) (requires Consistent Hashing)."
   },
   {
     "strategy": "Directory (Lookup)",
@@ -29,7 +29,7 @@ const tablePartitionStrategies = [
   {
     "strategy": "Geo-Located",
     "how": "Route user tables to nodes inside their geographic region.",
-    "pros": "Sub-millisecond latency, and solves local compliance laws.",
+    "pros": "Lower latency for nearby users, and helps with data residency rules.",
     "cons": "Complex cross-region backups and failovers."
   }
 ];
@@ -55,11 +55,11 @@ const tableUsage = [
 const tableTradeoffs = [
   {
     "benefit": "**Horizontal Scalability** (bypasses the physical scale limit of a single server, scaling database QPS linearly)",
-    "cost": "**No Distributed Joins** (joining tables across distinct shards is extremely slow and forces application-layer joins)"
+    "cost": "**No Distributed Joins** (joining tables across distinct shards is expensive and often forces application-layer joins)"
   },
   {
-    "benefit": "**Small Blast Radius** (if shard node A crashes, only 10% of users are degraded, keeping the remaining pool alive)",
-    "cost": "**Loss of ACID Atomicity** (transactions span multiple shards, requiring complex 2-Phase Commit protocols)"
+    "benefit": "**Small Blast Radius** (with 10 evenly loaded shards, if shard A crashes only about 10% of users are degraded, keeping the remaining pool alive)",
+    "cost": "**Loss of ACID Atomicity** (transactions span multiple shards, requiring two-phase commit or sagas)"
   }
 ];
 
@@ -103,7 +103,7 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔑 The Sharding Key Rule</p>
-              <p className="text-xs mt-1">Select a key (e.g. `user_id` or `tenant_id`) that routes over 90% of your common queries to a single shard, entirely avoiding cross-shard lookups.</p>
+              <p className="text-xs mt-1">Select a key (e.g. <code>user_id</code> or <code>tenant_id</code>) that routes the large majority of your common queries to a single shard, entirely avoiding cross-shard lookups.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⚖️ Even Distribution</p>
@@ -111,7 +111,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🧬 Application Routing</p>
-              <p className="text-xs mt-1">Move routing logic either into an application middleware library (e.g., Vitess) or deploy a dedicated proxy tier (e.g., Citus).</p>
+              <p className="text-xs mt-1">Move routing logic either into an application middleware library or a proxy tier (Vitess runs a vtgate proxy in front of MySQL shards), or push sharding into the database itself (Citus is a PostgreSQL extension that shards tables across worker nodes).</p>
             </div>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
@@ -151,7 +151,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk partition strategies as interview steps. <strong>Step 1 (range):</strong> contiguous key ranges per shard, which is great for time-series but risky for hot ranges. <strong>Step 2 (hash):</strong> hash(key) mod N or a consistent hash ring gives an even spread, but cross-range queries get expensive. <strong>Step 3 (directory):</strong> a lookup service maps keys to shards, allowing flexible moves at the cost of an extra hop. <strong>Step 4 (geo):</strong> pin data to regions for GDPR or latency. <strong>Step 5 (name the hot query):</strong> pick the strategy that keeps 90% or more of queries single-shard.</p>
+          <p className="text-sm">Walk partition strategies as interview steps. <strong>Step 1 (range):</strong> contiguous key ranges per shard, which is great for time-series but risky for hot ranges. <strong>Step 2 (hash):</strong> hash(key) mod N or a consistent hash ring gives an even spread, but cross-range queries get expensive. <strong>Step 3 (directory):</strong> a lookup service maps keys to shards, allowing flexible moves at the cost of an extra hop. <strong>Step 4 (geo):</strong> pin data to regions for GDPR or latency. <strong>Step 5 (name the hot query):</strong> pick the strategy that keeps most hot queries single-shard.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
@@ -195,8 +195,8 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Hot shards and scatter-gather are the classic sharding interview traps, so we volunteer fixes:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🔥 Celebrity Hot Shard</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Sharding by `user_id` works uniformly until a celebrity account (e.g. 100M followers) executes massive read/write activities. The destination shard node hosting that celebrity collapses under the QPS load, while other shards remain idle.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Implement a hybrid key model: append random salt suffixes to hot user keys (e.g. `celebrity_123:salt_0` to `celebrity_123:salt_9`) to spread their data across multiple shards.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Sharding by <code>user_id</code> works uniformly until a celebrity account (e.g. 100M followers) executes massive read/write activities. The destination shard node hosting that celebrity collapses under the QPS load, while other shards remain idle.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement a hybrid key model: append random salt suffixes to hot user keys (e.g. <code>celebrity_123:salt_0</code> to <code>celebrity_123:salt_9</code>) to spread their writes across multiple shards. The cost is that reading that user's data now fans out to every salted key, so use this for write-heavy hot keys.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -228,7 +228,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Sharding When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>Your database storage volume exceeds 2 Terabytes, or write requirements exceed 10,000 write QPS.</li>
+              <li>Measured write QPS or storage size has outgrown the largest single node you can run, even after tuning, caching and read replicas (the exact numbers depend on hardware and workload).</li>
               <li>You can easily isolate users/tenants data into disjoint sets with zero overlap requirements.</li>
               <li>You need to geographical locate data in specific datacenters to comply with data privacy policies (GDPR).</li>
             </ul>
@@ -256,11 +256,11 @@ export const content: ConceptContent = {
           <p className="text-sm">It is critical to distinguish between these two sizing dimensions:</p>
           
           <h4>1. Horizontal Sharding</h4>
-          <p className="text-xs text-muted mb-2">Splits table **rows** across multiple database servers. The schema remains identical across all shards, but each shard stores a unique subset of rows. Ideal for scaling QPS and disk capacities.</p>
+          <p className="text-xs text-muted mb-2">Splits table <strong>rows</strong> across multiple database servers. The schema remains identical across all shards, but each shard stores a unique subset of rows. Ideal for scaling QPS and disk capacities.</p>
           
           <h4>2. Vertical Partitioning</h4>
-          <p className="text-xs text-muted mb-2">Splits table **columns** into separate tables stored on different disks or servers. For example, moving a large text column (`user_bio`) or blob column (`profile_photo_blob`) out of the core `users` table into a secondary `user_profiles` table.</p>
-          <p className="text-xs">**Benefit**: Reduces the size of the primary table's memory-mapped pages, significantly boosting scan speeds for common narrow queries (e.g. `SELECT username FROM users`).</p>
+          <p className="text-xs text-muted mb-2">Splits table <strong>columns</strong> into separate tables stored on different disks or servers. For example, moving a large text column (<code>user_bio</code>) or blob column (<code>profile_photo_blob</code>) out of the core <code>users</code> table into a secondary <code>user_profiles</code> table.</p>
+          <p className="text-xs"><strong>Benefit</strong>: Keeps rows in the primary table narrow, so more rows fit per page and scans of common narrow queries get cheaper for common narrow queries (e.g. <code>SELECT username FROM users</code>).</p>
 
           <h3>When Sharding Is Premature</h3>
           <p className="text-sm">Sharding is an operational tax, because cross-shard JOINs disappear, distributed transactions get harder, and rebalancing shards is a multi-week project. Before partitioning horizontally, exhaust vertical scaling and simpler wins such as read replicas, connection pooling, query and index tuning, caching hot keys, and archiving cold data. A single well-tuned PostgreSQL instance often carries millions of DAU, and interviewers reward candidates who shard <strong>only when measured QPS or disk size forces it</strong>, not because the problem mentions &quot;scale.&quot;</p>

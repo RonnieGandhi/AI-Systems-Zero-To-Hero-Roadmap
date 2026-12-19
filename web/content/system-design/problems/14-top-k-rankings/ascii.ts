@@ -22,16 +22,16 @@ export const architectureAscii = `
        │                     ▼
        │              ┌─────────────┐
        │              │  Cassandra  │  ← ranking_events (raw event log)
-       │ flushes      │(raw events) │  ← 64 deterministic buckets/hr (under 100 MB)
+       │ flushes      │(raw events) │  ← 256 buckets/hr (16 MB avg, 84 MB peak hr)
        │ top-K (60s)  └──────┬──────┘
        │                     │ parallel bucket reads (hourly)
        │                     ▼
 ┌──────▼──────┐       ┌─────────────┐
-│    Redis    │       │    Batch    │  ← Hourly Spark job (exact batch reconciliation)
-│  (Ranking   │◄──────│  Pipeline   │  ← Overwrites Redis with exact counts (corrects CMS drift)
-│   Cache)    │       │   (Spark)   │  ← Sorted Sets: ranking:{category}:{geography}:{period}:{metric}
+│    Redis    │       │    Batch    │  ← Hourly Spark job reads the closed hour (~4 GB)
+│  (Ranking   │       │  Pipeline   │  ← Exact hourly totals, merged with the live hour by Flink
+│   Cache)    │       │   (Spark)   │  ← Never writes Redis, so Flink is the only board writer
 └──────┬──────┘       └──────┬──────┘
-       │ serves active       │ writes historical snapshots
+       │ serves active       │ writes hourly totals and snapshots
        │ top-K (<5ms)        │ (daily/weekly/monthly)
        ▼                     ▼
 ┌─────────────┐       ┌─────────────┐

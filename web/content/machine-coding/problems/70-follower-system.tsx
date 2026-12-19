@@ -492,6 +492,50 @@ export const content: ProblemContent = {
       "Friend suggestions from a two-hop walk over `followingMap`.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why store every follow edge twice in followingMap and followersMap?",
+        answer: "The two questions are different reads. Who does Alice follow is a lookup in followingMap, and who follows Bob is a lookup in followersMap. With one map, the second question scans every user. Writing twice makes both O(1) and makes getMutualFollows a simple retainAll. The cost is that follow and unfollow must change both maps and both counters together, or the copies drift. That is the job of the write lock.",
+        level: "senior",
+      },
+      {
+        question: "Two threads run follow(A, B) and unfollow(A, B) at the same moment. Can the maps and counts disagree?",
+        answer: "Not in Java. Both methods take rwLock.writeLock(), so one finishes completely before the other starts. Follow adds to followingMap, then followersMap, then bumps both counters. Unfollow reverses all of it. Without that lock, an unfollow could land between the two set adds and leave an edge in only one direction. Test by running many threads on one pair and asserting that the counts equal the set sizes at the end.",
+        level: "senior",
+      },
+      {
+        question: "Counts are atomic and the sets are concurrent. Is the write lock then redundant?",
+        answer: "No. Each structure is safe alone, but follow touches four of them as one unit. Without the lock, a reader could see Bob in followingMap for Alice while getFollowers for Bob still misses Alice, or see a count that is ahead of the set. The lock makes the pair of maps and counters change atomically for readers. The concurrent types only protect against corrupted internals. The price is that all writers across all users queue on one lock.",
+        level: "senior",
+      },
+      {
+        question: "Product wants private accounts where a follow needs approval. Which methods change?",
+        answer: "Add a pending set per target, such as requestsMap. follow checks the target's privacy flag and, if private, only adds the follower to requestsMap and returns a pending result. A new approve method takes the write lock and runs the same two map adds and two counter increments that follow does today, so I would move that body into a private addEdge. Counts must not include pending requests, and unfollow must also cancel a pending one.",
+        level: "senior",
+      },
+      {
+        question: "How do you test mutual detection and the count clamp deterministically?",
+        answer: "FollowService has no clock or randomness, so tests are simple. Build edges A to B and B to A and assert isMutual and that getMutualFollows for A contains B. Remove one side and assert both turn false. For the clamp, call unfollow twice and assert the second returns false and the counts stay at zero, since decrementCount uses Math.max. A concurrent test releases ten threads with an executor and checks that getFollowerCount equals the set size.",
+        level: "senior",
+      },
+      {
+        question: "A celebrity has 20 million followers. What is wrong with getFollowers, and what do you change?",
+        answer: "getFollowers copies the whole set into a new HashSet while holding the read lock, so one call costs O(n) memory and time and blocks every follow writer until it ends. getMutualFollows has the same copy. I would return pages with a cursor over a stable order, such as follow time from FollowRelation.createdAtMs, which is defined but not stored today. Counts stay O(1) because of followerCounts. The cost is a sorted structure per user instead of a plain set.",
+        level: "staff",
+      },
+      {
+        question: "One global write lock serves all users. How do you shard it, and what new failure appears?",
+        answer: "A follow only touches the follower's following entry and the followee's followers entry, so lock striping by user id is enough. Take the two stripe locks in a fixed order, for example by stripe index, or two opposite follows between the same users would deadlock. Readers of one user take only that stripe. The failure mode is the ordering bug and the case where both ids share a stripe, which must lock once. Counters and sets stay as they are.",
+        level: "staff",
+      },
+      {
+        question: "The graph no longer fits on one machine. What does the double write become?",
+        answer: "The two maps become two partitioned tables, one keyed by follower and one by followee, so a follow writes to two shards and the rwLock cannot cover both. Make the primary write to the follower's shard and publish an event that updates the followee's shard and its counter. Consumers must be idempotent, because a replay would otherwise double count. Counters become eventually consistent, so the UI may briefly show a stale number, which is an accepted trade.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Follower / Following System",
   order: 70,
   sections: [

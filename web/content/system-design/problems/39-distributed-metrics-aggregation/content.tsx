@@ -7,23 +7,28 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Hosts reporting", calculation: "Given workload assumption", value: "500K" },
-  { metric: "Metrics per host", calculation: "Given workload assumption", value: "200" },
-  { metric: "Total active time series", calculation: "500K hosts x 200 metrics/host, assuming each host metric forms one distinct series", value: "100M" },
-  { metric: "Data points / sec", calculation: "100M active series ÷ 10-second reporting interval", value: "10M" },
-  { metric: "Data point size", calculation: "8-byte timestamp + 8-byte value, excluding labels and encoding overhead", value: "16 bytes logical scalar sample" },
-  { metric: "Ingestion throughput", calculation: "10M x 16 bytes = 160 MB/s", value: "160 MB/s" },
-  { metric: "Logical raw payload / day", calculation: "160 MB/s x 86400 ≈ 13.8 TB", value: "13.8 TB before labels, encoding, and storage overhead" },
-  { metric: "With downsampling", calculation: "≈81 TB compressed scalar payload + replication, indexes, metadata, block overhead, and headroom", value: "~500 TB production capacity budget" },
+  { metric: "Series per host", calculation: "Given. These are stored series after agent pre-aggregation, so a gauge's min, max, average and count, or one histogram bucket, each count as one series", value: "200" },
+  { metric: "Total active time series", calculation: "500K hosts x 200 series per host", value: "100M" },
+  { metric: "Raw samples / sec at the agents", calculation: "100M series x 1 sample per second of local collection", value: "100M" },
+  { metric: "Data points / sec after pre-aggregation", calculation: "100M active series ÷ 10-second reporting interval (10 raw samples fold into one point)", value: "10M" },
+  { metric: "Logical data point size", calculation: "8-byte timestamp + 8-byte value, excluding labels and encoding overhead", value: "16 bytes" },
+  { metric: "Logical ingestion throughput", calculation: "10M x 16 bytes", value: "160 MB/s" },
+  { metric: "Logical raw payload / day", calculation: "160 MB/s x 86,400 ≈ 13.8 TB", value: "13.8 TB" },
+  { metric: "Compressed ingest rate", calculation: "10M points/sec x ~1.5 bytes per compressed sample (Gorilla-style encoding)", value: "~15 MB/s, about 900 MB per minute" },
+  { metric: "Compressed payload across retention tiers", calculation: "39 TB raw + 39 TB at 1 minute + 2.6 TB at 1 hour + 0.27 TB at 1 day, one value per point", value: "~81 TB" },
+  { metric: "Stored payload with multi-aggregate rollups", calculation: "Rollup points keep 4 values (average, min, max, count): 39 TB raw + 4 x (39 + 2.6 + 0.27) TB ≈ 206 TB", value: "~206 TB" },
+  { metric: "Object store budget", calculation: "206 TB + ~25% for label indexes and block metadata ≈ 257 TB, then 2x headroom for compaction and growth. Blocks are stored once because S3 already replicates them", value: "~500 TB" },
+  { metric: "In-memory series and ingesters", calculation: "100M series x replication factor 3 = 300M in-memory series, at about 1.5M series per ingester", value: "~200 ingesters" },
 ];
 
 const ftRows = [
   {
     concern: "Ingestion spike",
-    solution: "A regional Kafka cluster buffers sudden metric bursts while autoscaling groups provision additional ingestion workers.",
+    solution: "When ingesters or storage cannot keep up, distributors divert writes to a regional Kafka buffer sized to hold the full 10M points per second for up to 6 hours, while autoscaling adds ingesters. Consumers drain the backlog newest first so dashboards recover before history does.",
   },
   {
     concern: "TSDB node failure",
-    solution: "In a quorum based ingester deployment, active state is replicated across 3 instances, while finalized historical blocks persist in durable object storage. Kafka based ingest-storage architectures can instead make Kafka the durable write path and let ingesters catch up asynchronously.",
+    solution: "Each series is written to 3 ingesters and a write succeeds once 2 of them accept it, so one ingester can fail without losing samples or blocking writes. Finalized 2-hour blocks persist in object storage. Mimir's newer ingest-storage mode instead makes Kafka the durable write path and lets ingesters catch up asynchronously, which is the same trade this design makes only during bursts.",
   },
   {
     concern: "Data loss",
@@ -31,21 +36,22 @@ const ftRows = [
   },
   {
     concern: "High cardinality",
-    solution: "Strict admission controllers enforce label quotas and reject any metric stream exceeding 100,000 unique active series per metric name.",
+    solution: "Admission control enforces three limits. A tenant may hold 1M active series in this design (Mimir's own default is lower at 150,000 and operators raise it per tenant, and 1M series is also 100K samples per second at a 10-second interval), one metric name may have at most 100,000 series, and a series may carry at most 30 labels. New series beyond a limit are dropped and counted, while existing series keep flowing.",
   },
   {
     concern: "Query overload",
-    solution: "Query gateways enforce concurrency limits, apply a strict 30-second query timeout, and cache repeated dashboard queries.",
+    solution: "The query frontend splits long range queries by day, caches results per split, limits concurrency per tenant, and applies a 30-second timeout. It also picks the coarsest rollup tier that satisfies the query step, so a 90-day panel never touches raw data.",
   },
   {
     concern: "Clock skew",
-    solution: "The ingestion gateway accepts sample timestamps within a 5-minute window of server time, discards future-dated or severely lagged samples, and deduplicates retries using the tenant scoped series identity and sample timestamp.",
+    solution: "The distributor rejects samples too far ahead of server time (a configurable grace period, 10 minutes by default in Mimir) and samples older than the series head unless an out-of-order window is enabled. A retried batch carries the same series and timestamp, so the ingester accepts it as an identical duplicate instead of storing it twice.",
   },
 ];
 
 const tsdbComparisonRows = [
-  { feature: "Scalability", prom: "Single node", vm: "Clustered", influx: "Clustered or managed, edition dependent", mimir: "Horizontally scalable" },
-  { feature: "Ingestion", prom: "Pull only", vm: "Push and pull", influx: "Push", mimir: "Push (remote write)" },
+  { feature: "Scalability", prom: "Single node", vm: "Single node or clustered", influx: "Clustered or managed, edition dependent", mimir: "Horizontally scalable" },
+  { feature: "Ingestion", prom: "Pull, plus a remote write receiver", vm: "Push and pull", influx: "Push", mimir: "Push (remote write)" },
+  { feature: "Built-in downsampling", prom: "No", vm: "Enterprise edition only", influx: "Through tasks you write", mimir: "No, so this design adds a rollup builder" },
   { feature: "Storage", prom: "Local disk", vm: "Local and S3", influx: "Local or object storage, edition dependent", mimir: "Object store (S3)" },
   { feature: "Query language", prom: "PromQL", vm: "MetricsQL", influx: "InfluxQL / Flux", mimir: "PromQL" },
 ];
@@ -116,7 +122,7 @@ export interface RangeQueryRequest {
 
 const writeApi = `POST /api/v1/write HTTP/1.1
 Host: metrics-gateway.internal:9090
-X-Tenant-ID: tenant_123
+Authorization: Bearer <tenant_api_token>
 Content-Type: application/x-protobuf
 Content-Encoding: snappy
 X-Prometheus-Remote-Write-Version: 0.1.0
@@ -137,18 +143,19 @@ TimeSeries {
 
 const queryApi = `GET /api/v1/query?query=avg(cpu_usage{region="us-east"})&time=1710320000 HTTP/1.1
 Host: query-gateway.internal:9090
-X-Tenant-ID: tenant_123
+Authorization: Bearer <tenant_api_token>
 
 GET /api/v1/query_range?query=rate(http_requests_total[5m])&start=1710316400&end=1710320000&step=60 HTTP/1.1
 Host: query-gateway.internal:9090
-X-Tenant-ID: tenant_123`;
+Authorization: Bearer <tenant_api_token>`;
 
 const kafkaEventDesign = `topic: metrics-samples
-purpose: Regional buffer for ingestion spike absorption
+purpose: Regional buffer used only when ingesters or storage cannot keep up
+sizing: ~40 bytes per sample on the wire after batching and Snappy (an assumption, labels dominate), so 10M samples/sec is ~400 MB/s, ~1.6 MB/s per partition over 256 partitions, ~8.6 TB for 6 hours, ~26 TB with replication factor 3
 partitions: 256
 partition_key: hash(tenant_id + metric_name + sorted_labels)
 routing_behavior: Maps each tenant-scoped time series consistently to the same ingester shard
-retention_hours: 6
+retention_hours: 6 # holds the full steady-state rate for 6 hours
 retention_policy: Transient spike buffer only (durable blocks persist in S3)
 replication:
   factor: 3
@@ -156,7 +163,7 @@ replication:
   acks: all
 
 producer:
-  source: Regional aggregator after validating tenant and label cardinality
+  source: Distributor, after it has authenticated the tenant and applied rate and cardinality limits
   schema:
     tenant_id: string
     metric_name: string
@@ -167,23 +174,26 @@ producer:
 
 consumer_groups:
   - name: ingester-writers
-    responsibility: Consume and forward burst-buffered samples to Cortex or Mimir ingesters
+    responsibility: Consume buffered samples, newest first, and forward them to the ingesters
   - name: cardinality-monitor
     responsibility: Detect sudden label explosion from ingestion admission telemetry and trigger automated operator alerts
 
 background_jobs:
   - name: rollup-builder
-    responsibility: Build 1-minute and coarser rollups from finalized ingester blocks for long-term retention
+    responsibility: Build 1-minute, 1-hour and 1-day rollup blocks from finalized 2-hour blocks in object storage (Mimir does not downsample, so this is our own job)
 
 pipeline_topology:
-  steady_state: Agent or Scraper to Distributor to Ingester to durable object storage, bypassing Kafka when storage is healthy
-  burst_path: Distributor to Kafka when storage write queues saturate, then Kafka consumers forward samples to ingesters
+  steady_state: Agent to Distributor to Ingester to object storage blocks, bypassing Kafka when ingesters are healthy
+  burst_path: Distributor to Kafka when ingester write queues saturate, then Kafka consumers forward samples to ingesters
   burst_ack: A burst-path write is acknowledged after Kafka confirms the configured replication level, while ingester persistence follows asynchronously
-  burst_absorption: Kafka buffers up to 10x the normal ingestion volume for the configured burst window
+  burst_absorption: Kafka holds 6 hours at the normal rate, or a short spike above it for as long as the partitions have disk and consumers can drain it
   dead_letter_queue: metrics-samples-dlq (poison messages and non-retriable failures)
-  lag_alert: alert when consumer lag exceeds 30 seconds`;
+  lag_alert: alert when consumer lag exceeds 30 seconds, which breaches the 15 second ingestion lag target`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
+const commonApiErrors = buildApiErrors([], [
+  "413 Payload Too Large: write batch exceeds the maximum request size, split it into smaller batches",
+  "429 Too Many Requests: tenant exceeded its samples per second or active series limit, the response carries Retry-After and new series are dropped",
+]);
 export const content: ProblemContent = {
   slug: "39-distributed-metrics-aggregation",
   quickCard: {
@@ -191,10 +201,10 @@ export const content: ProblemContent = {
     archetype: "A cardinality-bound time series ingest where edge pre-aggregation, series quotas and mergeable histograms matter more than raw write speed.",
     decisions: [
       { choice: "Push from host agents every 10 seconds", why: "Ephemeral pods lack stable addresses for scrape discovery. Agents buffer in memory and accept minor drops over stalling the app." },
-      { choice: "Type-aware pre-aggregation at the agent", why: "It cuts points about 10x. Counters emit rate or increase, gauges emit min, max, average and count, histograms keep bucket counts." },
-      { choice: "Kafka only as a burst buffer", why: "Steady state goes distributor to ingester to object storage. Kafka absorbs spikes when storage write queues saturate." },
-      { choice: "Ingester WAL on local NVMe with 2-hour blocks flushed to S3", why: "A replacement replays the WAL in about 30 seconds, and replicas cover host or disk loss." },
-      { choice: "Mergeable histogram buckets for percentiles", why: "Averaging per-host p99 values is invalid, while bucket counts sum across hosts. T-Digest handles flexible quantiles." },
+      { choice: "Type-aware pre-aggregation at the agent", why: "Ten 1-second samples fold into one point, so 100M raw samples per second become 10M. Counters emit rate, gauges min, max, average and count." },
+      { choice: "Kafka only as a burst buffer", why: "Steady state goes distributor to ingester to object storage. Kafka holds about 6 hours of the normal rate when ingesters fall behind." },
+      { choice: "Ingester WAL on local NVMe with 2-hour blocks flushed to S3", why: "Each series lives on 3 ingesters and a write needs 2 acknowledgments, so one lost ingester neither loses samples nor blocks writes." },
+      { choice: "Mergeable histogram buckets for percentiles", why: "Averaging per-host p99 values is invalid, while bucket counts sum across hosts. T-Digest or DDSketch handle flexible quantiles." },
     ],
     numbers: [
       { label: "total active time series", value: "100M" },
@@ -203,9 +213,9 @@ export const content: ProblemContent = {
       { label: "dashboard query latency target", value: "< 500 ms p99" },
     ],
     failures: [
-      { what: "A release attaches `user_id` as a label", fix: "Gateway caps of 100,000 active series per metric name and a label allowlist drop new series. Roll back and remove the unbounded label." },
-      { what: "Downsampling compaction stalls", fix: "30-day queries fall back to raw tables at 30x latency. Run an emergency compaction backfill and route to the newest rollup tier." },
-      { what: "Kafka consumer lag grows during storage degradation", fix: "Scale consumer workers, shed low priority debug metrics, and process fresh data ahead of the stale backlog." },
+      { what: "A release attaches `user_id` as a label", fix: "Per-metric caps of 100,000 series and a label allowlist drop the new series. Roll back and remove the unbounded label." },
+      { what: "Rollup compaction stalls", fix: "A 30-day panel falls back to raw blocks and reads 6x or more points. Backfill the rollups and route to the newest healthy tier." },
+      { what: "Kafka consumer lag grows during storage degradation", fix: "Scale consumers, shed low priority debug metrics, and drain fresh data ahead of the stale backlog." },
     ],
     followUps: [
       "Which rollup tier serves a 90-day dashboard, and why never raw?",
@@ -216,170 +226,191 @@ export const content: ProblemContent = {
   category: "observability-devops",
   difficulty: "medium",
   companies: ["Datadog", "Uber", "Netflix", "Google"],
-  apiErrorDomains: ["search"],
-  relatedConcepts: ["20-stream-processing-basics", "33-time-series-and-metrics-storage", "29-observability-and-distributed-tracing", "01-back-of-the-envelope-estimation"],
+    relatedConcepts: ["20-stream-processing-basics", "33-time-series-and-metrics-storage", "29-observability-and-distributed-tracing", "01-back-of-the-envelope-estimation"],
   seniorDepth: {
-    "slug": "39-distributed-metrics-aggregation",
-    "targetLevel": "senior",
-    "sheetGuidance": {
-      "arch25": "Agents push metrics through ingestion gateways into a time series database, with Kafka introduced as a burst buffer. Cover the StatsD protocol, pre aggregation at the edge, rollup tiers from 10 seconds to 1 minute, 1 hour, and 1 day, and cardinality limits.",
-      "arch50": "Add histogram and summary semantics for percentiles, background downsampling jobs, and an optimized query path for Grafana style dashboards.",
-      "arch75": "Staff: Compare T-Digest against HdrHistogram for p99 percentiles at 10M points/sec, enforce series explosion boundaries, and preserve high availability ingestion during outages."
+    slug: "39-distributed-metrics-aggregation",
+    targetLevel: "senior",
+    sheetGuidance: {
+      arch25: "Agents push 10-second pre-aggregated points through distributors into replicated ingesters that write 2-hour blocks to object storage, with Kafka as a burst buffer. Cover why push suits ephemeral pods, the 100M series to 10M points per second math, and the per-tenant series limits that stop cardinality explosions.",
+      arch50: "Add the rollup tiers at 1 minute, 1 hour and 1 day with query routing by step, histogram buckets for fleet-wide percentiles, the ingester write quorum with WAL replay, and the query frontend that keeps dashboards under 500 ms p99.",
+      arch75: "Go to staff depth with ingester memory sizing (about 200 ingesters for 100M series at replication factor 3), noisy tenant isolation with shuffle sharding, Kafka burst sizing at about 400 MB/s, T-Digest against DDSketch against fixed buckets, and what breaks first at 10x.",
     },
-    "preamble": {
-      "prompt": "Design a distributed metrics aggregation system like Datadog or Prometheus at scale. Host agents collect CPU, latency, and custom counters, pre-aggregate locally, and push to a central store supporting rollups and percentile queries.",
-      "clarifyingQuestions": [
+    preamble: {
+      prompt: "Design a metrics platform like Datadog or Grafana Mimir. 500K hosts each report about 200 series every 10 seconds, so 100M active series produce 10M points per second. Dashboards must answer in under 500 ms p99, alerts must see data within 15 seconds, and history is kept as rollups for up to 5 years.",
+      clarifyingQuestions: [
         {
-          "question": "What is the ingestion rate in metrics per second and the unique series count?",
-          "why": "Handling 10M points per second with millions of active series directly determines cardinality enforcement rules and storage engine selection."
+          question: "Is the series count 100M with 10M points per second after agent pre-aggregation, or before it?",
+          why: "Before pre-aggregation the cluster would see 100M raw samples per second. The answer decides whether the agent must fold 10 one-second samples into one 10-second point, and it sizes distributors, ingesters and Kafka by a factor of 10.",
         },
         {
-          "question": "Should the ingestion model use push (StatsD or OpenTelemetry) or pull (Prometheus scraping)?",
-          "why": "Push models naturally accommodate short lived, auto-scaled containers, whereas pull models simplify agent complexity but require centralized service discovery."
+          question: "Do we run the agents ourselves, and can we pull from the hosts?",
+          why: "With ephemeral Kubernetes pods that have no stable address, pull needs service discovery for 500K targets, so push from an agent we own is the safer default. If a team only exposes a Prometheus endpoint, we add a scraper in front of the same distributors.",
         },
         {
-          "question": "What are the required retention tiers and downsampling policies?",
-          "why": "Retaining raw 10-second data for 30 days, 1-minute rollups for 6 months, 1-hour rollups for 2 years, and optional 1-day rollups for 5 years drives storage capacity and compaction job scheduling."
+          question: "Which percentile questions must be answerable, and how exact must they be?",
+          why: "Fleet-wide p99 cannot come from averaging per-host p99 values. If the answer must be exact to a bucket boundary we use histogram buckets, and if arbitrary quantiles are needed we need a mergeable sketch such as T-Digest or DDSketch.",
         },
         {
-          "question": "What are the accuracy requirements for percentile calculations?",
-          "why": "Calculating true global percentiles across distributed fleets requires mergeable histogram buckets or sketches, because averaging per-host percentiles is mathematically invalid."
-        }
+          question: "Who may create series, and what happens to a team that creates too many?",
+          why: "One unbounded label such as user_id can create millions of series and exhaust ingester memory for everyone. We need per-tenant and per-metric quotas that drop new series without dropping existing ones.",
+        },
+        {
+          question: "How long must raw data last, and at what resolution can older data be served?",
+          why: "Raw 10-second data for 30 days, 1-minute for 6 months, 1-hour for 2 years and 1-day for 5 years drives the 206 TB stored payload and the rollup builder, and it lets queries pick a cheap tier.",
+        },
       ],
-      "inScope": [
-        "StatsD-style push model",
-        "Pre-aggregation at host agents",
-        "Rollup storage tiers",
-        "Percentile computation",
-        "Capacity estimation with shown math"
+      inScope: [
+        "Agent push with local pre-aggregation by metric type",
+        "Distributors, replicated ingesters, WAL and 2-hour blocks in object storage",
+        "Per-tenant and per-metric series quotas, plus noisy tenant isolation",
+        "Rollup tiers and query routing by step",
+        "Fleet-wide percentiles with mergeable histograms and sketches",
+        "Kafka as a burst buffer and the alert evaluation path",
       ],
-      "outOfScope": [
+      outOfScope: [
         "Application instrumentation SDK design",
-        "Full distributed tracing system (covered in Distributed Tracing)",
-        "On-call paging and escalation policy (covered in On-Call Escalation System)"
+        "Distributed tracing storage, which is covered in Distributed Tracing",
+        "On-call paging and escalation policy, which is covered in On-Call Escalation System",
+        "Dashboard rendering and the front end of Real-Time Dashboard",
       ],
-      "assumptions": [
-        "10M post aggregation data points per second across 500K hosts",
-        "StatsD push model from agents every 10 seconds in batches",
-        "30-day raw data retention, 6-month 1-minute rollups, 2-year 1-hour rollups, and optional 5-year daily rollups",
-        "Cardinality limit of 100K unique series per metric name"
-      ]
+      assumptions: [
+        "500K hosts, 200 stored series per host, and a 10-second reporting interval, which gives 100M series and 10M points per second",
+        "About 1.5 bytes per compressed sample, so about 15 MB/s of compressed ingest, and about 40 bytes per sample on the Kafka wire",
+        "Raw data for 30 days, 1-minute rollups for 6 months, 1-hour rollups for 2 years and 1-day rollups for 5 years, with 4 stored values per rollup point",
+        "Tenant limits set by this design (not Mimir's lower defaults) of 1M active series, 100K samples per second and 100,000 series per metric name, with 100M series spread over roughly 100 tenants",
+        "99.99% ingestion availability, ingestion lag under 15 seconds p99, and dashboard queries under 500 ms p99",
+      ],
     },
-    "probes": [
+    probes: [
       {
-        "question": "How does the StatsD-style push model work?",
-        "answer": "An agent running on each host continuously collects system and application metrics such as cpu.usage and http.latency. Every 10 seconds, the agent batches measurements and sends them over UDP or TCP to a local collector or regional aggregator using the format cpu.usage:75|g|#host=server-1,region=us-east. The protocol supports counters, gauges, and timers or histograms. The collector validates incoming labels, enforces cardinality caps, and publishes samples to the ingestion pipeline. Push works particularly well for ephemeral container workloads because dynamic Kubernetes pods may not maintain stable network addresses long enough for reliable scrape discovery. Agents buffer samples in local memory if the upstream collector becomes temporarily unreachable, intentionally accepting minor sample drops over backpressure collapse because dropping occasional telemetry is vastly preferable to stalling running applications.",
-        "level": "senior"
+        question: "Why push from agents instead of scraping 500K hosts, and what does the wire format look like?",
+        answer: "Kubernetes pods are short lived and have no stable address, so a scraper would need discovery and per-target state for 500K endpoints, and short jobs may finish between two scrapes. An agent on each host collects locally and pushes one batch every 10 seconds over UDP or TCP, for example the DogStatsD line cpu.usage:75|g|#host=h1,region=us-east. The collector validates labels and forwards the batch to a distributor as Prometheus remote write. The cost is that the server no longer controls the pace, so the distributors need per-tenant rate limits and a Kafka buffer, and we detect a dead host by missing heartbeats instead of a failed scrape. If the collector is unreachable the agent keeps a bounded in-memory buffer and drops the oldest points rather than blocking the application.",
+        level: "senior",
       },
       {
-        "question": "Why should metrics be pre aggregated at host agents?",
-        "answer": "Without edge aggregation, 500,000 hosts reporting 100 metrics every second would generate 50M data points per second in this smaller illustrative example. Pre-aggregating those measurements locally into 10-second metric type aware summaries reduces that example to 5M summary points per second, a 10x reduction. The broader capacity model uses 200 metrics per host and a 10-second reporting interval, which produces the stated 10M post aggregation points per second. Gauges can emit minimum, maximum, average, and sample count. Counters should emit rate or increase summaries instead of averaging cumulative counter values. Histograms should preserve mergeable bucket counts, sum, and count. Agents also maintain local histogram buckets for latency percentiles. The trade-off is that sub 10 second detail is sacrificed while operational dashboards retain accurate aggregate behavior.",
-        "level": "senior"
+        question: "Why pre-aggregate at the agent, and what does each metric type emit?",
+        answer: "Each host collects 200 series once per second, which would be 100M raw samples per second fleet wide. The agent folds 10 one-second samples into one point per series every 10 seconds, so the cluster sees 10M points per second, a 10x reduction in network, distributor CPU and storage. The fold must follow the type. Counters emit a rate or increase, because averaging a cumulative counter is meaningless. Gauges emit min, max, average and count as separate series, because an average alone hides a 1-second CPU spike. Histograms emit per-bucket counts plus sum and count, which add across hosts. The trade-off is that nothing finer than 10 seconds can ever be queried, which is acceptable for dashboards and alerts that evaluate over minutes.",
+        level: "senior",
       },
       {
-        "question": "How does rollup storage work in a multi-tier time series database?",
-        "answer": "The time series database stores raw metrics at 10-second resolution for 30 days. Background compaction and downsampling aggregate older data into 1-minute, 1-hour, and 1-day tiers using metric type aware functions. Gauges retain average, minimum, maximum, and sample count, while counters use rate or increase semantics rather than treating cumulative counter values as ordinary gauges. Histogram data keeps mergeable bucket counts, sums, and counts for percentile queries. The query gateway routes the last 6 hours to raw data, the remainder of the first 30 days to 1-minute rollups, windows from 30 days to 2 years to 1-hour rollups, and older history to optional daily rollups. The raw tier remains available for detailed drill-down while the default dashboard path favors cheaper rollups for older windows. The detailed storage model targets approximately 485 TB, which is rounded to ~500 TB in the capacity estimate. Queries beyond 30 days never scan raw 10-second tables because that tier is retained for only 30 days.",
-        "level": "senior"
+        question: "How many ingesters and how much storage does this need?",
+        answer: "Memory dominates. Each of 100M series lives on 3 ingesters, so 300M series sit in memory, and at the planning figure of about 1.5M series per ingester that is about 200 ingesters. Grafana's guidance of roughly 8 GB of memory per million in-memory series means about 2.5 TB of RAM before headroom, and the documented advice is to keep 50% spare for peaks. Storage is cheap by comparison. 10M points per second at 1.5 bytes is about 15 MB/s, which is about 39 TB for 30 days raw. The 1-minute, 1-hour and 1-day tiers add about 42 TB of points, and keeping 4 values per rollup point makes the stored payload about 206 TB. Label indexes add about 25% and 2x headroom gives the roughly 500 TB budget, with no extra replication because S3 already replicates blocks.",
+        level: "senior",
       },
       {
-        "question": "How do you compute accurate percentiles across distributed agents?",
-        "answer": "A common operational flaw is attempting to calculate global p99 latency by averaging per-host p99 values, which is mathematically invalid for fleet-wide aggregation. Instead, host agents assign measurements to fixed histogram boundaries such as le=0.1, le=0.5, and le=1.0, or construct a mergeable histogram such as HdrHistogram. The central query engine merges histogram buckets or compatible sketches across nodes. For 10M points per second, a streaming T-Digest for each selected aggregation group and time window can provide approximately 1% error with bounded memory for an appropriately configured aggregation group, with actual error depending on compression settings and workload. It should not be instantiated independently for every active series unless that cardinality is explicitly budgeted. HdrHistogram is useful when a fixed latency range and high resolution histogram are appropriate, while T-Digest is convenient for mergeable quantiles across flexible distributions. Automated recording rules pre-compute p99 values every minute for critical service dashboards.",
-        "level": "staff"
+        question: "How do rollups work, and which tier serves a 90-day dashboard?",
+        answer: "A rollup builder reads finalized 2-hour blocks from object storage and writes 1-minute, 1-hour and 1-day blocks using type-aware functions. Gauges keep average, min, max and count, counters keep the increase, and histograms keep summed bucket counts. Mimir does not downsample, so this job is ours, in the way Thanos's compactor builds 5-minute and 1-hour blocks. The query frontend picks the coarsest tier whose resolution is not coarser than the query step. A 90-day panel over about 1,000 pixels has a step of about 2 hours, so it reads the 1-hour tier, which is 2,160 points per series, against 777,600 raw points, and raw data is gone after 30 days anyway. If the builder stalls, the newest hours are missing from the coarse tier, so the query falls back to the finer tier for that gap and the alert fires on builder lag.",
+        level: "senior",
       },
       {
-        "question": "How do you prevent cardinality explosion across dynamic metrics?",
-        "answer": "Cardinality explosion is the most severe operational threat in metrics architectures, occurring when developers attach high cardinality values such as user_id or request_id to an http_requests metric and spawn millions of ephemeral series. The ingestion service protects cluster stability by enforcing an allowlist of approved label names per metric and tracking unique series with rotating Bloom or Cuckoo filters for recent admissions plus bounded active-series counters per tenant and metric. When a metric exceeds its active series quota, newly observed label combinations are dropped immediately. Operations teams establish alerts on the dropped_metrics counter to swiftly identify misconfigured deployments. Unbounded identifiers must never be indexed as time series labels, and configuration linters should reject high cardinality patterns during CI and CD checks.",
-        "level": "staff"
+        question: "A release adds user_id as a label. What happens, and how is the cluster protected?",
+        answer: "Every new user creates a new series, and each active series costs about 8 KB of ingester memory, so a million new series add about 8 GB on each of the 3 replicas, or 24 GB in total. The distributor therefore enforces limits before data reaches an ingester. Each tenant may hold 1M active series, each metric name may have 100,000 series, and a series may carry at most 30 labels. When a limit is hit, new label combinations are dropped and counted in a dropped_series metric, while existing series keep ingesting, so the dashboards of well behaved teams keep working. An allowlist of label names per metric and a CI linter reject user_id before it ships. The failure mode is the owning team losing the data for the new series, and that is why the dropped counter pages the owner within minutes.",
+        level: "senior",
       },
       {
-        "question": "What architectural component breaks first during a 10x metric volume surge?",
-        "answer": "During a 10x volume spike, Kafka consumer lag increases dramatically as downstream time series storage nodes struggle to flush data to disk, and the in memory series index experiences severe memory pressure from new label combinations. Resolving this requires enforcing strict series quotas at the ingestion gate, expanding Kafka partition counts to parallelize consumer processing, scaling storage shard capacity, and shedding low priority diagnostic metrics. Dropping non-essential telemetry during abnormal surges is vastly preferable to allowing the entire ingestion pipeline to fall permanently behind real time.",
-        "level": "senior"
-      }
+        question: "An ingester dies. What data is lost and how long until it is healthy?",
+        answer: "Nothing acknowledged is lost. Each series is written to 3 ingesters and the write succeeds when 2 acknowledge, so reads and writes continue on the other replicas. Each ingester also appends to a WAL on local NVMe before acknowledging, so a restart on the same disk replays the WAL, and a full head of 2 hours of data can take minutes to replay, so we plan on that and not on seconds. If the disk is gone, the unflushed head still exists on the other two replicas, the replacement joins the ring empty and takes new writes, and queriers merge and deduplicate the replicas. Blocks already uploaded to S3 are untouched. The risk is losing a second replica of the same series before recovery, which is why replicas spread across zones, and why one zone loss still leaves a write quorum of 2.",
+        level: "senior",
+      },
+      {
+        question: "How do you compute a correct fleet-wide p99, and when is a sketch better than buckets?",
+        answer: "Never average per-host p99 values. Percentiles are not linear, so one slow host out of 500K disappears in the mean. With histogram buckets every host reports counts per boundary such as le=0.1, 0.5 and 1.0, counts add exactly across hosts, and the engine finds the p99 bucket and interpolates inside it. Accuracy is limited by the bucket width, so boundaries must sit around the SLO threshold, and each classic histogram costs about 14 series for 12 buckets plus sum and count, so we reserve it for key latency metrics. When quantiles are arbitrary we merge sketches. T-Digest is most accurate near the tails such as p99 and p99.9 and its error depends on the compression setting, while DDSketch gives a configurable relative error such as 1% and merges losslessly. We do not build one sketch per series, because at 100M series the memory would exceed the budget, so sketches are built per aggregation group and window.",
+        level: "staff",
+      },
+      {
+        question: "How do you stop one noisy tenant from degrading the others?",
+        answer: "Limits are enforced at three layers. Distributors apply per-tenant samples per second and series limits, which at a 1M series limit is 100K samples per second, and reject the excess with 429. Shuffle sharding gives each tenant a small subset of ingesters and queriers, so a tenant that sends poison or huge data can take down only its own subset and a different tenant is unlikely to share all of it. The query frontend gives each tenant its own queue and a concurrency cap, and it times out queries at 30 seconds, so one expensive regex query cannot occupy every querier. The trade-off is lower utilization, because a tenant cannot borrow the whole cluster, and large tenants need raised limits agreed in advance. We alert on a tenant using more than 80% of any limit so that the limit is raised before it starts dropping data.",
+        level: "staff",
+      },
+      {
+        question: "Storage degrades and ingesters fall behind. How does the Kafka buffer behave, and what is its limit?",
+        answer: "Distributors notice ingester push errors and queue depth, and divert writes to Kafka, which acknowledges after the in-sync replicas confirm (replication factor 3, min.insync.replicas 2). At about 40 bytes per sample, 10M samples per second is about 400 MB/s, so 6 hours of retention is about 8.6 TB, and about 26 TB with replication, spread over 256 partitions at about 1.6 MB/s each. Consumers drain the newest data first, so dashboards and alerts recover within minutes while the older backlog catches up behind them. If the outage outlasts 6 hours, the oldest samples expire and are lost, which is the stated limit, and below that limit lag grows without loss. The lag alert fires at 30 seconds because that already breaches the 15 second ingestion target, and low priority debug metrics are shed first. We accept a duplicate write risk on retries because the TSDB drops identical samples.",
+        level: "staff",
+      },
+      {
+        question: "What breaks first at 10x, with 1B series and 100M points per second?",
+        answer: "Ingester memory breaks first, not bytes per second. 1B series at replication factor 3 is 3B in-memory series, which is about 2,000 ingesters at 1.5M each, and the series index and compaction of 2-hour blocks grow with it. Kafka at 10x would need about 4 GB/s, which is more than a single regional cluster is sized for, so a burst buffer no longer holds a full 10x for 6 hours. The fixes are to shard the fleet into independent cells by tenant group so each cell stays near today's size, push more work to the agent (lower resolution for low value metrics, native histograms instead of 14 series per histogram), and tighten per-tenant series quotas. Cross-cell dashboards then use a global query layer over per-cell results, and we accept that fleet-wide queries become scatter-gather.",
+        level: "staff",
+      },
     ],
-    "evolution": [
+    evolution: [
       {
-        "phase": "Phase 1: StatsD Collector with Single-Node TSDB",
-        "description": "Host agents forward metrics to a StatsD collector that writes directly to a single Prometheus or VictoriaMetrics instance without pre aggregation, supporting an illustrative load of up to 100,000 points per second.",
-        "components": [
-          "StatsD host agents",
-          "Single-node time series database",
-          "Basic operational dashboards"
-        ],
-        "trigger": "Fleet scaling past 500,000 hosts saturates single node storage and causes cardinality-induced crashes"
+        phase: "Phase 1: Agents with a single-node TSDB",
+        description: "Host agents forward metrics to one collector that writes to a single Prometheus or VictoriaMetrics instance with no pre-aggregation. This handles on the order of 100K points per second and a few million series, enough for one product.",
+        components: ["Host agents", "Single-node time series database", "Basic dashboards and alerts"],
+        trigger: "The series index no longer fits in one node's memory, or tenants need isolation from each other.",
       },
       {
-        "phase": "Phase 2: Distributed Ingestion with Kafka Buffer and Rollup Jobs",
-        "description": "Regional aggregators perform 10-second edge pre aggregation, a regional Kafka cluster buffers sudden ingestion spikes, and clustered engines such as Cortex or Mimir manage storage with automated rollups and admission cardinality caps, using the write path appropriate to the selected architecture mode.",
-        "components": [
-          "Regional metric aggregators",
-          "Kafka spike buffer",
-          "Clustered time series storage (Cortex or Mimir)",
-          "Background rollup compactor",
-          "Cardinality admission enforcement"
-        ],
-        "trigger": "Reaching 10M points per second with requirements for multi tenant isolation and 2-year retention"
+        phase: "Phase 2: Distributed ingest, object storage and a Kafka buffer",
+        description: "Agents pre-aggregate to 10-second points and push to distributors, which write to replicated Mimir-style ingesters that flush 2-hour blocks to object storage. Kafka buffers writes when ingesters fall behind, a rollup builder creates the 1-minute, 1-hour and 1-day tiers, and the query frontend routes by step. Per-tenant series quotas are enforced at the distributors.",
+        components: ["Agents with pre-aggregation", "Distributors", "Replicated ingesters", "Kafka burst buffer", "Rollup builder", "Query frontend", "Tenant quotas"],
+        trigger: "Load reaches 10M points per second and 100M series with multiple tenants and 2-year retention.",
       },
       {
-        "phase": "Phase 3: Hyperscale Multi-Region Observability Platform",
-        "description": "Aggregators compute mergeable T-Digest percentiles, tiered storage organizes historical blocks from local NVMe cache down to cloud object stores, and multi region query gateways evaluate global federated queries with scheduled recording rules.",
-        "components": [
-          "T-Digest distributed merge engine",
-          "Tiered local and object storage",
-          "Multi-region query federation",
-          "Automated recording rules",
-          "External black-box health monitoring"
-        ],
-        "trigger": "Linear storage costs and global dashboard latencies become unsustainable without hierarchical downsampling and tiering"
-      }
+        phase: "Phase 3: Cells and global queries",
+        description: "Independent cells, each near the Phase 2 size, serve groups of tenants with shuffle sharding inside each cell. A global query layer federates across cells and regions, native histograms or sketches replace most classic buckets, and recording rules pre-compute the expensive fleet-wide percentiles.",
+        components: ["Tenant cells", "Global query federation", "Native histograms or sketches", "Recording rules", "External black-box health checks"],
+        trigger: "Growth toward about 1B series would need roughly 2,000 ingesters in one cluster, and storage cost and global query latency stop scaling.",
+      },
     ],
-    "operational": {
-      "slos": [
+    operational: {
+      slos: [
         {
-          "metric": "Ingestion availability",
-          "target": "99.99%",
-          "rationale": "Telemetry drives automated alerting, meaning ingestion outages blind engineering teams to active incidents"
+          metric: "Ingestion availability",
+          target: "99.99%",
+          rationale: "Alerts are evaluated on this data, so an ingestion outage blinds teams during incidents. That budget allows about 4.3 minutes of downtime per month, and the Kafka buffer plus agent retries cover short gaps.",
         },
         {
-          "metric": "Ingestion lag",
-          "target": "< 15 sec p99",
-          "rationale": "Encompasses the 10-second agent collection window, queue transit time, and storage write latency"
+          metric: "Ingestion lag",
+          target: "< 15 sec p99",
+          rationale: "It covers the 10-second agent window plus network, distributor and ingester write time. Consumer lag above 30 seconds means the buffer path is behind and pages the platform team.",
         },
         {
-          "metric": "Dashboard query latency",
-          "target": "< 500 ms p99",
-          "rationale": "Supported by routing long-range dashboard queries directly to pre aggregated rollup tables"
+          metric: "Dashboard query latency",
+          target: "< 500 ms p99",
+          rationale: "Reached by splitting queries, caching splits and routing long ranges to rollup tiers that hold hundreds of times fewer points.",
         },
         {
-          "metric": "Cardinality drop rate",
-          "target": "< 0.1% of points",
-          "rationale": "Sustained metric drops indicate misconfigured applications or unapproved high cardinality deployments"
-        }
+          metric: "Dropped series rate",
+          target: "< 0.1% of points",
+          rationale: "Sustained drops mean a team is over its quota or has shipped an unbounded label, and the owning tenant is alerted.",
+        },
+        {
+          metric: "Rollup builder lag",
+          target: "1-minute tier less than 10 minutes behind the newest block",
+          rationale: "If the builder stalls, long-range queries fall back to finer tiers and read many more points.",
+        },
       ],
-      "incidents": [
+      incidents: [
         {
-          "scenario": "Cardinality explosion from a new production release",
-          "detection": "The active series count metric surges to 10x its baseline and ingestion write latency spikes",
-          "mitigation": "Enforce active series caps at the gateway, isolate the runaway label, roll back the recent service deployment, and drop unbounded identifiers like user_id"
+          scenario: "Cardinality explosion from a new release",
+          detection: "Active series for one tenant jumps to several times its baseline, the dropped_series counter rises, and ingester memory climbs.",
+          mitigation: "Quotas drop the new series. Roll back the release, remove the unbounded label, and raise the limit only after the label is fixed.",
         },
         {
-          "scenario": "Kafka consumer backlog during storage degradation",
-          "detection": "Consumer lag grows over several hours while local broker disk utilization approaches capacity",
-          "mitigation": "Scale out ingestion consumer workers, temporarily shed low priority debug metrics, and prioritize processing fresh real time data over stale historical backlogs"
+          scenario: "Kafka consumer backlog during storage degradation",
+          detection: "Consumer lag passes 30 seconds and broker disk usage grows toward the 6-hour retention.",
+          mitigation: "Scale the consumers, shed low priority debug metrics, and drain fresh data ahead of the stale backlog.",
         },
         {
-          "scenario": "Downsampling compaction job stalls, forcing queries onto raw tables",
-          "detection": "Queries covering 30-day time ranges exhibit 30x higher latency because they fall back to uncompressed raw tables",
-          "mitigation": "Trigger an emergency compaction backfill and route affected windows to the newest available rollup tier rather than scanning raw 10-second data beyond the 30-day raw retention boundary"
-        }
+          scenario: "Rollup compaction stalls",
+          detection: "Builder lag alert fires and 30-day queries slow down because they read raw 10-second blocks.",
+          mitigation: "Run an emergency backfill from the 2-hour blocks, route affected windows to the newest healthy tier, and never serve beyond the 30-day raw boundary.",
+        },
+        {
+          scenario: "An ingester zone is lost",
+          detection: "Ingester push errors rise in one zone and write quorum latency increases.",
+          mitigation: "The other two replicas of each series keep a quorum of 2. Autoscale replacements, replay WALs, and watch memory on the survivors, which carry the extra load.",
+        },
       ],
-      "costDrivers": [
-        "Storage capacity across raw retention and long term rollup tiers",
-        "In-memory index sizing proportional to the count of unique active time series",
-        "Network transfer costs for cross-region replication or federated processing of the 10M points per second workload"
+      costDrivers: [
+        "Ingester memory for 300M in-memory series, about 2.5 TB before the 50% headroom, which scales with active series and not with points per second.",
+        "Object storage of about 500 TB, mostly the 4-value rollup tiers and the 30-day raw tier.",
+        "Kafka brokers sized for about 26 TB at replication factor 3, which sit mostly idle in steady state.",
+        "Cross-region transfer for federated queries and replication of the 10M points per second workload.",
       ],
-      "multiRegion": "Regional aggregators collect telemetry locally and write to regional Kafka clusters and storage ingesters. Global query gateways federate queries across regional backends, while cardinality limits and label policies synchronize from a centralized configuration store."
-    }
+      multiRegion: "Each region runs its own agents, distributors, ingesters and Kafka, and writes blocks to its own object store, so a regional outage loses only that region's fresh data. A global query layer federates across regions and merges results, while tenant limits and label policies replicate from one configuration store. Alert rules evaluate in the region that owns the data so an inter-region partition cannot blind them.",
+    },
   },
   title: "Design a Distributed Metrics Aggregation System",
   order: 39,
@@ -428,11 +459,11 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            At millions of active series and sub second collection intervals, cardinality explosion represents the primary threat to cluster stability. Clearly define a strict label budget, such as a maximum of 30 labels per series and a complete ban on unbounded identifiers like user_id, before sizing storage.
+            At 100M active series, cardinality explosion is the primary threat to cluster stability, well ahead of raw write volume. Define a strict label budget before sizing storage, such as at most 30 labels per series, 100,000 series per metric name, 1M active series per tenant, and a ban on unbounded identifiers like user_id.
           </p>
           <ul>
             <li>
-              <strong>High Throughput</strong>: Ingest and process over 10M data points per second at peak load.
+              <strong>High Throughput</strong>: Ingest and process 10M data points per second at steady load, and absorb a burst for up to 6 hours through the Kafka buffer.
             </li>
             <li>
               <strong>Low Query Latency</strong>: Deliver 99th percentile query latencies under 500 ms for standard operational dashboards.
@@ -441,7 +472,7 @@ export const content: ProblemContent = {
               <strong>Tiered Long Term Retention</strong>: Preserve raw 10-second data for 30 days, 1-minute rollups for 6 months, 1-hour rollups for 2 years, and optional 1-day rollups for 5 years.
             </li>
             <li>
-              <strong>System Scalability</strong>: Support 500,000 reporting hosts generating about 100M active time series.
+              <strong>System Scalability</strong>: Support 500,000 reporting hosts generating about 100M active time series, each reporting every 10 seconds.
             </li>
             <li>
               <strong>High Availability</strong>: Maintain 99.99% ingestion availability because telemetry outages directly blind alerting systems.
@@ -460,9 +491,12 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            The active time series count dictates in memory index sizing, making it essential to calculate cardinality boundaries before selecting between federated Prometheus instances and a centralized time series storage cluster.
+            The active time series count dictates in-memory index sizing, so we calculate it first. Only then can we choose between federated Prometheus instances and a centralized storage cluster.
           </p>
           <CapacityTable rows={capacityRows} />
+          <p>
+            Three points in the table are worth saying out loud. First, the 10M points per second is after agent pre-aggregation, because the agents collect each series once per second and send one point per 10 seconds. Second, bytes per second is not what limits this system. The compressed ingest is only about 15 MB/s, while the 100M series, kept on 3 ingesters each, need about 200 ingesters and about 2.5 TB of RAM, so series count drives the cost. Third, each rollup point stores 4 values (average, min, max and count), so the rollup tiers cost more than their point counts suggest, and S3 already replicates blocks, so we do not multiply the object store budget by 3. For comparison with the general sizing method in <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time Series and Metrics Storage</Link>, 333K samples per second at about 2 bytes is only about 40 MB per minute, and this system has 30 times more samples per second, at about 900 MB per minute compressed.
+          </p>
         </>
       ),
     },
@@ -474,6 +508,9 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <p>
             Metrics flow from host agents or scrapers into ingestion distributors through the selected push or pull ingestion protocol. In the steady state, distributors route samples directly to clustered time series ingesters, whose active blocks are written to durable object storage. A regional Kafka buffer activates during storage backpressure or ingestion bursts. Edge pre aggregation and strict cardinality enforcement protect downstream storage engines from unconstrained index growth.
+          </p>
+          <p>
+            Reading the diagram from the top, agents and scrapers send to stateless distributors. Each distributor authenticates the tenant, applies the rate and series limits, and hashes the tenant and sorted labels to pick 3 ingesters. Ingesters hold the active series in memory behind a WAL and seal a 2-hour block, which is uploaded to object storage. The rollup builder and compactor read those blocks and write the 1-minute, 1-hour and 1-day tiers back. The query frontend splits and caches queries, and queriers merge recent data from ingesters with historical data from the store gateway. Kafka sits beside the steady-state path and is used only when the ingesters fall behind.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
@@ -529,17 +566,39 @@ Specialized Time Series Engine (VictoriaMetrics, InfluxDB, Cortex, or Mimir):
             </p>
             <CodeBlock language="text" code={`Resolution Tiers:
   Raw (10-second intervals):  Retained for 30 days  (Full operational detail for active debugging)
-  1-minute rollups:           Retained for 6 months (6x reduction in data volume)
-  1-hour rollups:             Retained for 2 years  (360x reduction in data volume)
-  1-day rollups:              Retained for 5 years  (8,640x reduction in data volume)
+  1-minute rollups:           Retained for 6 months (6x fewer points)
+  1-hour rollups:             Retained for 2 years  (360x fewer points)
+  1-day rollups:              Retained for 5 years  (8,640x fewer points)
 
-Illustrative compressed scalar payload budget: ~81 TB across the stated raw and rollup retention tiers
+Compressed payload at 1.5 bytes per value, one value per point: ~81 TB
   Raw 30d: 10M points/sec x 1.5 bytes x 30 days ≈ 39 TB
   1-minute 6mo: (100M series / 60s) x 1.5 bytes x 180 days ≈ 39 TB
-  1-hour 2y: (100M series / 3600s) x 1.5 bytes x 730 days ≈ 2.4 TB
-  1-day 5y: (100M series / 86400s) x 1.5 bytes x 1,825 days ≈ 0.25 TB
-  Production capacity budget: ~500 TB, using roughly 3x replication plus label indexes, metadata, block overhead, and reserved headroom on top of the ~81 TB compressed scalar payload budget
-Approximate comparison: retaining the same 10M points/sec at raw resolution for 5 years would exceed 25 PB before labels and storage overhead`} />
+  1-hour 2y: (100M series / 3600s) x 1.5 bytes x 730 days ≈ 2.6 TB
+  1-day 5y: (100M series / 86400s) x 1.5 bytes x 1,825 days ≈ 0.27 TB
+
+Rollup points keep 4 values (average, min, max, count), so the rollup tiers cost 4x:
+  39 TB raw + 4 x (39 + 2.6 + 0.27) TB ≈ 206 TB
+  + ~25% for label indexes and block metadata ≈ 257 TB
+  x 2 for compaction and growth headroom ≈ 515 TB, budgeted as ~500 TB
+  No 3x replication factor: S3 already replicates blocks, and only the last 2 hours live on 3 ingesters.
+Comparison: retaining the same 10M points/sec at raw resolution for 5 years would take about 10M x 1.5 bytes x 157.7M seconds ≈ 2.4 PB compressed before labels, or about 25 PB at the 16-byte logical size.`} />
+          </section>
+          <section>
+            <h3>Query Routing Across Rollup Tiers</h3>
+            <p>
+              The query frontend chooses a tier from the query step, not from the age of the data. It reads the coarsest tier whose resolution is no coarser than the step, and it only uses raw data when the window is covered by the 30-day raw retention. This keeps every panel near a thousand points per series regardless of how wide the time range is.
+            </p>
+            <CodeBlock language="text" code={`Points per series by tier for a 90-day window:
+  Raw 10s:   90 x 8,640 = 777,600 points (and raw is retained only 30 days)
+  1 minute:  90 x 1,440 = 129,600 points
+  1 hour:    90 x 24    = 2,160 points
+
+Rule: panel step = window / ~1000 pixels.
+  1 hour window  -> step 4s   -> raw 10s tier
+  6 hour window  -> step 22s  -> raw 10s tier
+  30 day window  -> step ~43m -> 1-minute tier (1-hour is coarser than the step)
+  90 day window  -> step ~2h  -> 1-hour tier
+If the chosen tier is behind (builder lag), fall back to the next finer tier for the missing gap.`} />
           </section>
           <section>
             <h3>Mitigating Cardinality Explosion</h3>
@@ -556,8 +615,9 @@ System Impact:
 Mitigation Strategies:
   1. Label cardinality limits: Reject metrics exceeding 10,000 unique values per label key.
   2. Ingestion relabeling: Drop or hash high-cardinality metadata fields before indexing.
-  3. Active series caps: Enforce a strict quota of 1M active series per tenant.
-  4. Proactive monitoring: Track top metrics by series creation velocity and alert operators.`} />
+  3. Active series caps: 1M active series per tenant and 100,000 per metric name, so one metric cannot consume a whole tenant quota.
+  4. Proactive monitoring: Track top metrics by series creation velocity and alert operators.
+  5. Cost per series: about 8 KB of memory per replica, so 1M runaway series cost about 24 GB across 3 ingesters.`} />
           </section>
           <section>
             <h3>Kafka Buffer for Spike Absorption</h3>
@@ -693,8 +753,10 @@ Query Execution for cpu_usage{region="us-east", host="h1"}:
 
 Mergeable Aggregation Solutions:
   1. Histogram Buckets (Recommended): Pre-define static latency boundaries (such as le=0.1, le=0.5, le=1.0) and sum counts across reporting nodes.
-  2. T-Digest: Streaming quantile algorithm that clusters sample distributions with bounded memory and approximately 1% error.
-  3. DDSketch: Fully mergeable sketch offering relative error guarantees across arbitrary percentile evaluations with bounded memory for a configured accuracy and value range.`} />
+  2. T-Digest: Streaming quantile algorithm that clusters sample distributions with bounded memory. It is most accurate near the tails such as p99 and p99.9, and its error depends on the compression setting.
+  3. DDSketch: Fully mergeable sketch offering relative error guarantees across arbitrary percentile evaluations with bounded memory for a configured accuracy and value range.
+
+Cost of classic histograms: 12 buckets plus sum and count is 14 series per histogram, so reserve them for key latency metrics or use native histograms where supported.`} />
           </section>
           <section>
             <h3>Write Ahead Log (WAL) for Ingester Crash Recovery</h3>
@@ -705,7 +767,7 @@ Mergeable Aggregation Solutions:
   1. Sample arrives at the ingester and appends sequentially to the local disk WAL before the configured durability acknowledgment.
   2. Sample updates active in-memory chunk block for real-time querying.
   3. Every 2 hours, completed chunks seal, compress, and flush to persistent S3 object storage blocks.
-  4. On sudden process crash, a replacement ingester replays the 2-hour WAL in approximately 30 seconds. Process crash recovery can avoid sample loss for samples durably acknowledged to the WAL, while replica or quorum protection covers local disk or host failure. The stated replay time is an illustrative capacity target rather than a universal guarantee.`} />
+  4. On a process crash, the restarted ingester replays the WAL for its head. Replay of a large head takes minutes, not seconds, and depends on series count, so the other 2 replicas keep serving writes and reads meanwhile. A write is acknowledged after 2 of 3 replicas accept it, so a lost disk or host loses nothing.`} />
           </section>
           <section>
             <h3>Multi Tenant Isolation and Rate Limiting</h3>
@@ -805,7 +867,7 @@ Isolation Mechanisms:
               <li>Calculate global percentiles using fixed histogram buckets or streaming T-Digests because averaging per-node percentiles is mathematically invalid.</li>
               <li>Shard cluster state by tenant or metric name hash with isolated query worker pools so one noisy tenant cannot starve platform resources.</li>
               <li>Quantify ingestion math: 10M samples per second at 16 bytes yields 160 MB/s of logical scalar sample payload before labels and encoding overhead. Compression, aggregation, and retention tiering substantially reduce the long term footprint.</li>
-              <li>Highlight the common operational pitfall of applying identical time-to-live values to metrics, and demonstrate how jittered downsampling prevents database overload.</li>
+              <li>Highlight the common pitfall of sizing for bytes per second, and show that ingester memory for 100M series at replication factor 3 (about 200 ingesters) is what actually drives the cluster.</li>
             </ul>
           </section>
         </div>
@@ -826,7 +888,7 @@ Isolation Mechanisms:
               Selecting a time series storage backend requires evaluating clustering support, ingestion protocols, long term storage mechanisms, and query dialect compatibility:
             </p>
             <ContentTable
-              headers={["Feature", "Prometheus", "VictoriaMetrics ⭐", "InfluxDB", "Mimir"]}
+              headers={["Feature", "Prometheus", "VictoriaMetrics", "InfluxDB", "Mimir ⭐"]}
               rows={tsdbComparisonRows}
             />
           </section>

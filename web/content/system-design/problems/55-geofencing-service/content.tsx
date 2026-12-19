@@ -225,7 +225,7 @@ export const content: ProblemContent = {
           "Redis device state",
           "Webhook dispatcher"
         ],
-        "trigger": "PostGIS query p99 exceeds 10ms at 50K updates/sec; connection pool exhausted"
+        "trigger": "PostGIS query p99 exceeds 10ms at 50K updates/sec and connection pool exhausted"
       },
       {
         "phase": "Phase 2: Kafka and Flink streaming pipeline",
@@ -236,7 +236,7 @@ export const content: ProblemContent = {
           "In-memory R-tree per region",
           "ClickHouse geofence_events"
         ],
-        "trigger": "5M updates/sec peak; 100M active fences; trigger latency SLO breaches"
+        "trigger": "5M updates/sec peak, 100M active fences, and trigger latency SLO breaches"
       },
       {
         "phase": "Phase 3: Global multi-tenant scale",
@@ -247,7 +247,7 @@ export const content: ProblemContent = {
           "Fence group bulk APIs",
           "Multi-region PostGIS read replicas"
         ],
-        "trigger": "Multi-city fleet customers; compliance requires event retention per tenant"
+        "trigger": "Multi-city fleet customers and compliance requires event retention per tenant"
       }
     ],
     "operational": {
@@ -255,7 +255,7 @@ export const content: ProblemContent = {
         {
           "metric": "Geofence evaluation latency",
           "target": "< 10 ms per location update",
-          "rationale": "Flink processing budget; excludes network ingest time"
+          "rationale": "Flink processing budget that excludes network ingest time"
         },
         {
           "metric": "Trigger delivery latency",
@@ -270,24 +270,24 @@ export const content: ProblemContent = {
         {
           "metric": "Event durability",
           "target": "At-least-once with idempotent webhooks",
-          "rationale": "Duplicate webhook is acceptable; lost trigger is not"
+          "rationale": "A duplicate webhook is acceptable but a lost trigger is not"
         }
       ],
       "incidents": [
         {
           "scenario": "GPS jitter storm near store boundaries",
-          "detection": "Trigger rate 10x baseline for single fence_id; customer complaints about duplicate alerts",
-          "mitigation": "Widen hysteresis buffer to 15m; increase dwell timer; suppress re-enter within 5 min cooldown"
+          "detection": "Trigger rate 10x baseline for single fence_id, plus customer complaints about duplicate alerts",
+          "mitigation": "Widen hysteresis buffer to 15m, increase dwell timer, and suppress re-enter within 5 min cooldown"
         },
         {
           "scenario": "Flink consumer lag during rush hour",
-          "detection": "Consumer lag > 30s; trigger p99 latency exceeds 5s",
-          "mitigation": "Auto-scale Flink task managers; shed low-priority app evaluations; extend webhook retry window"
+          "detection": "Consumer lag > 30s and trigger p99 latency exceeds 5s",
+          "mitigation": "Auto-scale Flink task managers, shed low-priority app evaluations, and extend webhook retry window"
         },
         {
           "scenario": "R-tree index stale after bulk fence import",
-          "detection": "Triggers not firing for newly created fences; index version mismatch alert",
-          "mitigation": "Force index refresh on all workers; rollback bulk import; validate with canary device"
+          "detection": "Triggers not firing for newly created fences, plus index version mismatch alert",
+          "mitigation": "Force index refresh on all workers, roll back the bulk import, and validate with canary device"
         }
       ],
       "costDrivers": [
@@ -367,7 +367,7 @@ export const content: ProblemContent = {
             Geofencing matches streaming GPS points against fence polygons, sharing ingest patterns with <Link prefetch={false} href="/system-design/problems/58-realtime-vehicle-tracking" className="content-internal-link">Real-Time Vehicle Tracking</Link> and spatial partitioning with <Link prefetch={false} href="/system-design/problems/54-map-rendering-navigation" className="content-internal-link">Map Rendering & Navigation</Link>. We index fences in an R-tree or geohash grid for coarse filtering, run point-in-polygon algorithms on candidate fences, and track enter or exit state per device-fence pair in Redis with hysteresis buffers to absorb GPS jitter at boundaries.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: synchronous inline evaluation works for dozens of fences; at thousands per device, move to asynchronous stream processing with pre-filtered candidates.</p>
+            <p className="text-sm text-muted">In the room: synchronous inline evaluation works for dozens of fences, but at thousands per device, move to asynchronous stream processing with pre-filtered candidates.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -490,9 +490,9 @@ fence_device_count:{fence_id} → INT`} />
           headers={["Concern", "Solution"]}
           rows={[
             { concern: "Evaluation engine failure", solution: "Flink checkpointing and consumer group rebalance" },
-            { concern: "Spatial index crash", solution: "Rebuild from PostGIS (2-3 min for 100M fences); replicas serve during rebuild" },
+            { concern: "Spatial index crash", solution: "Rebuild from PostGIS (2-3 min for 100M fences), and replicas serve during rebuild" },
             { concern: "Redis state loss", solution: "Redis Cluster with AOF persistence" },
-            { concern: "Webhook delivery failure", solution: "Exponential backoff retry (max 5); dead letter queue routing" },
+            { concern: "Webhook delivery failure", solution: "Exponential backoff retry (max 5) with dead letter queue routing" },
             { concern: "Duplicate triggers", solution: "Idempotent processing: deduplicate by (device, fence, type, 5-min window)" },
             { concern: "GPS accuracy poor", solution: "Ignore updates with accuracy greater than 100 meters" },
           ]}
@@ -525,9 +525,9 @@ Inside fence (dwell): update every 30 sec → ~2%/hr`} />
           <section>
             <h3>Per-Subscription Fence Subsets</h3>
             <p>
-              Scanning 100M global fences per GPS update does not scale. Index fences by geohash cell; for each device
+              Scanning 100M global fences per GPS update does not scale. Index fences by geohash cell. For each device
               subscription, maintain only the fence IDs that intersect the user&apos;s recent cells (typically 20 to 50).
-              Push that subset to the client for offline enter/exit; server reconciles on reconnect.
+              Push that subset to the client for offline enter/exit, and the server reconciles on reconnect.
             </p>
           </section>
 
@@ -550,7 +550,7 @@ Inside fence (dwell): update every 30 sec → ~2%/hr`} />
               <li>Cover event-driven triggers where incoming location updates match candidate fences and publish enter or exit events directly to a streaming queue.</li>
               <li>Discuss synchronous inline evaluation with low latency for limited fences vs asynchronous evaluation for millions of fences with seconds of delay.</li>
               <li>Mention fence versioning when businesses update boundaries because in-flight trips and active evaluations require a consistent fence snapshot.</li>
-              <li>Common pitfall: brute-force checking every fence globally fails at scale; using a hierarchical spatial index is non-negotiable.</li>
+              <li>Common pitfall: brute-force checking every fence globally fails at scale, so using a hierarchical spatial index is non-negotiable.</li>
             </ul>
           </section>
         </div>

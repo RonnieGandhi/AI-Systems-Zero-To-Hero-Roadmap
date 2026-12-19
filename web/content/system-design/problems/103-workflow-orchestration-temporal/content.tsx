@@ -326,7 +326,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "When workflow history grows to 50,000 events, what breaks?",
-        "answer": "Replay latency increases because the worker must replay all events on every decision. Use Continue-As-New to close the current run and start a fresh run with the same workflow_id while carrying forward the required state. Continue-As-New keeps active history bounded, while archival and retention policies handle completed histories. Alert when event count exceeds 10,000.",
+        "answer": "Replay latency increases because the worker must replay all events on every decision. Use Continue-As-New to close the current run and start a fresh run with the same workflow_id while carrying forward the required state. Continue-As-New keeps active history bounded, while archival and retention policies handle completed histories. Temporal logs a warning at 10,240 events or 10 MB and terminates the run at the hard limit of 51,200 events or 50 MB, so alert when event count exceeds 10,000.",
         "level": "staff"
       },
       {

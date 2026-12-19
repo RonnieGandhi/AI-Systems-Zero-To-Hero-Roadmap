@@ -47,17 +47,17 @@ class VideoFeature {
     public int getLikes() { return likes; }
     public long getCreatedAt() { return createdAt; }
 
-    public void incrementViews() { this.views++; }
-    public void incrementLikes() { this.likes++; }
-    public double getEngagementRate() { return (double) likes / views; }
+    public synchronized void incrementViews() { this.views++; }
+    public synchronized void incrementLikes() { this.likes++; }
+    public synchronized double getEngagementRate() { return (double) likes / views; }
 }
 
 class UserFeature {
     private final String userId;
     private final List<String> watchHistory;
     private final Map<String, Integer> categoryPreferences;
-    private final double[] embedding;
-    private long lastUpdated;
+    private volatile double[] embedding; // replaced wholesale, never mutated in place
+    private volatile long lastUpdated;
 
     public UserFeature(String userId, double[] initialEmbedding) {
         this.userId = userId;
@@ -79,26 +79,28 @@ class UserFeature {
         lastUpdated = System.currentTimeMillis();
     }
 
-    // Dynamic user embedding shift based on watched video embedding
-    public void shiftEmbeddingTowards(double[] videoEmbedding, double learningRate) {
-        for (int i = 0; i < embedding.length; i++) {
-            embedding[i] = embedding[i] + learningRate * (videoEmbedding[i] - embedding[i]);
+    // Dynamic user embedding shift: build a new vector, then hot-swap the reference
+    public synchronized void shiftEmbeddingTowards(double[] videoEmbedding, double learningRate) {
+        double[] next = new double[embedding.length];
+        for (int i = 0; i < next.length; i++) {
+            next[i] = embedding[i] + learningRate * (videoEmbedding[i] - embedding[i]);
         }
-        normalizeEmbedding();
+        embedding = normalize(next);
         lastUpdated = System.currentTimeMillis();
     }
 
-    private void normalizeEmbedding() {
+    private static double[] normalize(double[] vec) {
         double sumSq = 0.0;
-        for (double val : embedding) {
+        for (double val : vec) {
             sumSq += val * val;
         }
         double norm = Math.sqrt(sumSq);
         if (norm > 0) {
-            for (int i = 0; i < embedding.length; i++) {
-                embedding[i] /= norm;
+            for (int i = 0; i < vec.length; i++) {
+                vec[i] /= norm;
             }
         }
+        return vec;
     }
 }
 
@@ -132,12 +134,13 @@ class CandidateGenerator {
         
         // Filter out videos the user has already watched
         Set<String> watched = new HashSet<>(user.getWatchHistory());
+        final double[] userVec = user.getEmbedding(); // one snapshot for the whole sort
         
         return pool.stream()
             .filter(v -> !watched.contains(v.getVideoId()))
             .sorted((v1, v2) -> {
-                double sim1 = EmbeddingMath.cosineSimilarity(user.getEmbedding(), v1.getEmbedding());
-                double sim2 = EmbeddingMath.cosineSimilarity(user.getEmbedding(), v2.getEmbedding());
+                double sim1 = EmbeddingMath.cosineSimilarity(userVec, v1.getEmbedding());
+                double sim2 = EmbeddingMath.cosineSimilarity(userVec, v2.getEmbedding());
                 return Double.compare(sim2, sim1); // Highest similarity first
             })
             .limit(limit * 3) // Retrieve larger candidate pool for next ranking stage
@@ -353,24 +356,14 @@ export class UserFeature {
   }
 
   public shiftEmbeddingTowards(videoEmbedding: number[], learningRate: number): void {
-    for (let i = 0; i < this.embedding.length; i++) {
-      this.embedding[i] = this.embedding[i] + learningRate * (videoEmbedding[i] - this.embedding[i]);
-    }
-    this.normalizeEmbedding();
+    const next = this.embedding.map((val, i) => val + learningRate * (videoEmbedding[i] - val));
+    this.embedding = UserFeature.normalize(next);
     this.lastUpdated = Date.now();
   }
 
-  private normalizeEmbedding(): void {
-    let sumSq = 0;
-    for (const val of this.embedding) {
-      sumSq += val * val;
-    }
-    const norm = Math.sqrt(sumSq);
-    if (norm > 0) {
-      for (let i = 0; i < this.embedding.length; i++) {
-        this.embedding[i] /= norm;
-      }
-    }
+  private static normalize(vec: number[]): number[] {
+    const norm = Math.sqrt(vec.reduce((sum, val) => sum + val * val, 0));
+    return norm > 0 ? vec.map(val => val / norm) : vec;
   }
 }
 
@@ -590,16 +583,14 @@ class UserFeature:
 
     def shift_embedding_towards(self, video_embedding: List[float], learning_rate: float) -> None:
         with self._lock:
-            for i in range(len(self.embedding)):
-                self.embedding[i] = self.embedding[i] + learning_rate * (video_embedding[i] - self.embedding[i])
-            self._normalize_embedding()
+            nxt = [e + learning_rate * (v - e) for e, v in zip(self.embedding, video_embedding)]
+            self.embedding = self._normalize(nxt)
             self.last_updated = int(time.time() * 1000)
 
-    def _normalize_embedding(self) -> None:
-        sum_sq = sum(val * val for val in self.embedding)
-        norm = math.sqrt(sum_sq)
-        if norm > 0:
-            self.embedding = [val / norm for val in self.embedding]
+    @staticmethod
+    def _normalize(vec: List[float]) -> List[float]:
+        norm = math.sqrt(sum(val * val for val in vec))
+        return [val / norm for val in vec] if norm > 0 else vec
 
 class EmbeddingMath:
     @staticmethod
@@ -816,16 +807,55 @@ export const content: ProblemContent = {
       "RecommendationService",
     ],
     patterns: [
-      { pattern: "Chain of Responsibility", where: "Candidate generation, ranking and diversity filtering run in sequence inside `RecommendationService.getRecommendations`." },
-      { pattern: "Observer", where: "Watch events from `recordWatchEvent` trigger asynchronous user embedding adjustments." },
-      { pattern: "Liskov Substitution", where: "Vector, trending and fresh generators share one retrieval contract so any can replace another." },
+      { pattern: "Facade", where: "`RecommendationService` hides retrieval, ranking and diversity behind `getRecommendations` and `recordWatchEvent`." },
+      { pattern: "Pipeline", where: "Retrieval, ranking and diversity run as fixed stages in `getRecommendations`, each feeding the next." },
+      { pattern: "Copy-on-Write", where: "`UserFeature.shiftEmbeddingTowards` builds a new vector and swaps the reference." },
     ],
     keyIdea: "A funnel keeps latency flat. Cheap retrieval drops watched videos and keeps 3 times the target by cosine similarity. Heavy ranking runs only on that pool, blending 0.6 similarity, 0.3 engagement and 0.1 freshness before the diversity caps.",
-    hazard: "A user vector shifting while a request reads it. Embeddings sit in atomic references and hot-swap, so retrieval threads take no lock and never see a half-shifted vector. Each shift renormalizes to unit length.",
+    hazard: "A user vector shifting while a request reads it. Each shift builds a new vector and swaps the reference, so readers never see a half-shifted vector. The shift itself is synchronized, and each shift renormalizes to unit length.",
     extensions: [
       "Add a trending generator beside the cosine one and merge both pools before ranking.",
       "Replace the full cosine sort in `CandidateGenerator` with an approximate nearest neighbor index.",
       "Handle new users by seeding `UserFeature` with a category average and falling back to fresh videos.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A watch event shifts the user vector while getRecommendations is halfway through. Is the ranking consistent?",
+        answer: "Not fully. UserFeature.shiftEmbeddingTowards swaps a whole new array, so no reader sees a torn vector. CandidateGenerator also takes one snapshot for its sort. But RankingModel.calculateRankScore calls user.getEmbedding on every video, so a shift in the middle gives early candidates scores from the old vector and later ones from the new vector, all in one sort. I would read the vector once in RecommendationService and pass it into the scoring call. It costs a signature change, and it makes a request reproducible against one vector.",
+        level: "staff",
+      },
+      {
+        question: "The catalog grows to ten million videos. What breaks in CandidateGenerator.generateCandidates?",
+        answer: "It copies every VideoFeature into a list and sorts all of them, and the comparator calls EmbeddingMath.cosineSimilarity twice per comparison, so the work is N log N cosines for every request. It also builds a HashSet of the whole watch history each time. First fix is to score each video once and keep a bounded heap of size three times the target. The real fix is an approximate nearest neighbor index behind the same method. The cost is lower recall and an index that must absorb addVideo calls.",
+        level: "staff",
+      },
+      {
+        question: "A user whose pool is all one category asks for ten videos. What do they get?",
+        answer: "Two. DiversityFilter.applyDiversity skips any video once its category has two picks, and the creator limit is a hard coded two, so a pool of one category can never fill the list. There is no backfill, and the retrieval pool is only three times the target. I would add a second pass that fills the remaining slots from skipped items in score order, or fetch more candidates from other categories. The tradeoff is weaker diversity. Also the creator limit should become a parameter like categoryCap.",
+        level: "senior",
+      },
+      {
+        question: "How do you test ranking and the online shift deterministically?",
+        answer: "Freshness reads System.currentTimeMillis in RankingModel and VideoFeature stamps its own createdAt, so I would inject a clock or pass createdAt in. Use small fixed vectors like the demo and assert the order of two videos. Then call recordWatchEvent several times on the Gaming video with completion 1.0 and assert the order flips after a known number of events. After every shift assert the user vector has length one. Also check that a completion of 0.5 or less adds history and counters but does not shift the vector.",
+        level: "senior",
+      },
+      {
+        question: "Product wants a trending generator next to the cosine one. Which class changes?",
+        answer: "CandidateGenerator is a concrete class, so I would extract a small interface with a generate method and keep the cosine version as one implementation. RecommendationService calls each generator, merges the lists by videoId so a video found twice is scored once, and passes the merged pool to RankingModel. The watched filter must apply to every source, so it moves into the service or a shared step. The cost is a larger pool, which means more ranking work. Also the three times limit now needs a budget per source.",
+        level: "senior",
+      },
+      {
+        question: "The service runs on many nodes behind a load balancer. Where does the feedback loop go wrong?",
+        answer: "Each node holds its own userFeatureStore and VideoFeature counters, so a watch event on node A is invisible to node B and two nodes keep diverging vectors. The shift is not commutative, since each step depends on the current vector, so order matters. I would route a user to one owner by userId, or keep the vector in a feature store with a version check. Retried events must be deduplicated by an event id, because recordWatchEvent would otherwise add views and shift again. Video counters become sharded counters merged by a rollup.",
+        level: "staff",
+      },
+      {
+        question: "A brand new video gets one like and suddenly outranks established ones. Why, and what do you change?",
+        answer: "VideoFeature starts with views at one and getEngagementRate is likes divided by views. After a single watch with a like the rate is 0.5, and RankingModel gives engagement a weight of 0.3, so a tiny sample beats a proven video with a steady five percent. I would smooth the rate by adding prior counts to both sides, so little data stays near the average. Alternatively scale the engagement term by confidence. The cost is two tuning constants. Only recordWatchEvent updates the counters, so impressions are not counted either.",
+        level: "senior",
+      },
     ],
   },
   title: "Video Recommendation Engine (LLD)",
@@ -840,17 +870,17 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Multi-Stage Recommendation Pipeline</strong>: Implements Candidate Retrieval (approximate filtering) followed by heavy Ranking scoring.</li>
+              <li><strong>Multi-Stage Recommendation Pipeline</strong>: Implements cheap candidate retrieval followed by heavier ranking scoring.</li>
               <li><strong>Embedding-Based Cosine Match</strong>: Performs spatial vector similarity scores between user interest profiles and video vector models.</li>
               <li><strong>Bubble & Diversity Filters</strong>: Caps recommendations per creator or category to prevent users falling into monotonous feedback loops.</li>
-              <li><strong>Asynchronous Live Feedback Loop</strong>: Dynamic shift calibration moving the user&apos;s preference embedding vectors closer to high-watch retention videos.</li>
+              <li><strong>Live Feedback Loop</strong>: Each watch event updates video counters and moves the user&apos;s preference embedding closer to videos watched past 50 percent.</li>
             </ul>
           </section>
           <section>
             <h3>Explicit Boundaries (Out-of-Scope)</h3>
             <ul>
               <li><strong>Deep Learning Training Architectures</strong>: Focuses on serving pre-computed models and performing real-time vector arithmetic.</li>
-              <li><strong>Heavy Video Transcoding / CDN</strong>: Handled by storage layers; recommendation logic operates strictly over meta features.</li>
+              <li><strong>Heavy Video Transcoding / CDN</strong>: Storage layers handle them, and recommendation logic operates strictly over metadata features.</li>
             </ul>
           </section>
         </div>
@@ -862,7 +892,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The recommendation service drives a three-stage pipeline: a candidate generator retrieves by embedding similarity, a ranking model rescoring the pool, and a diversity filter trims the final list. Field and method names mirror the code blueprint.</p>
+          <p>The recommendation service drives a three-stage pipeline: a candidate generator retrieves by embedding similarity, a ranking model rescores the pool, and a diversity filter trims the final list. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Video Recommendation Engine (LLD)  ·  UML Class Diagram
 ============================================================================================================================
@@ -911,7 +941,7 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
   Legend:   ──▶ uses    «static» stateless math/filter    embedding = unit vector    funnel = retrieval -> rank -> diversify
 `} />
           <ul>
-            <li><strong>VideoFeature and UserFeature</strong>: Hold normalized embedding vectors plus engagement counters, where the user vector shifts toward videos they finish.</li>
+            <li><strong>VideoFeature and UserFeature</strong>: Hold embedding vectors plus engagement counters, where the user vector shifts toward videos they finish and is renormalized to unit length after each shift.</li>
             <li><strong>RankingModel</strong>: Blends semantic similarity, engagement rate, and freshness decay into one weighted score.</li>
             <li><strong>CandidateGenerator and DiversityFilter</strong>: Retrieve a wide pool cheaply, then cap per-category and per-creator output to break echo chambers.</li>
           </ul>
@@ -925,9 +955,9 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Chain of Responsibility</strong>: Chains candidate generators, scoring engines, and diversity processors sequentially to construct recommendations.</li>
-            <li><strong>Observer Pattern</strong>: Observes watch telemetry events to trigger async user embedding adjustments.</li>
-            <li><strong>Liskov Substitution Principle (LSP)</strong>: Keeps diverse candidate generators (vector matches, trending engines, and fresh models) interchangeable under a shared retrieval contract.</li>
+            <li><strong>Facade</strong>: <code>RecommendationService</code> is the single entry point that hides the candidate generator, ranking model, diversity filter and user store from callers.</li>
+            <li><strong>Pipeline</strong>: Retrieval, ranking and diversity are fixed sequential stages inside <code>getRecommendations</code>, each consuming the output of the previous one. They are plain collaborators and not interchangeable handlers.</li>
+            <li><strong>Copy-on-Write</strong>: <code>UserFeature</code> never mutates its embedding in place. A shift builds a new vector, normalizes it and swaps the reference, so concurrent readers always see a complete vector.</li>
           </ul>
         </div>
       ),
@@ -940,7 +970,7 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
         <div className="stack-md">
           <p>A recommendation engine cannot score a million videos per request, so it splits the work into a cheap retrieval stage and an expensive ranking stage, then keeps learning from what the user actually watches.</p>
           <h3>Why Two Stages</h3>
-          <p>Retrieval casts a wide net cheaply: it filters out already-watched videos and ranks the rest by cosine similarity between the user embedding and each video embedding, keeping a pool several times larger than the final target. Ranking then applies a heavier, multi-feature model to just that small pool. The aha moment is this funnel, scoring everything with the light model and only a few hundred with the heavy one keeps latency flat even as the catalog grows.</p>
+          <p>Retrieval casts a wide net cheaply: it filters out already-watched videos and ranks the rest by cosine similarity between the user embedding and each video embedding, keeping a pool several times larger than the final target. Ranking then applies a heavier, multi-feature model to just that small pool. The aha moment is this funnel. Sorting by the light cosine score and running the heavy model on only a small pool keeps latency flat even as the catalog grows.</p>
           <h3>Weighted Multi-Feature Score</h3>
           <p>The ranking model combines three signals into one number: semantic similarity rescaled to a zero-to-one range, historical engagement as likes over views, and a freshness term that decays with age. Fixed weights let the blend be tuned without touching the pipeline, and because every feature lands in the same range, no single signal silently dominates.</p>
           <h3>Online Embedding Shift And Diversity</h3>
@@ -964,16 +994,16 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
           <ol>
             <li><strong>Two-Stage Recommender</strong>:
               <ol type="a">
-                <li>Retrieve top-30 candidate videos matching the user&apos;s embedding coordinates using dot-product similarities.</li>
+                <li>Retrieve three times the target count of unwatched videos, ordered by cosine similarity to the user&apos;s embedding.</li>
                 <li>Score candidate lists using the combined ranking model (60% embedding cosine, 30% engagement rate, 10% freshness).</li>
-                <li>Apply diversity thresholds: discard or penalty-down-rank candidates if they exceed a category cap (e.g., maximum 2 of the same category).</li>
+                <li>Apply diversity caps by walking the ranked list and skipping any video whose category already has 2 picks or whose creator already has 2 picks.</li>
               </ol>
             </li>
             <li><strong>Real-time Vector Shifting</strong>:
               <ol type="a">
-                <li>User completes viewing a video: <code>completionRatio &gt; 50%</code>.</li>
+                <li>The user watches a video past the threshold: <code>completionRatio &gt; 0.5</code>.</li>
                 <li>Shift user profile vectors: <code>U = U + (0.1 * ratio) * (V - U)</code>.</li>
-                <li>Normalize user vector to maintain unit-length for fast similarity retrieval.</li>
+                <li>Normalize the user vector back to unit length.</li>
               </ol>
             </li>
           </ol>
@@ -987,11 +1017,13 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing real-time serving coordinates under high interactive traffic:
+            Recommendation reads and watch events can arrive concurrently for the same user, so the user vector and the video counters are the shared state to protect.
           </p>
           <ul>
-            <li><strong>Double-Buffered Profile Vectors</strong>: Stores vector coordinates in atomic references, enabling hot-swaps of user embeddings without locking retrieval threads.</li>
-            <li><strong>MapReduce Candidates Retrieval</strong>: Distributes high-volume embedding calculations across isolated worker routines before ranking consolidations.</li>
+            <li><strong>Copy-on-Write User Vector</strong>: In Java the user embedding is a volatile reference. <code>shiftEmbeddingTowards</code> is synchronized, builds a fresh array and swaps it in, so retrieval and ranking never see a half-shifted vector. Retrieval takes one snapshot of the reference for its whole sort so the comparator stays consistent.</li>
+            <li><strong>Concurrent Stores</strong>: The video catalog and user store are <code>ConcurrentHashMap</code> instances and the watch history is a <code>CopyOnWriteArrayList</code>. Video view and like counters use synchronized methods.</li>
+            <li><strong>Python and TypeScript</strong>: Python guards each object with an <code>RLock</code> and swaps the vector reference the same way. TypeScript runs on one event loop thread, so building a new vector and assigning it is already atomic.</li>
+            <li><strong>Known Limitation</strong>: The pipeline runs on the calling thread. There is no parallel scoring, and a watch event can land between the retrieval and ranking stages of a request, which only means one slightly stale score.</li>
           </ul>
         </div>
       ),
@@ -1032,8 +1064,8 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> chains retrieval, ranking, and diversity stages.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> reacts to watch telemetry to shift user embeddings.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade</Link> hides retrieval, ranking and diversity behind one recommendation service.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps vector math, retrieval, scoring and diversity in separate classes.</li>
           </ul>
         </div>
       ),
@@ -1061,14 +1093,14 @@ function Simulator() {
     { id: "v7", title: "Kubernetes Kubecon Highlights", category: "Tech", creatorId: "c5", embedding: [0.3, 0.75], views: 600, likes: 90, hoursAgo: 3 }
   ]);
 
-  const [newVideoTitle, setNewVideoTitle] = useState<string>("");
-  const [newVideoCategory, setNewVideoCategory] = useState<string>("Tech");
-  const [newVideoCreator, setNewVideoCreator] = useState<string>("c1");
-  const [newVideoEmbedX, setNewVideoEmbedX] = useState<number>(0.5);
-  const [newVideoEmbedY, setNewVideoEmbedY] = useState<number>(0.5);
+  const [newVideoTitle, setNewVideoTitle] = useState("");
+  const [newVideoCategory, setNewVideoCategory] = useState("Tech");
+  const [newVideoCreator, setNewVideoCreator] = useState("c1");
+  const [newVideoEmbedX, setNewVideoEmbedX] = useState(0.5);
+  const [newVideoEmbedY, setNewVideoEmbedY] = useState(0.5);
 
-  const [completionSlider, setCompletionSlider] = useState<number>(100); // %
-  const [isLikedCheck, setIsLikedCheck] = useState<boolean>(true);
+  const [completionSlider, setCompletionSlider] = useState(100); // %
+  const [isLikedCheck, setIsLikedCheck] = useState(true);
 
   // Math helper
   const cosineSimilarity2D = (v1: [number, number], v2: [number, number]): number => {

@@ -28,16 +28,16 @@ const tableDataTiers = [
   },
   {
     "stage": "Level 4: Database Sharding",
-    "users": "500,000 to 1M+ Users",
-    "focus": "Scale database storage capacity and write throughput.",
+    "users": "500,000 to 1M+ Users (only if measured limits demand it)",
+    "focus": "Scale database storage capacity and write throughput once one primary is provably the limit.",
     "infra": "Microservices division + Kafka queue decoupling + horizontally sharded database clusters."
   }
 ];
 
 const tableTradeoffs = [
   {
-    "benefit": "**Stateless Server Scaling** (stateless instances let you scale application servers horizontally in seconds behind LBs)",
-    "cost": "**Database Bottleneck Pressures** (databases are stateful; scaling write capacities requires complex partition sharding)"
+    "benefit": "**Stateless Server Scaling** (stateless instances let you scale application servers horizontally in minutes or less behind LBs)",
+    "cost": "**Database Bottleneck Pressures** (databases are stateful, so scaling write capacity requires complex partition sharding)"
   },
   {
     "benefit": "**Microservices Decoupling** (independent teams deploy isolated boundaries dynamically, boosting velocity)",
@@ -93,7 +93,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔪 Shard the Writes</p>
-              <p className="text-xs mt-1">Caches and read replicas scale reads indefinitely, but scaling high-volume writes eventually requires sharding primary tables across nodes.</p>
+              <p className="text-xs mt-1">Caches and read replicas scale reads a long way, but scaling high-volume writes eventually requires sharding primary tables across nodes.</p>
             </div>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
@@ -146,7 +146,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm mb-2">We tie each growth stage to a user band and a bottleneck, and the table is our interview roadmap rather than a day-one blueprint:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li>Each scaling stage adds one layer of complexity, so match infrastructure to measured bottlenecks rather than user-count labels alone:</li>
+            <li>Each scaling stage adds one layer of complexity, so match infrastructure to measured bottlenecks rather than user-count labels alone. The user bands below are rough teaching guides, not thresholds. A well-indexed single primary with replicas and a cache often serves millions of users when the workload is read-heavy, so the real trigger for each stage is a measured limit in CPU, disk I/O, connections, or write QPS:</li>
           </ul>
           <ContentTable headers={["Stage", "User Scale", "Core Focus", "Architecture Details"]} rows={tableDataTiers} />
         
@@ -183,7 +183,7 @@ export const content: ConceptContent = {
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 Primary Database Write Exhaustion</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Read replicas scale read queries infinitely, but write queries must still route to the single primary database instance, eventually exhausting disk I/O.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Read replicas scale read queries well (with some replication lag), but every write must still go to the single primary database instance and be replayed on each replica, eventually exhausting disk I/O.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Introduce write-decoupling buffers (e.g. Kafka or SQS queues) or partition primary databases horizontally via sharding keys.</p>
           </div>
         </div>
@@ -235,7 +235,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>The Shared-Nothing Architecture</h3>
-          <p className="text-sm">To scale horizontally to 1M+ active users, production systems embrace the **Shared-Nothing (SN) Architecture**. In this model:</p>
+          <p className="text-sm">To scale horizontally to 1M+ active users, production systems embrace the <strong>Shared-Nothing (SN) Architecture</strong>. In this model:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li>Stateless app servers operate fully independently, maintaining zero shared execution locks or file handles.</li>
             <li>Request context is passed inside cookies or transient header tokens (JWT).</li>

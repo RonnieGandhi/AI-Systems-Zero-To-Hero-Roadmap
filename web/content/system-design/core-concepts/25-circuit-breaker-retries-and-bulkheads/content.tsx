@@ -21,7 +21,7 @@ const tableBreakerStates = [
   {
     "state": "HALF-OPEN (Probe)",
     "mechanic": "Allows a limited number of test requests to check downstream recovery health.",
-    "trigger": "If all probes succeed it transitions to CLOSED, and if any probe fails it returns to OPEN."
+    "trigger": "If enough probes succeed (the exact rule is configurable) it transitions to CLOSED, and if probes fail it returns to OPEN."
   }
 ];
 
@@ -29,7 +29,7 @@ const tableUsage = [
   {
     "system": "Netflix Streaming API Gateway",
     "pattern": "Bulkhead Threads + Circuit Breaker (Hystrix / Resilience4j)",
-    "rationale": "Slow recommendation algorithms are isolated in a restricted 10-thread bulkhead pool, preventing them from consuming the gateway's core threads."
+    "rationale": "Hystrix gave each dependency its own small thread pool (10 threads by default), so a slow recommendation call can be isolated in a restricted pool, preventing them from consuming the gateway's core threads."
   },
   {
     "system": "Stripe Payment Clients",
@@ -157,7 +157,7 @@ export const content: ConceptContent = {
           <ContentTable headers={["State Phase", "Operational Mechanic", "State Transition Trigger"]} rows={tableBreakerStates} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
             <li><strong>Bulkhead thread pools</strong>: Assign each downstream dependency its own bounded executor (for example, 10 threads for recommendations and 50 for payments). When the rec pool fills, new rec calls reject immediately instead of queuing on the shared gateway pool. The same pattern applies to DB connection pools per schema.</li>
-            <li><strong>Hedged requests (optional)</strong>: For tail-latency-sensitive reads, fire a duplicate request to a second replica after a delay (for example, p95 plus 10ms) and take whichever responds first. This costs 2x load on the happy path, so use it sparingly for critical read paths only, not writes.</li>
+            <li><strong>Hedged requests (optional)</strong>: For tail-latency-sensitive reads, fire a duplicate request to a second replica after a delay (for example, p95 plus 10ms) and take whichever responds first. Because the hedge only fires for requests slower than the delay, a p95 trigger adds roughly 5% extra load, but a hedge fired too early (or on every request) approaches 2x load. Use it sparingly for idempotent read paths only, not writes.</li>
           </ul>
         </div>
       )

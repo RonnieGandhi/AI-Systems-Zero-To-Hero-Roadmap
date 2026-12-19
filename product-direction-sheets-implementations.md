@@ -2433,4 +2433,8 @@ Technologies to investigate:
 
 **End of planning document.**
 
+<<<<<<< HEAD
 **Document maintenance:** Update this ADR as product decisions are finalized. Preserve the distinction between proposed architecture, implemented functionality and experimentally validated capabilities.
+=======
+**Document maintenance:** Update this ADR as product decisions are finalized. Preserve the distinction between proposed architecture, implemented functionality and experimentally validated capabilities.
+>>>>>>> 6592083 (Add validation and reporting scripts for content consistency and code execution)

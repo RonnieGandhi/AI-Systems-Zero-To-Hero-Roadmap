@@ -130,7 +130,7 @@ class LeakyBucketLimiter implements RateLimiter {
 
 class RateLimiterService {
     private final Map<String, RateLimiter> limiters = new ConcurrentHashMap<>();
-    private boolean failOpen = true;
+    private volatile boolean failOpen = true;
 
     public void setFailOpen(boolean failOpen) {
         this.failOpen = failOpen;
@@ -143,6 +143,8 @@ class RateLimiterService {
             limiters.put(clientId, new SlidingWindowLogLimiter((int)limit, (long)rate));
         } else if ("leaky_bucket".equalsIgnoreCase(type)) {
             limiters.put(clientId, new LeakyBucketLimiter(limit, rate));
+        } else {
+            throw new IllegalArgumentException("Unknown limiter type: " + type);
         }
     }
 
@@ -247,6 +249,36 @@ export class SlidingWindowLogLimiter implements RateLimiter {
   }
 }
 
+export class LeakyBucketLimiter implements RateLimiter {
+  private waterLevel = 0.0;
+  private lastLeakTime: number;
+
+  constructor(
+    private readonly capacity: number,
+    private readonly leakRatePerSecond: number
+  ) {
+    this.lastLeakTime = Date.now();
+  }
+
+  public allow(): boolean {
+    this.leak();
+    if (this.waterLevel + 1.0 <= this.capacity) {
+      this.waterLevel += 1.0;
+      return true;
+    }
+    return false;
+  }
+
+  private leak(): void {
+    const now = Date.now();
+    const leaked = (now - this.lastLeakTime) * (this.leakRatePerSecond / 1000.0);
+    if (leaked > 0.0) {
+      this.waterLevel = Math.max(0.0, this.waterLevel - leaked);
+      this.lastLeakTime = now;
+    }
+  }
+}
+
 export class RateLimiterService {
   private limiters: Map<string, RateLimiter> = new Map();
   private failOpen = true;
@@ -257,14 +289,18 @@ export class RateLimiterService {
 
   public registerClient(
     clientId: string,
-    type: "token_bucket" | "sliding_window",
+    type: "token_bucket" | "sliding_window" | "leaky_bucket",
     limit: number,
     rate: number
   ): void {
     if (type === "token_bucket") {
       this.limiters.set(clientId, new TokenBucketLimiter(limit, rate));
-    } else {
+    } else if (type === "sliding_window") {
       this.limiters.set(clientId, new SlidingWindowLogLimiter(limit, rate));
+    } else if (type === "leaky_bucket") {
+      this.limiters.set(clientId, new LeakyBucketLimiter(limit, rate));
+    } else {
+      throw new Error("Unknown limiter type: " + type);
     }
   }
 
@@ -348,6 +384,29 @@ class SlidingWindowLogLimiter(RateLimiter):
                 return True
             return False
 
+class LeakyBucketLimiter(RateLimiter):
+    def __init__(self, capacity: float, leak_rate_per_sec: float):
+        self.capacity = capacity
+        self.leak_rate_ms = leak_rate_per_sec / 1000.0
+        self.water_level = 0.0
+        self.last_leak_time = time.time() * 1000
+        self.lock = threading.Lock()
+
+    def allow(self) -> bool:
+        with self.lock:
+            self._leak()
+            if self.water_level + 1.0 <= self.capacity:
+                self.water_level += 1.0
+                return True
+            return False
+
+    def _leak(self):
+        now = time.time() * 1000
+        leaked = (now - self.last_leak_time) * self.leak_rate_ms
+        if leaked > 0.0:
+            self.water_level = max(0.0, self.water_level - leaked)
+            self.last_leak_time = now
+
 class RateLimiterService:
     def __init__(self):
         self.limiters = {}
@@ -363,6 +422,10 @@ class RateLimiterService:
                 self.limiters[client_id] = TokenBucketLimiter(limit, rate)
             elif limiter_type == "sliding_window":
                 self.limiters[client_id] = SlidingWindowLogLimiter(int(limit), int(rate))
+            elif limiter_type == "leaky_bucket":
+                self.limiters[client_id] = LeakyBucketLimiter(limit, rate)
+            else:
+                raise ValueError(f"Unknown limiter type: {limiter_type}")
 
     def is_allowed(self, client_id: str) -> bool:
         limiter = self.limiters.get(client_id)
@@ -407,6 +470,50 @@ export const content: ProblemContent = {
       "Run across many servers by moving each client's counters into a shared store with an atomic check and decrement.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two threads from the same client both see one token left. How does the code stop both from passing?",
+        answer: "TokenBucketLimiter.allow() takes its own ReentrantLock, then runs refill() and the tokens >= 1.0 check and the decrement inside that one critical section. The second thread waits, then sees tokens below 1.0 and gets false. The lock is per limiter, so other clients never wait. The cost is that one very hot client serialises on a single lock, which is fine because the work inside is a few arithmetic operations.",
+        level: "senior",
+      },
+      {
+        question: "Product wants a limit per endpoint as well as per client. What do you change?",
+        answer: "RateLimiterService maps a client id to exactly one RateLimiter, so I would change the key to clientId plus endpoint, or map each client to a list of limiters and require all of them to allow. The list version has a flaw. If the first limiter spends a token and the second rejects, the first token is lost. I would check cheaply first or accept the small leak. The limiter classes themselves stay untouched.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the token refill deterministically? The blueprint calls System.currentTimeMillis directly.",
+        answer: "That is the weak spot. TokenBucketLimiter.refill() and LeakyBucketLimiter.leak() read the wall clock, so tests must sleep, as the driver does with Thread.sleep(1100). I would inject a LongSupplier or Clock through each constructor and have RateLimiterService pass one down. A fake clock then jumps forward exactly 1000 ms and the test asserts one token returned. A side benefit is that clock jumps backwards can be simulated too.",
+        level: "senior",
+      },
+      {
+        question: "Why is the lazy refill in TokenBucketLimiter better than a timer thread that adds tokens?",
+        answer: "A timer needs one scheduled task per client or a sweep over all of them, and it has to take the same lock as allow(). With lazy refill, refill() computes elapsed times refillRateMs and adds it, capped at capacity, only when a request arrives. Idle clients cost nothing and there are no background threads to shut down. The tradeoff is that tokens is only correct right after a call, so a monitoring read of it would be stale.",
+        level: "senior",
+      },
+      {
+        question: "SlidingWindowLogLimiter is exact but you expect 10x the traffic. What breaks and what do you do?",
+        answer: "The requestLog is an ArrayList of Long timestamps, and removeIf scans the whole list on every allow() while holding the lock. At a high limit the memory and the scan time both grow with the limit, and the lock hold time grows with them. I would add a counting approximation as another RateLimiter implementation, such as two fixed windows weighted by overlap. It accepts a small error in exchange for constant memory, and the service code does not change.",
+        level: "staff",
+      },
+      {
+        question: "The service now runs on many API servers. What fails and how do you redesign?",
+        answer: "Every limiter lives in one JVM, so N servers each allow the full limit and the real limit becomes N times larger. The ReentrantLock cannot help across processes. I would put the counters in a shared store and run refill, check and decrement as one atomic script, then have a new RateLimiter implementation call it. The failure mode is store outage, and the existing failOpen flag then decides whether to admit or reject. The cost is a network hop on every request.",
+        level: "staff",
+      },
+      {
+        question: "registerClient is called again for a client that already has a limiter. What happens, and is it a problem?",
+        answer: "It calls limiters.put with a brand new limiter, so the old tokens, water level or request log are thrown away. A client who just exhausted their bucket gets a full one back, and a burst in flight may hit either object. That is acceptable for first time setup but wrong for live config changes. I would use computeIfAbsent for registration and add a separate update path that carries the current state across, or accept a short grace burst on purpose.",
+        level: "staff",
+      },
+      {
+        question: "Why a Strategy interface for the three algorithms and not one class with a mode switch?",
+        answer: "The three limiters hold different state, such as tokens, a timestamp list or a water level, and they have different cost profiles. A mode switch would force all that state into one class and add an if branch on every request. With RateLimiter.allow(), adding a fourth algorithm means one new class. The cost is a small type string switch left in registerClient, which is a good place for a factory later if the list grows.",
+        level: "staff",
+      },
+    ],
+  },
   title: "API Rate Limiter",
   order: 8,
   sections: [
@@ -441,7 +548,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service maps each client to a limiter and routes every request through the shared <code>RateLimiter</code> interface, so the three algorithms are interchangeable. Each concrete limiter owns its own counters and a lock that serialises checks for that one client. Every field and method mirrors the code blueprint.</p>
+          <p>The service maps each client to a limiter and routes every request through the shared <code>RateLimiter</code> interface, so the three algorithms are interchangeable. Each concrete limiter owns its own counters and a lock that serialises checks for that one client. The diagram shows the Java fields, and the TypeScript blueprint omits the locks because it runs on one thread.</p>
           <AsciiDiagram diagram={`
 API Rate Limiter  ·  UML Class Diagram
 ============================================================================================
@@ -582,11 +689,12 @@ API Rate Limiter  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            API Gateways evaluate rate limiting metrics concurrently across multiple incoming request threads:
+            API Gateways evaluate rate limiting metrics concurrently across multiple incoming request threads, so the blueprints protect shared state as follows.
           </p>
           <ul>
             <li><strong>Client-Level Mutex Locks</strong>: Encapsulate operations behind a local <code>ReentrantLock</code> instance, ensuring multi-threaded requests are serialized per client without blocking other clients.</li>
-            <li><strong>Concurrent Collections</strong>: Store mappings in thread-safe <code>ConcurrentHashMap</code> configurations to accommodate dynamic runtime registrations.</li>
+            <li><strong>Concurrent Collections</strong>: Store mappings in thread-safe <code>ConcurrentHashMap</code> configurations to accommodate dynamic runtime registrations. The Python service guards registration with a lock, and Java marks <code>failOpen</code> as <code>volatile</code> so a policy change is seen by all threads.</li>
+            <li><strong>Documented Limitations</strong>: The TypeScript blueprint has no locks because JavaScript runs one thread. State lives in one process, so a multi-server deployment would need a shared store with an atomic check and decrement.</li>
           </ul>
         </div>
       ),
@@ -615,9 +723,9 @@ API Rate Limiter  ·  UML Class Diagram
           <p>The rate limiter is a pluggable-policy problem that guards shared infrastructure. Its strategy seam and lazy counters reappear across caching, scheduling, and traffic-shaping designs.</p>
           <h3>Related Machine Coding Problems</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> pairs with rate limiting as the per-client state backend and shares TTL-style expiry.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> pairs with rate limiting as the per-client state backend and is the natural store for per-client counters.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> also meters work over time using rate and priority controls.</li>
-            <li><Link prefetch={false} href="/machine-coding/problems/03-elevator-system" className="content-internal-link">Elevator System</Link> shows the same strategy seam applied to dispatch policy.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/03-elevator-system" className="content-internal-link">Elevator System</Link> applies the same Strategy seam to its dispatch policy.</li>
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>

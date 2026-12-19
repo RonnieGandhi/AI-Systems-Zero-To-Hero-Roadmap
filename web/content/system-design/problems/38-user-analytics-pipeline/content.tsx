@@ -8,27 +8,35 @@ import { architectureAscii } from "./ascii";
 const capacityRows = [
   { metric: "Events / day", calculation: "Given (typical workload assumption)", value: "100 Billion" },
   { metric: "Events / sec", calculation: "100B / 86400 = ~1.157M/sec average. 1.2M/sec is the rounded design rate", value: "~1.2 Million" },
+  { metric: "Peak events / sec", calculation: "Assumed 3x peak factor on 1.2M", value: "~3.6 Million" },
   { metric: "Avg event size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
-  { metric: "Ingestion throughput", calculation: "Derived", value: "600 MB/s" },
+  { metric: "Ingestion throughput", calculation: "1.2M x 500 B (1.8 GB/s at the 3x peak)", value: "600 MB/s" },
+  { metric: "Collector requests / sec", calculation: "SDK batches of ~10 events on average (max 20): 1.2M / 10", value: "~120K req/s (360K at peak)" },
   { metric: "Storage / day (raw)", calculation: "100B x 500 bytes = 50 TB rounded. 1.2M/sec x 500 bytes = 51.84 TB/day", value: "50 TB planning figure" },
-  { metric: "Storage / 90 days", calculation: "50 TB/day x 90 = 4.5 PB rounded. 51.84 TB/day x 90 = ~4.66 PB", value: "4.5 PB planning figure" },
+  { metric: "Storage / 90 days (uncompressed)", calculation: "50 TB/day x 90 = 4.5 PB rounded. 51.84 TB/day x 90 = ~4.67 PB", value: "4.5 PB planning figure" },
+  { metric: "S3 Parquet / 90 days", calculation: "4.5 PB / 5 (assumed columnar compression)", value: "~0.9 PB" },
+  { metric: "ClickHouse hot tier / 90 days", calculation: "4.5 PB / 10 (assumed compression) x 2 replicas", value: "~450 TB per replica, ~900 TB total" },
+  { metric: "Kafka retention (enriched_events, 3 days)", calculation: "600 MB/s x 259,200 s = ~155 TB, x3 replication", value: "~467 TB on brokers" },
+  { metric: "Kafka per-partition rate", calculation: "600 MB/s / 128 partitions", value: "~4.7 MB/s average" },
+  { metric: "Customer sites (tenants)", calculation: "Given", value: "50,000" },
   { metric: "Unique users tracked", calculation: "Derived", value: "1 Billion" },
 ];
 
 const ftTableRows = [
-  { "Concern": "Accepted event durability", "Solution": "Kafka replication factor of 3 with idempotent producers using acks=all and HTTP 204 only after Kafka append acknowledgment. Downstream consumers deduplicate by the tenant-scoped (site_id, event_id) pair" },
-  { "Concern": "Flink failure", "Solution": "Asynchronous state checkpointing to S3 every 60 seconds with state recovery resuming from the latest checkpoint" },
+  { "Concern": "Accepted event durability", "Solution": "Kafka replication factor of 3 with min.insync.replicas of 2, idempotent producers using acks=all, and HTTP 204 only after the append is acknowledged. Downstream consumers deduplicate by the tenant-scoped (site_id, event_id) pair" },
+  { "Concern": "Overload at the collectors", "Solution": "Each collector bounds its in-flight Kafka appends and sheds above that bound with HTTP 503 and Retry-After, dropping low-value event types first. Client SDKs buffer and retry with jittered exponential backoff. Flink lag never reaches the collectors because Kafka absorbs it" },
+  { "Concern": "Flink failure", "Solution": "Asynchronous state checkpointing to S3 every 60 seconds with recovery resuming from the latest checkpoint. Kafka retains 3 days of events, so the replay always fits and counters catch up in minutes" },
   { "Concern": "ClickHouse failure", "Solution": "ReplicatedMergeTree tables deployed across multiple availability zones with automated replica failover" },
   { "Concern": "Client offline", "Solution": "Client SDK buffers unsent events in browser storage or app-local durable storage and flushes payloads after connectivity returns" },
   { "Concern": "Bot traffic", "Solution": "Filter known bot signatures at edge collectors, enforce token-bucket IP rate limits, and issue CAPTCHAs on burst patterns" },
-  { "Concern": "Data skew", "Solution": "Partition Kafka topics by site_id for the baseline workload and use adaptive salting with a stable client hash for hot tenants. Partition ClickHouse primarily by time and use site_id in the sort key" }
+  { "Concern": "Data skew", "Solution": "Key Kafka topics by site_id and salt only hot tenants (a partition above 10 MB/s, about 20K events/s) into 8 sub-keys by a stable client hash, then merge in a second stage. Partition ClickHouse by month and use site_id first in the sort key" }
 ];
 
 const dbComparisonHeaders = ["Feature", "ClickHouse ⭐", "Druid", "BigQuery", "TimescaleDB"];
 const dbComparisonRows = [
   { "Feature": "Query Speed", "ClickHouse ⭐": "Can be sub second for suitable filtered and aggregated queries", "Druid": "Can be sub second with pre-aggregation", "BigQuery": "Often seconds for analytical scans", "TimescaleDB": "Often seconds on large analytical scans" },
   { "Feature": "Ingestion Rate", "ClickHouse ⭐": "Can exceed 1M rows/sec depending on schema and hardware", "Druid": "Can exceed 1M rows/sec with suitable ingestion design", "BigQuery": "Managed streaming or batch ingestion with service and cost limits", "TimescaleDB": "Can reach high write rates with tuned schema and hardware" },
-  { "Feature": "Storage Cost", "ClickHouse ⭐": "Low (extreme compression)", "Druid": "Moderate", "BigQuery": "High (pay-per-query scan)", "TimescaleDB": "Low" },
+  { "Feature": "Storage Cost", "ClickHouse ⭐": "Low (extreme compression)", "Druid": "Moderate", "BigQuery": "Moderate storage, with on-demand queries billed by bytes scanned", "TimescaleDB": "Low" },
   { "Feature": "Real time Lag", "ClickHouse ⭐": "Near real time, workload dependent", "Druid": "Near real time, workload dependent", "BigQuery": "Latency depends on ingestion and query mode", "TimescaleDB": "Near real time for suitable workloads" },
   { "Feature": "SQL Support", "ClickHouse ⭐": "Rich SQL dialect", "Druid": "SQL with engine-specific limitations", "BigQuery": "Standard SQL", "TimescaleDB": "PostgreSQL compatible" },
   { "Feature": "Operational Complexity", "ClickHouse ⭐": "Moderate, depending on topology", "Druid": "Higher operational complexity", "BigQuery": "Low infrastructure operations because it is managed", "TimescaleDB": "Lower operational complexity when PostgreSQL is familiar" }
@@ -64,40 +72,45 @@ const collectPayloadCode = `{
   ]
 }`;
 
-const flinkStreamProcessingCode = `// Apache Flink Stream Processing Aggregations
-// Consumes enriched-events topic and writes low latency metrics to Redis
+const flinkStreamProcessingCode = `// Apache Flink speed layer
+// Consumes enriched_events and writes live metrics to Redis. All three counters use processing time,
+// so a dashboard value is at most about a minute old and never waits for a watermark.
+// Event-time correctness (late mobile events, sessions) comes from the batch layer.
 
-// 1. Active Users (1-minute tumbling processing time window for live freshness)
-// Use an HLL-style sketch to keep state bounded for high cardinality tenants.
+// 1. Active Users (1-minute tumbling window)
+// An HLL-style sketch keeps state bounded for high cardinality tenants.
 events
   .keyBy(event -> event.site_id)
   .window(TumblingProcessingTimeWindows.of(Time.minutes(1)))
   .aggregate(new HyperLogLogCounter())
   .addSink(new RedisCommandSink("SETEX active_users:{site_id} 120 {count}"));
 
-// 2. Event Rate (10-second sliding processing time window with 1-second slide)
+// 2. Event Rate (10-second window sliding every 1 second)
 events
   .keyBy(event -> event.site_id)
   .window(SlidingProcessingTimeWindows.of(Time.seconds(10), Time.seconds(1)))
   .aggregate(new EventRateCounter())
   .addSink(new RedisTimeSeriesSink("TS.ADD events_per_sec:{site_id} {ts_ms} {count}"));
 
-// 3. Top Pages in the Latest Completed Minute (event time)
+// 3. Top Pages in the latest completed minute (1-minute tumbling window)
 events
-  .assignTimestampsAndWatermarks(
-    WatermarkStrategy.forBoundedOutOfOrderness(Duration.ofMinutes(5)))
   .filter(event -> "pageview".equals(event.type))
   .keyBy(event -> event.site_id + ":" + event.url)
-  .window(TumblingEventTimeWindows.of(Time.minutes(1)))
-  .allowedLateness(Time.minutes(5))
+  .window(TumblingProcessingTimeWindows.of(Time.minutes(1)))
   .aggregate(new PageviewCounter())
-  .addSink(new LatestWindowTopPagesSink("top_pages:{site_id}", "latest"));\n\n// The sink stages the completed window, trims it to the top 100 members, and\n// atomically replaces top_pages:{site_id} so the API exposes the latest window only.`;
+  .addSink(new LatestWindowTopPagesSink("top_pages:{site_id}", "latest"));
 
-const sparkEtlCode = `1. Read raw event Parquet partitions already landed in S3, partitioned by time and site bucket.
-2. Reconstruct user sessions by grouping events by site_id and client_id, ordering events by timestamp, splitting sessions when inactivity exceeds 30 minutes, and calculating total session duration and page depth.
-3. Compute funnel analysis aggregations by calculating retention steps across configured conversion journeys.
-4. Materialize daily pre-aggregations by generating daily pageview rollups grouped by country and device type.
-5. Execute archival compaction jobs that merge small hourly files into large 128 to 256 MB Parquet blocks in cold S3 storage.`;
+// The sink stages the completed window, trims it to the top 100 members, and
+// atomically replaces top_pages:{site_id} so the API exposes the latest window only.`;
+
+const sparkEtlCode = `Hourly job for hour H, started at H+5 minutes so events delayed up to the 5-minute tolerance have reached S3:
+1. Read raw event Parquet partitions from S3 for hours H-2 to H, partitioned by time and site bucket. Re-reading the previous 2 hours stitches sessions that cross an hour boundary (30-minute gap) and folds in late events.
+2. Deduplicate by (site_id, event_id).
+3. Reconstruct user sessions by grouping events by site_id and client_id, ordering by event timestamp, splitting sessions when inactivity exceeds 30 minutes, and calculating total session duration and page depth.
+4. Compute funnel and retention aggregations across configured conversion journeys.
+5. Materialize daily pre-aggregations, such as pageview rollups grouped by country and device type.
+6. Write the deduplicated events and the recomputed session rows into ClickHouse, replacing the affected hours.
+Nightly: run compaction that merges small files into 128 to 256 MB Parquet blocks in S3.`;
 
 const clickhouseSchemaCode = `CREATE TABLE events (
     event_date    Date,
@@ -259,10 +272,11 @@ const sessionStitchCode = `Session Definition: A sequence of user interactions w
 Flink Session Windowing:
 1. Group incoming events by site_id and client_id using Flink session windows with a 30-minute inactivity gap.
 2. Advance event time watermarks with a 5-minute bounded-out-of-orderness tolerance, then keep window state available for the separately configured allowed lateness.
+   A session closes only after its 30-minute gap plus the 5-minute tolerance, so the streaming session output trails by about 35 minutes. That is why live dashboards show active users and rates, and session metrics come from the hourly batch.
 
 Late Event Edge Case:
 - Condition: Mobile events arriving after the watermark has advanced beyond the session window.
-- Streaming impact: Events arriving within the configured 5-minute allowed-lateness period can update or merge an existing session. Events arriving after window state has been cleaned up may form a separate session or be routed to a late-event stream. In this scenario, late events beyond the allowed lateness are expected to cause approximately 1% real time session count inflation.
+- Streaming impact: Events arriving within the configured 5-minute allowed-lateness period can update or merge an existing session. Events arriving after window state has been cleaned up may form a separate session or be routed to a late-event stream. In this scenario we assume late events beyond the allowed lateness inflate real time session counts by about 1%.
 - Batch mitigation: Hourly Spark jobs re-stitch raw S3 events using true event timestamps to reconcile accurate historical session counts.`;
 
 const beaconCode = `Problem: Client browsers often terminate or navigate away before asynchronous requests complete, causing lost exit events.
@@ -280,8 +294,8 @@ Flink + HyperLogLog (HLL) Solution:
 1. Write: The Flink keyed window maintains an HLL-style sketch per site and one-minute bucket. Each client_id updates the sketch instead of materializing the full distinct-user set.
 2. Read: The window aggregate emits an estimated distinct-user count to Redis as active_users:{site_id}, with a 120-second TTL so stale live metrics expire naturally.
 3. Accuracy: HyperLogLog provides an approximate distinct count with a standard relative error of approximately 0.81% for the canonical configuration.
-4. Memory efficiency: Each HyperLogLog sketch consumes at most about 12 KB regardless of cardinality.
-5. Scale footprint: One active minute bucket for 50,000 customer websites multiplied by 12 KB yields roughly 600 MB before allocator and replication overhead. Retaining 60 minute buckets would require roughly 36 GB before overhead, so retention policy directly affects state sizing.
+4. Memory efficiency: A dense HyperLogLog sketch (the Redis form) consumes at most about 12 KB regardless of cardinality, and sketches from different workers or minutes can be merged.
+5. Scale footprint: One active minute bucket for 50,000 customer sites multiplied by 12 KB yields roughly 600 MB before allocator and replication overhead. Retaining 60 minute buckets would require roughly 36 GB before overhead, so retention policy directly affects state sizing.
 
 Alternative Redis-native implementation:
 PFADD active_users:{site_id}:{minute} {client_id}
@@ -291,13 +305,13 @@ PFCOUNT active_users:{site_id}:{minute}`;
 const eventTimeCode = `Dashboard Query: SELECT COUNT(*) FROM events WHERE timestamp > NOW() - INTERVAL 1 HOUR
 
 Case 1 (Processing Time): Count events at the moment they reach the ingestion collector.
-- Advantage: Stable output because historical numbers never shift retroactively.
+- Advantage: Stable output because historical numbers never shift retroactively. The Flink speed layer uses this model so live counters stay fresh.
 - Disadvantage: Inaccurate because delayed mobile events are attributed to the wrong time window.
 
 Case 2 (Event Time): Count events using the client side recorded creation timestamp.
 - Advantage: Provides more faithful historical attribution based on when the user action occurred, subject to timestamp quality, clock skew, duplicates, and the configured lateness policy.
 - Disadvantage: Dynamic shifting occurs because metrics for the latest hour update as delayed events arrive.
-- Operational convention: Display a 5-minute settling window warning in user interfaces indicating that current hour counts remain provisional until the configured 5-minute settling period has elapsed.`;
+- Operational convention: The batch layer uses event time. The hourly job starts 5 minutes after the hour, and historical reports show the current and previous hour as provisional because later runs can still fold in late events.`;
 
 const clickhouseFunnelSql = `-- Conversion Funnel Analysis across User Journeys
 -- ClickHouse windowFunnel() evaluates multi step conversion chains in a vectorized scan
@@ -311,7 +325,7 @@ FROM (
     site_id,
     client_id,
     windowFunnel(86400)(
-      timestamp,
+      toDateTime(timestamp),
       url = '/landing',
       event_type = 'signup_complete',
       event_type = 'payment_added',
@@ -338,21 +352,13 @@ Tracking Alternatives:
 
 const kafkaEventDesignYaml = `# Central Kafka Cluster Topic Topology and Consumer Groups
 topics:
-  raw_events:
-    purpose: "Collector output following schema validation"
-    partition_key: "site_id, or site_id + stable hash(client_id) for hot tenants"
-    hot_tenant_strategy: "apply salting only to hot tenants, followed by a second-stage aggregation to restore site_id"
-    partitions: 128
-    retention_hours: 48
-    replication_factor: 3
-    min_insync_replicas: 2
   enriched_events:
-    purpose: "Payloads enriched with GeoIP, user-agent parsing, bot filtering, and PII scrubbing"
+    purpose: "Collector output after validation, consent, bot filtering, GeoIP, user-agent parsing and PII scrubbing. There is no separate raw topic, because the collector enriches before it publishes"
     partition_key: "site_id, or site_id + stable hash(client_id) for hot tenants"
-    hot_tenant_strategy: "apply salting only to hot tenants, followed by a second-stage aggregation to restore site_id"
+    hot_tenant_strategy: "a tenant whose partition sustains more than 10 MB/s (about 20K events/s) is salted into 8 sub-keys, followed by a second-stage aggregation to restore site_id"
     ordering_note: "Salting a hot tenant trades global per-site Kafka ordering for parallelism. Downstream aggregation restores the logical site_id result"
-    partitions: 128
-    retention_days: 7
+    partitions: 128 # about 4.7 MB/s per partition on average
+    retention_days: 3 # about 155 TB, about 467 TB with replication
     replication_factor: 3
     min_insync_replicas: 2
   session_events:
@@ -360,7 +366,7 @@ topics:
     partition_key: "client_id"
     identity_note: "Use resolved user_id only when an authenticated identity is available, and otherwise partition by client_id. Preserve site_id in the record for tenant isolation."
     partitions: 128
-    retention_days: 7
+    retention_days: 3
     replication_factor: 3
     min_insync_replicas: 2
   deletion_requests:
@@ -390,7 +396,7 @@ consumer_groups:
     pipeline: "Persist validated and enriched Kafka events to the S3 Parquet data lake"
     sink: "S3 Parquet landing"
   flink_realtime:
-    pipeline: "One-minute active users, events per second, and the latest completed top-page window written to Redis"
+    pipeline: "One-minute active users, events per second, and the latest completed top-page window, all on processing time, written to Redis"
     sink: "Redis in memory cluster"
   alert_pipeline:
     pipeline: "Automated anomaly evaluation and threshold breach detection"
@@ -402,13 +408,13 @@ consumer_groups:
 batch_jobs:
   spark_reporting:
     input: "S3 Parquet landing"
-    pipeline: "Hourly session reconstruction, conversion funnels, and cohort retention"
+    pipeline: "Hourly deduplication, session reconstruction, conversion funnels, and cohort retention"
     sink: "ClickHouse OLAP columnar storage"
 
 pipeline_paths:
   synchronous_ingest: "Client SDK batch to collector validation to durable Kafka append, targeting HTTP 204 within 50 ms under normal load"
   asynchronous_processing: "Flink streaming and Spark batch pipelines materializing views without blocking ingest"
-  dead_letter_queue: "raw-events-dlq receives unparseable messages. Monitor DLQ rate and oldest-message age independently of consumer lag"`;
+  dead_letter_queue: "events-dlq receives messages that fail schema validation. Monitor DLQ rate and oldest-message age independently of consumer lag"`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -418,7 +424,7 @@ export const content: ProblemContent = {
     archetype: "A write-dominated firehose of 100 billion events/day. Kafka is the durable spine, with Flink for live counters and Spark plus ClickHouse for accurate reports.",
     decisions: [
       { choice: "Return HTTP 204 only after a durable Kafka append", why: "Idempotent producers use `acks=all` and replication factor 3. Retry duplicates are removed by tenant-scoped (`site_id`, `event_id`)." },
-      { choice: "Lambda split of Flink to Redis and Spark to ClickHouse", why: "Flink gives one-minute counters. Session stitching and funnels are easier in Spark batch, at the cost of two pipelines to reconcile." },
+      { choice: "Lambda split of Flink to Redis and Spark to ClickHouse", why: "Flink gives one-minute processing-time counters. Session stitching and funnels are easier in Spark batch, at the cost of two pipelines to reconcile." },
       { choice: "Kafka keyed by site_id, salting only hot tenants", why: "Salting with a stable `client_id` hash adds parallelism but gives up per-site ordering. A second-stage aggregation restores the site total." },
       { choice: "ClickHouse partitioned by month, ordered by site_id", why: "Keeping high-cardinality `site_id` out of `PARTITION BY` avoids tiny partitions while the sort key still prunes per tenant." },
       { choice: "HyperLogLog for active users", why: "About 12 KB per sketch at roughly 0.81% error, against unbounded memory for exact distinct sets." },
@@ -450,84 +456,102 @@ export const content: ProblemContent = {
     "01-back-of-the-envelope-estimation",
     "31-system-design-interview-patterns",
     "37-backpressure-and-load-shedding",
+    "36-data-serialization-and-schema-evolution",
   ],
   seniorDepth: {
     slug: "38-user-analytics-pipeline",
     targetLevel: "senior",
     sheetGuidance: {
-      arch25: "Collect events via client SDK batching, buffer into Kafka, run Flink for real time counters and Spark for warehouse batch jobs, and query aggregates through ClickHouse.",
-      arch50: "Add Lambda vs Kappa trade-off, schema registry evolution, star schema in warehouse, ELT to data lake.",
-      arch75: "Staff: 100B events/day ingestion, bot filtering, session reconstruction, and 4.5 PB retention economics."
+      arch25: "Collect events through SDK batching and stateless collectors, append to Kafka before returning 204, run Flink for live counters in Redis and Spark for session and funnel batches, and serve reports from ClickHouse. Quote 100B events/day as about 1.2M/sec and 600 MB/s.",
+      arch50: "Add the Lambda versus Kappa decision, deduplication by (site_id, event_id), HyperLogLog for active users at about 12 KB per sketch, hot tenant salting for any partition above 10 MB/s, and schema evolution through a registry.",
+      arch75: "Staff: lake and ClickHouse layout with the sizing math (4.5 PB uncompressed, about 0.9 PB Parquet), GDPR erasure against immutable Parquet, collector shedding with 503 and Retry-After, and what breaks first at 10x."
     },
     preamble: {
-      prompt: "Design a user analytics pipeline like Google Analytics. Track pageviews, clicks, and custom events from websites/apps, process them for real time dashboards and batch reporting.",
+      prompt: "Design a user analytics pipeline like Google Analytics. Websites and apps send pageviews, clicks and custom events, about 100 billion a day for 50,000 customer sites. Show live dashboards with sub-minute freshness and serve historical reports, funnels and retention over 90 days with a p99 under 3 seconds.",
       clarifyingQuestions: [
         {
-          question: "Event volume: what are the expected daily events and peak ingestion rates?",
-          why: "100B events daily (~1.2M/sec) drives Kafka partition planning, edge collector horizontal scaling, and peak capacity headroom."
+          question: "How fresh must the dashboards be, and may live numbers differ slightly from the reports?",
+          why: "A one-minute freshness target is met by a Flink speed layer on processing time. Allowing small differences from the reports (late mobile events, about 1% session inflation) is what makes the Lambda design acceptable, whereas exact live numbers would force event-time windows and a 5 minute wait."
         },
         {
-          question: "Real time vs batch latency requirements?",
-          why: "Active user counts in 1-minute windows require Flink streaming, whereas daily executive reports tolerate hours of batch latency, leading to a Lambda architecture."
+          question: "How many events per second at peak, and how skewed is the biggest customer?",
+          why: "100B events a day is about 1.2M/sec on average and about 3.6M/sec at a 3x peak. A single large tenant above about 20K events/sec saturates one Kafka partition, so skew decides the partition key and whether salting is needed."
         },
         {
-          question: "Query patterns: do clients require real time counters or ad hoc SQL exploratory queries?",
-          why: "Use ClickHouse for OLAP aggregations, Redis for low latency live counters, and an S3 data lake for long term raw retention."
+          question: "Is losing 2% to 5% of events in the browser acceptable, and are duplicates?",
+          why: "Browsers cannot guarantee delivery on tab close, so the SDK buffers and retries. Retries create duplicates, which the (site_id, event_id) key removes, and the stated tolerance decides how much client-side engineering is worth it."
         },
         {
-          question: "Privacy requirements: are PII fields present, and what are the retention and GDPR erasure rules?",
-          why: "Directly influences schema normalization, hashing rules at ingestion, and partition key strategy for customer erasure requests."
+          question: "What are the retention and erasure rules, and where must data stay?",
+          why: "90 days of raw events set storage at about 4.5 PB uncompressed, and longer-lived daily rollups add comparatively little. Erasure requests against immutable Parquet and regional residency in the EU decide the identifiers we keep and the rewrite jobs we run."
         }
       ],
       inScope: [
-        "Lambda vs Kappa architecture",
-        "Event schema evolution",
-        "Data warehouse star schema",
-        "ETL vs ELT",
-        "Data lake partitioning",
-        "Capacity estimation with shown math"
+        "Collector ingest with durable Kafka append before 204",
+        "Lambda split: Flink live counters and Spark batch reconciliation",
+        "Deduplication by (site_id, event_id) and event-time session stitching",
+        "HyperLogLog active users and hot tenant partitioning",
+        "S3 Parquet layout, ClickHouse schema and funnel queries",
+        "Schema evolution, GDPR erasure and overload shedding"
       ],
       outOfScope: [
-        "Detailed frontend/UI pixel implementation",
+        "Frontend dashboard and SDK implementation details",
+        "Attribution modelling and ad-platform integrations",
+        "Machine-learning anomaly detection internals",
         "Org structure, staffing, and hiring plan"
       ],
       assumptions: [
-        "100B events/day, 1.2M events/sec average, 600 MB/s ingestion",
-        "1B unique users tracked via client_id cookie or another privacy-approved pseudonymous identifier",
-        "90-day hot storage in ClickHouse, with a cold archive in S3 Parquet",
-        "Client SDK batches events (max 20 per request, flush every 5s)"
+        "100B events/day, about 1.2M events/sec average and about 3.6M/sec at a 3x peak, 500 bytes each, 600 MB/s of ingest",
+        "50,000 customer sites and 1B tracked users, SDK batches of about 10 events (max 20, flushed every 5 seconds)",
+        "90 days hot in ClickHouse (about 450 TB per replica at 10x compression) and S3 Parquet (about 0.9 PB at 5x), Kafka retention of 3 days",
+        "5 minute out-of-order tolerance for sessions, 30 minute session gap, hourly Spark jobs starting 5 minutes after the hour"
       ]
     },
     probes: [
       {
-        question: "Lambda vs Kappa architecture: which do you choose and why?",
-        answer: "A Lambda architecture maintains a speed layer where Flink writes real time counters to Redis, paired with a batch layer where Spark reads raw S3 Parquet and produces historical ClickHouse rollups. This dual-pipeline approach increases implementation and reconciliation complexity. A Kappa architecture can use a single durable event log and one streaming computation path for both real time processing and replay. Lambda is preferable when heavy multi pass joins, session reconstruction, or batch reprocessing are materially easier in Spark than in the streaming path. The choice depends on workload shape and operational priorities.",
+        question: "When does the collector return 204, and what keeps an event from being lost or counted twice?",
+        answer: "The collector validates the batch, applies consent and bot checks, enriches it and appends to Kafka with acks=all, idempotent producers, replication factor 3 and min.insync.replicas 2. Only after the append is acknowledged does it return 204, targeting 50 ms p99, so an accepted event survives the loss of one broker. If the append fails the collector returns 503 and the SDK retries, which creates duplicates, so every event carries an event_id and (site_id, event_id) is the dedupe key. Flink deduplicates inside a 10 minute horizon, about 720M keys or 36 GB of state, and Spark deduplicates for good before loading ClickHouse. The cost is at-least-once delivery, so a retry that lands after the horizon can double count in live counters until the batch layer corrects the hour.",
         level: "senior"
       },
       {
-        question: "How do you evolve event schemas without breaking pipelines?",
-        answer: "Event schemas are governed using Avro or Protocol Buffers in a Schema Registry. By default, pipelines enforce backward compatibility so that new consumers can process older data by adding optional fields with safe defaults. Forward compatibility allows older consumers to read newly published data when the schema rules support it. Continuous integration pipelines block breaking changes before deployment. If legacy data needs schema changes, Flink consumers upcast older payloads dynamically. Teams should not alter an existing field type in place. Instead, they introduce a new field and deprecate the legacy field. Identifiers such as site_id, event_id, client_id, session_id, and event_type form the stable core, while custom_props uses a key-value Map for domain specific extensibility, with primitive values normalized to strings before insertion.",
+        question: "Lambda or Kappa for this pipeline?",
+        answer: "I choose Lambda. Flink keeps approximate processing-time counters in Redis that are fresh within 60 seconds, and hourly Spark reads the S3 Parquet, deduplicates, stitches sessions by event time and loads ClickHouse. The price is two code paths that can disagree, for example the speed layer inflates session counts by about 1% when late mobile events split a session, and the batch layer overwrites those hours. Kappa would use one streaming job and replay the log, but Kafka keeps only 3 days, so a 90-day correction would read the S3 lake anyway, and multi-pass work such as 30-minute sessions and 7-day funnels is far cheaper as batch. I keep the shared logic small, mainly the schema and the dedupe key, so the two paths drift less, and I would revisit Kappa if one engine could write the corrected sessions itself.",
         level: "senior"
       },
       {
-        question: "How do you model the data warehouse star schema?",
-        answer: "The fact table stores atomic events containing site_id, session_id, client_id, event_id, event_type, url, timestamp, and custom_props. Surrounding dimension tables include dim_date, dim_page for URL categorization, dim_device derived from user-agent parsing, and dim_geo resolved from client IP addresses. Pre-aggregated tables accelerate routine reports, such as daily_pageviews tracking counts by site and date, and funnel_steps recording conversions per stage. ClickHouse MergeTree tables are primarily partitioned by month for lifecycle management and use site_id early in the ORDER BY key for tenant-scoped index pruning. The high cardinality site_id is kept out of the PARTITION BY clause to avoid creating a large number of tiny partitions. This star schema accelerates high concurrency business intelligence dashboards, while raw events remain in the S3 data lake for deep ad hoc analysis.",
+        question: "How do you count active users per site in real time across 1B users?",
+        answer: "A Flink window per site and minute updates a HyperLogLog sketch with each client_id and emits the estimate to Redis as active_users with a 120 second TTL. A sketch is about 12 KB at a standard error near 0.81%, so 50,000 sites cost about 600 MB per minute bucket, and keeping 60 minutes would be about 36 GB before overhead. Exact sets would need 1B identifiers in memory, which is not feasible. Sketches merge by union, which also makes the second-stage merge for salted hot tenants correct. The limits are that a sketch cannot remove one user, so erasure only affects the batch tables, and the number is an estimate, which the API labels as such.",
         level: "senior"
       },
       {
-        question: "ETL vs ELT: where should transformations execute?",
-        answer: "In ETL, data is transformed before loading, where Spark cleans and enriches raw records, writes structured Parquet to S3, and loads the output into ClickHouse. This fits workloads where raw logs are malformed or sensitive personal data must be stripped prior to storage. In ELT, raw records load directly into storage, and transformations execute downstream using SQL or dbt models. This works well when schemas evolve rapidly and columnar engines execute SQL aggregations quickly. This analytics pipeline adopts a hybrid approach: edge collectors perform lightweight ETL to scrub PII and filter bot noise before appending to Kafka, Flink maintains live Redis counters, and Spark plus ClickHouse handle downstream batch transformations and historical rollups.",
+        question: "One large customer sends 30% of your traffic. How do you partition Kafka and Flink?",
+        answer: "I key by site_id so per-site windows stay local. With 128 partitions the average is 4.7 MB/s, but one big tenant can pass 10 MB/s, about 20K events/sec, which saturates one partition leader and one Flink subtask while the rest idle. I detect it from per-partition byte rates and salt only that tenant into 8 sub-keys using a stable hash of client_id, so one client's events still land in the same partition. A second stage re-keys by site_id and merges the partial counts and sketches. The cost is giving up per-site ordering and paying an extra shuffle, which is acceptable because the aggregates are commutative and sessions are keyed by client_id anyway. Salting everyone would lose ordering for no gain, and adding partitions later remaps every key.",
+        level: "senior"
+      },
+      {
+        question: "A user clicks Buy and closes the tab immediately. How do you keep that event?",
+        answer: "The SDK sends the event with navigator.sendBeacon from a visibilitychange handler, with pagehide as a fallback, because unload handlers are unreliable. The beacon returning true only means the browser queued the payload, not that the server received it, and queued payloads are limited to about 64 KiB. So the SDK also writes unconfirmed events to local storage (SQLite on mobile) and retries on the next session, with batches of up to 20 events or 5 seconds. Each event has an event_id, so the retry cannot double count. Ad blockers and aggressive privacy tools still block some traffic, which is why we state a 2% to 5% loss tolerance and offer server-side collection through the customer origin for conversions that matter.",
+        level: "senior"
+      },
+      {
+        question: "How do you evolve the event schema without breaking Flink, Spark and ClickHouse?",
+        answer: "Events use Avro or Protobuf in a schema registry with BACKWARD compatibility enforced in CI, so new consumers can read old data. Changes are limited to adding optional fields with defaults, and a type change means a new field and a deprecation of the old one. The stable core is site_id, event_id, client_id, session_id and event_type, with custom properties in a Map of string values. The collector validates against the registry and sends violations to events-dlq, so a bad producer cannot poison a pipeline that moves 1.2M events/sec. Alerts watch the DLQ rate and the oldest message age. If a bad version ships anyway, I roll it back in the registry, and consumers use readers that fill defaults for missing fields.",
         level: "staff"
       },
       {
-        question: "How do you partition the data lake?",
-        answer: "The S3 object storage path follows a structured partition scheme such as s3://events/raw/date=2026-06-30/hour=14/site_bucket=37/part-000.parquet, where site_bucket is derived as hash(site_id) modulo 256. Time and a bounded site bucket are used as physical partitions so the design avoids creating a partition per customer. site_id remains a column used for filtering and sorting. Target file sizes range between 128 MB and 256 MB to avoid the small-file overhead that degrades distributed query engines. Nightly Spark compaction jobs merge small hourly files into optimized Parquet blocks. Distributed query engines such as Athena and Spark prune unneeded time and bucket partitions during scans. To mitigate partition skew on massive enterprise websites, workloads can further salt ingestion keys by a stable hash of client_id while retaining site_id for tenant isolation.",
+        question: "How do you lay out the S3 lake and ClickHouse for 4.5 PB?",
+        answer: "S3 paths are date, hour and a site bucket of hash(site_id) modulo 256, never a partition per site with 50,000 customers. One hour is about 2.16 TB raw, roughly 430 GB as Parquet at 5x, so a bucket-hour holds about 1.7 GB. The lake writer rolls files every 5 minutes at about 140 MB each, giving roughly 12 files per bucket-hour, and a nightly job merges stragglers from skewed buckets into 128 to 256 MB blocks. In ClickHouse I partition by month, order by site_id then date, session and timestamp so a tenant query prunes, and insert in large hourly batches to avoid too many small parts. About 450 TB per replica holds 90 days. The risk is a heavy tenant making one site bucket larger than the rest, which salting and per-bucket file sizes expose.",
         level: "staff"
       },
       {
-        question: "What breaks first at 10x event volume?",
-        answer: "At 10 times volume, Kafka consumer lag spikes first on streaming jobs when hot site partitions overwhelm individual Flink task managers, followed by bottlenecked insert rates on single ClickHouse shards. To remediate this bottleneck, detect hot tenants and selectively salt their Kafka partition keys with a stable hash of client_id, then use a second-stage aggregation where the original site_id is required for the final metric. Scale Flink subtask parallelism across additional task slots and distribute ClickHouse tables across a multi-node cluster. If edge ingestion nears capacity limits, edge collectors return HTTP 503 with a Retry-After header, prompting client SDKs to buffer events locally in browser storage until capacity recovers.",
-        level: "senior"
+        question: "How do you honor a GDPR erasure request against immutable Parquet and a 90-day ClickHouse table?",
+        answer: "The request goes to a deletion_requests topic keyed by site_id and client_id. A consumer writes a tombstone into ClickHouse right away, and queries exclude tombstoned identifiers, so the user disappears from reports immediately. Parquet cannot be edited in place, so a rewrite job batches tombstones and rewrites the affected files. One client's events span up to 90 days x 24 hours, about 2,160 partition-hours inside one site bucket, so batching requests weekly rewrites each file once instead of once per request. A month is the usual response window, so weekly fits, and I keep the tombstone until the rewrite finishes. Kafka needs nothing because its 3-day retention expires, and the HyperLogLog counters expire in 2 minutes.",
+        level: "staff"
+      },
+      {
+        question: "What breaks first at 10x, about 12M events/sec and 6 GB/s?",
+        answer: "The Kafka partitions break first. The average goes from 4.7 to about 47 MB/s per partition, so I move to roughly 512 partitions through a new topic and a cutover, because adding partitions in place remaps keys. Next the collectors hit their in-flight append cap when append latency rises, and they must shed instead of queue, returning 503 with Retry-After and dropping scroll events before conversions, as described in Backpressure and Load Shedding. SDK backoff with jitter prevents a retry storm. Flink lag is absorbed by 3 days of Kafka retention, and ClickHouse loads, now about 43B rows per hourly batch, become the slow path, so I scale shards and keep inserts large. Cost scales linearly, so I would also check which events deserve full fidelity.",
+        level: "staff"
       }
     ],
     evolution: [
@@ -556,7 +580,7 @@ export const content: ProblemContent = {
       },
       {
         phase: "Phase 3: Hyperscale Multi-Region Analytics",
-        description: "Deploys regional collectors with Kafka tiered storage, distributed ClickHouse clusters with automatic S3 storage lifecycle policies, edge bot-filtering pipelines, and automated GDPR erasure propagation keyed by client_id.",
+        description: "Deploys regional collectors with Kafka tiered storage, distributed ClickHouse clusters with automatic S3 storage lifecycle policies, edge bot-filtering pipelines, collector load shedding, and automated GDPR erasure propagation keyed by client_id.",
         components: [
           "Regional collectors",
           "ClickHouse cluster",
@@ -564,30 +588,30 @@ export const content: ProblemContent = {
           "Bot filter",
           "GDPR delete pipeline"
         ],
-        trigger: "Retention storage costs approach 4.5 PB while compliance mandates strict regional data residency."
+        trigger: "Retention storage costs approach 4.5 PB uncompressed while compliance mandates strict regional data residency."
       }
     ],
     operational: {
       slos: [
         {
           metric: "Collector ingest availability",
-          target: "99.9%",
-          rationale: "Client SDKs buffer events locally during transient disconnections, but prolonged outages risk client buffer evictions."
+          target: "99.9% of requests answered with 204 or an explicit 503 shed",
+          rationale: "SDKs buffer events locally through brief outages, but prolonged ones risk client buffer eviction, so silent timeouts count against the target while deliberate sheds do not."
         },
         {
           metric: "Real time counter freshness",
           target: "< 60 sec",
-          rationale: "Processing-time live counters use one-minute windows. Event-time views use a five-minute bounded-out-of-orderness tolerance and a separately configured allowed-lateness period."
+          rationale: "The live counters use one-minute processing-time windows, so a value is at most about a minute old. Event-time session views would trail by about 35 minutes (30 minute gap plus 5 minute tolerance), which is why they are batch only."
         },
         {
           metric: "Batch report latency",
           target: "< 4 hours after midnight UTC",
-          rationale: "Daily executive reports and cohort retention tables must finalize before business hours."
+          rationale: "Daily executive reports and cohort retention tables must finalize before business hours, and hourly jobs start 5 minutes after the hour so late events have landed."
         },
         {
           metric: "ClickHouse query p99",
-          target: "< 3 sec",
-          rationale: "Interactive analytics exploration across 90 days of event history requires sub-3 second p99 latency."
+          target: "< 3 sec (internal objective 2 sec)",
+          rationale: "Interactive exploration across 90 days of history needs sub-3 second p99, and the tighter 2 second objective leaves room before the SLO alert fires."
         }
       ],
       incidents: [
@@ -602,15 +626,20 @@ export const content: ProblemContent = {
           mitigation: "Activate edge bot filtering rules, enforce token-bucket rate limits per client IP, and trigger CAPTCHA challenges on suspicious collector traffic."
         },
         {
+          scenario: "Kafka append latency rises and collectors start shedding",
+          detection: "p99 append latency above 50 ms, rising 503 rate with Retry-After, and the in-flight cap reached on several collectors",
+          mitigation: "Let collectors shed low-value event types first, check broker and partition hot spots, salt any tenant above 10 MB/s, and confirm SDK backoff is jittered so retries do not synchronize."
+        },
+        {
           scenario: "Schema deployment breaking downstream deserializers",
-          detection: "Spike in Kafka consumer deserialization exceptions across stream and batch consumer groups",
+          detection: "Spike in events-dlq rate and Kafka consumer deserialization exceptions across stream and batch consumer groups",
           mitigation: "Roll back the offending schema version in Schema Registry and ensure consumer decoders use backward-compatible readers with default property values."
         }
       ],
       costDrivers: [
-        "S3 storage: 50 TB/day raw x 90 days = 4.5 PB",
-        "Kafka: ~600 MB/s ingress throughput plus replicated storage for the retention window",
-        "ClickHouse: compression ~10x but hot cluster RAM for merges"
+        "S3 storage: about 4.5 PB uncompressed over 90 days, about 0.9 PB as Parquet at an assumed 5x compression",
+        "Kafka: 600 MB/s ingress plus about 467 TB of replicated storage for 3 days of retention",
+        "ClickHouse: about 450 TB per replica at an assumed 10x compression, plus cluster RAM for merges"
       ],
       multiRegion: "Regional collectors ingest events into local Kafka clusters. Approved aggregate metrics can reach global ClickHouse instances through cross region replication or federated queries, while raw European event data and restricted identifiers remain within European storage boundaries under applicable GDPR requirements."
     }
@@ -654,11 +683,11 @@ export const content: ProblemContent = {
             The ingestion tier must withstand sharp client traffic spikes without dropping accepted events while balancing near real time dashboard updates with petabyte-scale durability and cost efficiency.
           </p>
           <ul>
-            <li><strong>High Scale Ingestion</strong>: Sustain approximately 1.2 million incoming events per second as the average design rate, with additional peak headroom for bursty client traffic across millions of active client domains.</li>
-            <li><strong>Low Ingestion Latency</strong>: Enriched events must reach the durable event log and data lake within 5 seconds of receipt. Real time dashboard freshness is governed separately by the streaming SLO, while hourly batch reporting follows its own latency target.</li>
+            <li><strong>High Scale Ingestion</strong>: Sustain approximately 1.2 million incoming events per second as the average design rate, with a 3x peak factor (about 3.6 million per second) for bursty client traffic across 50,000 customer sites and 1 billion tracked users.</li>
+            <li><strong>Low Ingestion Latency</strong>: A collector returns HTTP 204 only after the Kafka append, targeting 50 ms p99 under normal load. Events reach the S3 lake within about 5 minutes, because the lake writer rolls files on a timer. Dashboard freshness and batch reporting have their own targets.</li>
             <li><strong>Low-Latency Queries</strong>: Set a product objective below 2 seconds at p99 for supported dashboard query patterns, with an operational SLO below 3 seconds at p99.</li>
-            <li><strong>Petabyte Scale</strong>: Scale to process and index over 100 billion events daily, totaling approximately 4.5 petabytes of raw data over 90 days.</li>
-            <li><strong>Tiered Retention</strong>: Retain high-fidelity raw event data for 90 days in hot storage and pre-aggregated rollups for 2 years in cold archives.</li>
+            <li><strong>Petabyte Scale</strong>: Scale to process and index over 100 billion events daily, totaling approximately 4.5 petabytes of uncompressed data over 90 days (about 0.9 PB as Parquet).</li>
+            <li><strong>Tiered Retention</strong>: Retain event data for 90 days in ClickHouse and the S3 lake, and pre-aggregated rollups for 2 years in cold archives. Kafka keeps only 3 days, which bounds replay.</li>
             <li><strong>At-Least-Once Delivery</strong>: Durably append accepted events before acknowledging HTTP clients. Duplicates are allowed by the delivery model and are removed from business aggregates using tenant-scoped (site_id, event_id) deduplication.</li>
           </ul>
         </>
@@ -679,7 +708,12 @@ export const content: ProblemContent = {
 - Network Bandwidth: 1.2M events/sec x 500 bytes = 600 MB/s network ingestion rate.
 - Storage Calculations (Raw Events):
   - 600 MB/s x 86,400 sec = 51.84 TB raw logs per day.
-  - 90-Day Raw Storage Footprint: 51.84 TB x 90 = ~4.66 Petabytes.`} />
+  - 90-Day Raw Storage Footprint: 51.84 TB x 90 = ~4.67 Petabytes (4.5 PB planning figure).
+- Lake and OLAP sizes depend on compression, so both are stated assumptions:
+  - S3 Parquet at 5x: 4.5 PB / 5 = ~0.9 PB.
+  - ClickHouse at 10x: 4.5 PB / 10 = ~450 TB per replica.
+- Kafka (enriched_events): 600 MB/s x 3 days x 86,400 = ~155 TB, x3 replication = ~467 TB.
+- Hot tenant: a partition carrying more than 10 MB/s (about 20K events/s, twice the 4.7 MB/s average) gets salted.`} />
         </div>
       ),
     },
@@ -690,7 +724,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Client SDKs batch telemetry events locally and transmit them to stateless edge collectors. Kafka buffers the stream, an S3 lake writer persists the durable raw and enriched event archive, Flink handles low latency windowed metrics in Redis, Spark manages batch sessionization from S3, and ClickHouse powers interactive OLAP queries.
+            Client SDKs batch telemetry events locally and transmit them to stateless edge collectors, which validate, filter and enrich them. Kafka buffers the stream, an S3 lake writer persists the durable event archive, Flink maintains low latency counters in Redis on processing time, Spark does the event-time work (deduplication, sessionization, funnels) from S3, and ClickHouse powers interactive OLAP queries. Fast and approximate on one path, slow and exact on the other, is the Lambda trade-off.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -708,7 +742,7 @@ export const content: ProblemContent = {
               Tracing data movement from client side beacon capture to columnar warehouse queries reveals critical optimizations in session stitching, memory bounds, and storage partitioning.
             </p>
             <p>
-              The client SDK batches events locally before forwarding them over HTTP to minimize mobile radio wakeups and network overhead. Where consent or another legal basis is required, edge collectors apply that decision before enrichment or durable storage. Stateless collectors then parse, validate, and enrich the incoming JSON payload before publishing to Kafka.
+              The client SDK batches events locally before forwarding them over HTTP to minimize mobile radio wakeups and network overhead. Where consent or another legal basis is required, edge collectors apply that decision before enrichment or durable storage. Stateless collectors then parse, validate, and enrich the incoming JSON payload and publish the result to Kafka as the single enriched_events topic. The collector enriches before publishing, so the 204 path stays at one Kafka append, and the trade-off is that a GeoIP or parser bug cannot be corrected by replaying an unenriched topic.
             </p>
             <CodeBlock language="json" code={collectPayloadCode} />
             <ul>
@@ -721,7 +755,7 @@ export const content: ProblemContent = {
           <section>
             <h3>2. Real Time Processing (Apache Flink)</h3>
             <p>
-              Apache Flink consumes the enriched event stream from Kafka, deduplicates the tenant-scoped (site_id, event_id) pair within a bounded retention horizon, and executes tumbling and sliding windows to maintain live counters. Processing-time windows are used for live freshness metrics, while event time windows with watermarks and allowed lateness are reserved for metrics where historical timestamp accuracy matters:
+              Apache Flink consumes the enriched event stream from Kafka, deduplicates the tenant-scoped (site_id, event_id) pair within a bounded retention horizon, and executes tumbling and sliding windows to maintain live counters. All three live counters use processing time so they never wait for a watermark. Event-time accuracy for late mobile events comes from the hourly Spark job, and event-time session windows are used only where a streaming session view is required:
             </p>
             <CodeBlock language="text" code={flinkStreamProcessingCode} />
           </section>
@@ -729,7 +763,7 @@ export const content: ProblemContent = {
           <section>
             <h3>3. Batch Processing and Session Stitching (Apache Spark)</h3>
             <p>
-              Apache Spark pulls raw event partitions from S3 on scheduled hourly cadences, executing complex multi pass calculations that require broader temporal context:
+              Apache Spark pulls event partitions from S3 on an hourly cadence and executes multi pass calculations that need broader temporal context. It also loads the deduplicated result into ClickHouse:
             </p>
             <CodeBlock language="text" code={sparkEtlCode} />
           </section>
@@ -866,12 +900,19 @@ export const content: ProblemContent = {
           <section>
             <h3>4. Event Identity and Deduplication</h3>
             <p>
-              The ingestion contract treats the tenant-scoped pair (<code>site_id</code>, <code>event_id</code>) as the stable idempotency key because the pipeline uses at least once delivery. Retries can therefore produce the same logical event more than once. Flink streaming aggregates the (site_id, event_id) pair within a bounded retention period before updating live counters, while batch jobs deduplicate immutable S3 events before producing historical rollups. The retention horizon must cover the expected retry and replay window. ClickHouse retains <code>site_id</code> and <code>event_id</code> in the fact schema so reconciliation jobs can identify duplicate records and audit lineage.
+              The ingestion contract treats the tenant-scoped pair (<code>site_id</code>, <code>event_id</code>) as the stable idempotency key because the pipeline uses at least once delivery. Retries can therefore produce the same logical event more than once. Flink streaming aggregates the (site_id, event_id) pair within a bounded retention period before updating live counters (a 10 minute horizon is about 720M keys, roughly 36 GB of RocksDB state with TTL at an assumed 50 bytes per key), while batch jobs deduplicate immutable S3 events before producing historical rollups. The retention horizon must cover the expected retry and replay window. ClickHouse retains <code>site_id</code> and <code>event_id</code> in the fact schema so reconciliation jobs can identify duplicate records and audit lineage.
             </p>
           </section>
 
           <section>
-            <h3>5. Late Arriving Event Windowing Accuracy</h3>
+            <h3>5. Overload and Backpressure</h3>
+            <p>
+              Collectors face the public internet, so they cannot ask browsers to slow down. The pressure points are the Kafka append, which has a 50 ms p99 target, and everything behind Kafka. Flink or ClickHouse falling behind never reaches the collectors, because Kafka absorbs it as consumer lag within its 3 day retention. Only a slow append blocks the 204. Each collector therefore caps its in-flight appends and returns HTTP 503 with Retry-After above the cap, dropping low-value event types such as scroll before pageviews and conversions. SDKs retry with jittered exponential backoff and keep their local buffer. This follows <Link prefetch={false} href="/system-design/core-concepts/37-backpressure-and-load-shedding" className="content-internal-link">Backpressure and Load Shedding</Link>, where bounded queues and priority shedding sit at the edge and pull-based consumers set their own pace inside.
+            </p>
+          </section>
+
+          <section>
+            <h3>6. Late Arriving Event Windowing Accuracy</h3>
             <p>
               Balancing dashboard update immediacy against historical analytical precision requires clear delineation between processing time and event time:
             </p>
@@ -946,15 +987,15 @@ export const content: ProblemContent = {
                   <li>Cover client reliability including beacon delivery, local buffering, and batching to reduce event loss during page unloads (6 min)</li>
                   <li>Detail the Lambda architecture with a Flink speed tier for real time counters and a Spark batch tier for reconciliation (5 min)</li>
                   <li>Explain session stitching using Flink session windows and identity resolution across anonymous client IDs within each site (5 min)</li>
-                  <li>Justify choosing event time over processing time, emphasizing how watermarks and allowed lateness bound event time completeness for funnel accuracy (4 min)</li>
+                  <li>Justify processing time for live counters and event time for the batch layer, emphasizing how watermarks and allowed lateness bound completeness for funnel accuracy (4 min)</li>
                 </ul>
               </li>
               <li>Separate the ingestion path from client SDK to Kafka from the analytical query path in ClickHouse, as they have opposing latency and optimization goals.</li>
               <li>Use <code>navigator.sendBeacon()</code> and client side local storage buffering to reduce page unload event loss when the browser tab closes.</li>
               <li>Apply a Lambda architecture with Redis as the speed layer for live counters and ClickHouse as the analytical engine for deep cohort and funnel queries.</li>
               <li>Stitch user sessions using Flink session windows per site_id and client_id with a 30-minute inactivity threshold, a bounded-out-of-orderness tolerance of 5 minutes, and a separately configured allowed-lateness policy.</li>
-              <li>Choose event time over processing time for accuracy, displaying a 5-minute settling window banner so dashboard numbers avoid confusing dynamic shifts.</li>
-              <li>Use HyperLogLog for unique visitor estimation, capping memory at 12 KB per customer site regardless of visitor cardinality while maintaining an error rate of roughly 0.81%.</li>
+              <li>Use processing time in the speed layer for freshness and event time in the batch layer for accuracy, and mark the current and previous hour as provisional so dashboard numbers do not shift unexpectedly.</li>
+              <li>Use HyperLogLog for unique visitor estimation, capping memory at about 12 KB per sketch (one per site per minute) regardless of visitor cardinality while maintaining an error rate of roughly 0.81%.</li>
               <li>Plan GDPR erasure by scrubbing personal identifiers at ingest and issuing tombstone markers rather than executing destructive row deletes on immutable S3 Parquet files.</li>
               <li>Avoid the common pitfall of counting raw pageview events as unique users without deduplication, which can materially inflate daily active user metrics, with the impact depending on traffic and deduplication behavior.</li>
             </ul>

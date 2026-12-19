@@ -221,19 +221,22 @@ class AuthService {
         long exp = System.currentTimeMillis() + 900000;
         String header = Base64.getUrlEncoder().withoutPadding().encodeToString("{\\"alg\\":\\"HS256\\",\\"typ\\":\\"JWT\\"}".getBytes(StandardCharsets.UTF_8));
         String rolesStr = "[" + String.join(",", user.getRoles().stream().map(r -> "\\"" + r + "\\"").toArray(String[]::new)) + "]";
-        String payloadJson = String.format("{\\"sub\\":\\"%s\\",\\"aud\\":\\"%s\\",\\"roles\\":%s,\\"exp\\":%d}", user.getUserId(), clientId, rolesStr, exp);
+        String scopesStr = "[" + String.join(",", scopes.stream().map(sc -> "\\"" + sc + "\\"").toArray(String[]::new)) + "]";
+        String payloadJson = String.format("{\\"sub\\":\\"%s\\",\\"aud\\":\\"%s\\",\\"roles\\":%s,\\"scopes\\":%s,\\"exp\\":%d}", user.getUserId(), clientId, rolesStr, scopesStr, exp);
         String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(payloadJson.getBytes(StandardCharsets.UTF_8));
-        
+
+        return header + "." + payload + "." + sign(header + "." + payload);
+    }
+
+    private String sign(String signingInput) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(jwtSigningSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        byte[] sigBytes = mac.doFinal((header + "." + payload).getBytes(StandardCharsets.UTF_8));
-        String sig = Base64.getUrlEncoder().withoutPadding().encodeToString(sigBytes);
-
-        return header + "." + payload + "." + sig;
+        byte[] sigBytes = mac.doFinal(signingInput.getBytes(StandardCharsets.UTF_8));
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(sigBytes);
     }
 
     private boolean verifyPKCE(String challenge, String method, String verifier) throws Exception {
-        if ("plain".equalsIgnoreCase(method)) {
+        if (method == null || "plain".equalsIgnoreCase(method)) {
             return challenge.equals(verifier);
         } else if ("S256".equalsIgnoreCase(method)) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -252,10 +255,22 @@ class AuthService {
 
     public synchronized boolean checkAccess(String accessToken, String resourceDept, int requiredClearance) {
         try {
-            String[] parts = accessToken.split("\.");
+            String[] parts = accessToken.split("\\\\.");
             if (parts.length < 3) return false;
-            
+
+            String expectedSig = sign(parts[0] + "." + parts[1]);
+            if (!MessageDigest.isEqual(expectedSig.getBytes(StandardCharsets.UTF_8), parts[2].getBytes(StandardCharsets.UTF_8))) {
+                System.out.println("    [Access Control] Invalid token signature");
+                return false;
+            }
+
             String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+            int startExp = payload.indexOf("\\"exp\\":");
+            long exp = Long.parseLong(payload.substring(startExp + 6, payload.indexOf("}", startExp)));
+            if (System.currentTimeMillis() > exp) {
+                System.out.println("    [Access Control] Token expired");
+                return false;
+            }
             String userId = null;
             int startSub = payload.indexOf("\\"sub\\":\\"");
             if (startSub != -1) {
@@ -369,7 +384,7 @@ public class Main {
 `;
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
-import { createHmac, createHash, randomBytes } from "crypto";
+import { createHmac, createHash, randomBytes, timingSafeEqual } from "crypto";
 
 export interface User {
   userId: string;
@@ -575,8 +590,19 @@ export class AuthService {
     try {
       const parts = accessToken.split(".");
       if (parts.length < 3) return false;
+      const expectedSig = createHmac("sha256", this.jwtSecret).update(parts[0] + "." + parts[1]).digest("base64url");
+      const given = Buffer.from(parts[2]);
+      const expected = Buffer.from(expectedSig);
+      if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+        console.log("    [Access Control] Invalid token signature");
+        return false;
+      }
       const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-      
+      if (Date.now() > payload.exp) {
+        console.log("    [Access Control] Token expired");
+        return false;
+      }
+
       const userId = payload.sub;
       const user = this.userDb.get(userId);
       if (!user) return false;
@@ -878,10 +904,20 @@ class AuthService:
                 if len(parts) < 3:
                     return False
                 
-                padding = "=" * (4 - len(parts[1]) % 4)
+                expected_sig = base64.urlsafe_b64encode(
+                    hmac.new(self.jwt_secret, "{}.{}".format(parts[0], parts[1]).encode(), hashlib.sha256).digest()
+                ).decode().rstrip("=")
+                if not hmac.compare_digest(expected_sig, parts[2]):
+                    print("    [Access Control] Invalid token signature")
+                    return False
+
+                padding = "=" * (-len(parts[1]) % 4)
                 payload_bytes = base64.urlsafe_b64decode(parts[1] + padding)
                 payload = json.loads(payload_bytes.decode("utf-8"))
-                
+                if time.time() > payload["exp"]:
+                    print("    [Access Control] Token expired")
+                    return False
+
                 user_id = payload.get("sub")
                 user = self.user_db.get(user_id)
                 if not user:
@@ -986,9 +1022,9 @@ export const content: ProblemContent = {
       "User",
     ],
     patterns: [
-      { pattern: "Chain of Responsibility", where: "Layered checks on code, client and PKCE verifier must all pass before `exchangeCode()` issues tokens." },
+      { pattern: "Single-use token", where: "`exchangeCode()` calls `codeDb.remove(code)` so an authorization code can be redeemed exactly once." },
       { pattern: "Cascade revocation chain", where: "`parentToken` links form a refresh family, and `revokeFamilyTree()` flags every descendant." },
-      { pattern: "Stateless JWT verification", where: "HMAC-signed access token is read at the edge for RBAC roles, then ABAC attributes, with no central lookup." },
+      { pattern: "Signed token verification", where: "`checkAccess()` recomputes the HMAC-SHA256 signature and checks expiry before evaluating RBAC roles and ABAC attributes." },
     ],
     keyIdea: "The authorization code is useless to an interceptor without the PKCE verifier that never left the real client. Reuse of an already rotated refresh token is a theft signal that revokes its whole family.",
     hazard: "Parallel exchanges of one code. `exchangeCode()` calls `codeDb.remove(code)` inside a `synchronized` method so one caller wins. At scale use a CAS update `WHERE consumed = false` or a Redis mutex.",
@@ -996,6 +1032,45 @@ export const content: ProblemContent = {
       "Add a 500ms to 2000ms grace window so benign duplicate refreshes get the cached new pair instead of revoking the family.",
       "Swap HMAC-SHA256 for RS256 so resource servers verify with a public key and never hold the signing secret.",
       "Rate limit the login and token endpoints per client to blunt credential stuffing and code guessing.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two requests redeem the same authorization code at the same instant. How does the design make sure only one gets tokens, and what breaks if you drop synchronized?",
+        answer: "exchangeCode() is synchronized and starts with codeDb.remove(code). The first caller gets the AuthorizationCode and the second gets null, so it throws Invalid/Used auth code. Without the lock the map is still a ConcurrentHashMap, so remove alone stays atomic, but the later checks and generateTokenPair() would interleave with other calls. In many processes the in-memory map is not shared, so you need a conditional update such as WHERE consumed = false, or a Redis mutex.",
+        level: "senior",
+      },
+      {
+        question: "A legitimate client sends two refresh calls in parallel because of a network retry. Today the second call revokes the whole family. How would you soften that?",
+        answer: "refreshTokens() sets meta.isUsed = true on the first call, so the second sees isUsed and calls revokeFamilyTree(). To be gentler, add a usedAt timestamp to RefreshTokenMetadata and a small cache of the child TokenPair. If the reuse lands inside a 500ms to 2000ms grace window, return the cached pair instead of revoking. The cost is a short window where a thief could also replay, so keep it tight and log every grace hit.",
+        level: "senior",
+      },
+      {
+        question: "How would you unit test the expiry of an authorization code and an access token without sleeping for 60 seconds?",
+        answer: "Today AuthorizationCode.isExpired() and generateMockJWT() read System.currentTimeMillis() directly, so tests would have to sleep. Introduce a small Clock interface and pass it into AuthService and AuthorizationCode. A fake clock lets the test issue a code, advance 61 seconds, and assert exchangeCode() throws Auth code expired. The same fake advances past exp to prove checkAccess() returns false for an expired token.",
+        level: "senior",
+      },
+      {
+        question: "Compare the problem of revoking a user instantly. Access tokens are stateless JWTs, so what does checkAccess() miss today, and what would you change?",
+        answer: "checkAccess() only verifies the HMAC signature, the exp claim and the user attributes. It never looks at refreshTokenDb, so a revoked family still has working access tokens until exp, up to 15 minutes. Fix it by adding a jti claim and a denylist or a per-user tokenVersion that checkAccess() compares. That adds a lookup on every call, so cache it with a short TTL and accept a small staleness window.",
+        level: "staff",
+      },
+      {
+        question: "Resource servers in other services need to validate tokens. What is wrong with the current signing setup, and how do you migrate without breaking live tokens?",
+        answer: "sign() uses one shared HMAC secret held in AuthService, so every verifier would need the secret and could also forge tokens. Move to RS256 with a key pair and publish the public key by kid. Extract a TokenSigner interface so generateMockJWT() and checkAccess() depend on it. For migration, verify against both keys during an overlap that lasts at least the 15 minute access token lifetime, then retire the old secret.",
+        level: "staff",
+      },
+      {
+        question: "revokeFamilyTree() scans all of refreshTokenDb and every call is synchronized. What fails at 10x traffic or with many auth nodes?",
+        answer: "The recursive loop over refreshTokenDb.values() is O(n) per revoke, and the single AuthService lock serializes all logins, refreshes and checkAccess() calls. Add a familyId field on RefreshTokenMetadata and index tokens by family, so revoke becomes a single update. Replace the global lock with per-code and per-family atomic operations in a shared store. The failure mode of the in-memory design is that each node holds its own maps, so reuse detection silently stops working across nodes.",
+        level: "staff",
+      },
+      {
+        question: "The RBAC check in checkAccess() looks at fixed role names. How does rbacPolicy fit in, and how would you add a new resource type?",
+        answer: "addRolePermission() fills rbacPolicy, but checkAccess() hardcodes Administrator and Developer and never reads that map, so the policy table has no effect today. Pull the decision into a PolicyEvaluator with a RoleCheck and an AttributeCheck, and have checkAccess() call it with the requested permission. A new resource type then needs only new permissions and attribute rules, not edits to AuthService.",
+        level: "senior",
+      },
     ],
   },
   title: "Auth Service (OAuth / SSO)",
@@ -1013,7 +1088,7 @@ export const content: ProblemContent = {
               <li><strong>Authorization Code Grant Flow</strong>: Issue secure short-lived codes (60s validity) exchanged atomically for access/refresh tokens.</li>
               <li><strong>PKCE Protection (S256)</strong>: Prevent code interception attacks on public clients using cryptographical SHA-256 verifiers.</li>
               <li><strong>Refresh Token Rotation (RTR)</strong>: Keep sessions safe by rotating credentials on each reuse. Detect token replays instantly and revoke full lineage trees.</li>
-              <li><strong>Fine-Grained Policy Access (RBAC/ABAC)</strong>: Enforce unified controls by evaluating role-based structures side-by-side with dynamic contextual variables.</li>
+              <li><strong>Fine-Grained Policy Access (RBAC/ABAC)</strong>: Enforce unified controls by evaluating role-based structures side by side with dynamic contextual variables.</li>
             </ul>
           </section>
         </div>
@@ -1025,7 +1100,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The auth service issues a short-lived single-use authorization code, exchanges it for a JWT access token plus an opaque refresh token after verifying PKCE, and rotates refresh tokens within a family so that replay of an old token revokes the whole lineage. Field and method names mirror the code blueprint.</p>
+          <p>The auth service issues a short-lived single-use authorization code, exchanges it for a JWT access token plus an opaque refresh token after verifying PKCE, and rotates refresh tokens within a family so that replay of an old token revokes the whole lineage. Field and method names mirror the code blueprint, and a User record holds the roles and attributes used for access checks.</p>
           <AsciiDiagram diagram={`
 Auth Service (OAuth / SSO)  ·  UML Class Diagram
 ========================================================================================================================
@@ -1039,9 +1114,10 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
                                           │ - rbacPolicy: Map<String, Set<String>>  jwtSigningSecret: String  │
                                           ├───────────────────────────────────────────────────────────────────┤
                                           │ + issueAuthorizationCode(clientId, userId, ...)                   │
-                                          │ + exchangeCode(code, clientId, secret, verifier)  «AHA PKCE»      │
+                                          │ + exchangeCode(code, clientId, secret, uri, verifier)  «AHA PKCE» │
                                           │ + refreshTokens(refreshToken)  «rotate + revokeFamily»            │
                                           │ + checkAccess(accessToken, dept, clearance)  «RBAC/ABAC»          │
+                                          │ - revokeFamilyTree(rootToken)  - sign(signingInput)               │
                                           └─────────────────────────────────┬─────────────────────────────────┘
                                                                             │
                           ┌─────────────────────────────────────────────────┼────────────────────────────┬────────────────────┐
@@ -1050,7 +1126,7 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
   ┌───────────────────────────────────────────────┐     ┌─────────────────────────────────────────────┐  │  ┌──────────────────────────────────┐
   │               AuthorizationCode               │     │                 OAuthClient                 │  │  │            TokenPair             │
   ├───────────────────────────────────────────────┤     ├─────────────────────────────────────────────┤  │  ├──────────────────────────────────┤
-  │ - code, clientId, userId: String              │     │ - clientId, clientSecretHash: String        │  │  │ - accessToken: String (JWT)      │
+  │ - code, clientId, userId, redirectUri: String │     │ - clientId, clientSecretHash: String        │  │  │ - accessToken: String (JWT)      │
   │ - scopes: Set<String>  expiresAt: long        │     │ - allowedScopes, redirectUris: Set<String>  │  │  │ - refreshToken: String (opaque)  │
   │ - codeChallenge, codeChallengeMethod: String  │     └─────────────────────────────────────────────┘  │  │ - expiresAt: long                │
   ├───────────────────────────────────────────────┤                                                      │  └──────────────────────────────────┘
@@ -1061,12 +1137,13 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
                                                                                   ├────────────────────────────────────────────┤
                                                                                   │ - token, parentToken: String               │
                                                                                   │ - userId, clientId: String                 │
-                                                                                  │ - scopes: Set<String>  isRevoked: boolean  │
+                                                                                  │ - scopes: Set<String>                      │
+                                                                                  │ - isUsed, isRevoked: boolean               │
                                                                                   └────────────────────────────────────────────┘
 
-  AHA: the authorization code is useless to an interceptor - exchange REQUIRES the PKCE verifier that never left the real client; code is deleted on first use.
-  Access checks are stateless: verify JWT HMAC signature + read roles/claims locally at the edge (no central DB lookup) for RBAC then ABAC.
-  Refresh rotation records parentToken. Reuse of an already-rotated token = theft signal, so revokeFamilyTree walks the lineage and kills ALL descendants.
+  AHA: the authorization code is useless to an interceptor. Exchange REQUIRES the PKCE verifier that never left the real client, and the code is deleted on first use.
+  Access checks verify the JWT HMAC signature and expiry first, then RBAC roles and ABAC attributes are read from the user record for the token subject.
+  Refresh rotation records parentToken. Reuse of an already rotated token is a theft signal, so revokeFamilyTree walks the lineage and kills ALL descendants.
 
   Legend:   ──▶ association    PKCE = proof-of-possession    JWT = signed access token    family = refresh-token lineage
 `} />
@@ -1084,18 +1161,18 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
       icon: "∑",
       content: (
         <div className="stack-md">
-          <p>OAuth security rests on three ideas working together: prove the exchanging client is the one that started the flow, validate access without a database round trip, and make stolen refresh tokens self-destruct.</p>
+          <p>OAuth security rests on three ideas working together: prove the exchanging client is the one that started the flow, reject forged or expired access tokens before any policy runs, and make stolen refresh tokens self-destruct.</p>
           <h3>PKCE Code Exchange</h3>
           <p>The flow starts by issuing a short-lived authorization code bound to a code challenge. To exchange it, the client must present the original verifier, which the server hashes and compares to the stored challenge. The aha moment is that the code alone is useless to an interceptor: without the verifier that never left the legitimate client, the exchange fails, and the code is deleted on first use so it can never be replayed.</p>
-          <h3>Stateless JWT Access Checks</h3>
-          <p>The access token is a signed JWT carrying the subject, audience, roles, and expiry. A resource check verifies the HMAC signature and reads claims locally, so authorization needs no central lookup. RBAC compares the token's roles against the required permission, and ABAC layers attribute conditions on top, all evaluated at the edge.</p>
+          <h3>Signed JWT Access Checks</h3>
+          <p>The access token is a signed JWT carrying the subject, audience, roles, scopes, and expiry. A resource check recomputes the HMAC signature, compares it in constant time, and rejects expired tokens before doing anything else. It then loads the user named by the subject. RBAC requires an allowed role (Administrator or Developer in the blueprint), and ABAC layers the department and clearance conditions on top.</p>
           <h3>Refresh-Token Rotation and Family Revocation</h3>
           <p>Each refresh issues a new token and records its parent, forming a family tree. Presenting a token that was already rotated signals theft, so the service walks the family from that root and revokes every descendant. This turns a single detected reuse into a full-lineage logout, which is the standard defense against refresh-token replay.</p>
           <ol>
             <li>Issue a PKCE-bound, single-use authorization code.</li>
             <li>On exchange, verify the PKCE verifier and delete the code.</li>
-            <li>Validate access by checking the JWT signature and claims locally.</li>
-            <li>Rotate refresh tokens; on reuse, revoke the entire token family.</li>
+            <li>Validate access by checking the JWT signature and expiry, then the RBAC role and ABAC attributes.</li>
+            <li>Rotate refresh tokens, and on reuse revoke the entire token family.</li>
           </ol>
         </div>
       ),
@@ -1107,8 +1184,8 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Token Cryptographical Verification (HMAC-SHA256 / RS256)</strong>: Assures stateless validation at the Resource Server without database queries.</li>
-            <li><strong>Single-Use Authorization Code Invariant</strong>: Enforces immediate database deletion upon validation to prevent intercept replays.</li>
+            <li><strong>Signed Token Verification (HMAC-SHA256)</strong>: The blueprint recomputes the signature and checks expiry before evaluating policy. Switching to RS256 would let resource servers verify with a public key and no shared secret.</li>
+            <li><strong>Single-Use Authorization Code Invariant</strong>: The code is removed from the store as soon as it is presented, so an intercepted code cannot be replayed.</li>
             <li><strong>Cascade Revocation Chain Pattern</strong>: Uses parent-child session hierarchies to invalidate complete token lineages upon security triggers.</li>
           </ul>
         </div>
@@ -1122,10 +1199,10 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Token Exchange &amp; Session Refresh Sequence</h3>
           <ol>
-            <li><strong>Request Authorization Code</strong>: User presents credentials. Auth server validates, checks client scopes, and issues code alongside PKCE hash.</li>
-            <li><strong>Exchange Token Pair</strong>: Client submits Authorization Code + Client Secret + PKCE verifier. Auth server confirms verifier, invalidates code, and issues Access Token (JWT) &amp; Refresh Token (opaque).</li>
-            <li><strong>Dynamic Request Access</strong>: Resource server parses Access Token, asserts RBAC claims, and dynamically processes attributes against ABAC conditions.</li>
-            <li><strong>Session Rotation</strong>: Upon token expiry, client refreshes session using the Refresh Token. A new pair is issued; the previous refresh token is flagged as used.</li>
+            <li><strong>Request Authorization Code</strong>: The caller supplies an already authenticated user id, since password login is out of scope. The auth server checks the client and redirect URI, then issues a code bound to the PKCE challenge.</li>
+            <li><strong>Exchange Token Pair</strong>: Client submits Authorization Code + Client Secret + PKCE verifier. The auth server removes the code, checks the client secret, redirect URI and verifier, then issues an Access Token (JWT) and an opaque Refresh Token.</li>
+            <li><strong>Dynamic Request Access</strong>: The resource server verifies the token signature and expiry, asserts the RBAC role, and evaluates the user attributes against the ABAC conditions.</li>
+            <li><strong>Session Rotation</strong>: Upon token expiry, client refreshes session using the Refresh Token. A new pair is issued and the previous refresh token is flagged as used.</li>
           </ol>
         </div>
       ),
@@ -1137,20 +1214,20 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing high-throughput authentication flows and preventing token hijacking under massive concurrent request conditions:
+            The blueprint serializes every public AuthService method with a single lock (synchronized in Java and a mutex in Python), while the TypeScript version relies on its single-threaded event loop. That is enough for one process. The points below describe what a distributed deployment needs.
           </p>
           <ul>
             <li>
               <strong>Authorization Code Atomic Consumption</strong>: Exchanges must be single-use invariants. Utilizing database Compare-And-Swap (CAS) updates (e.g., <code>UPDATE auth_codes SET consumed = true WHERE code = ? AND consumed = false</code>) or distributed lock keys (e.g., Redis mutex) guarantees that only a single client succeeds if parallel requests try to exchange the same code.
             </li>
             <li>
-              <strong>Refresh Token Rotation (RTR) Grace Window</strong>: Dual concurrent client refreshes (e.g., from slow mobile network retries or parallel tabs) could easily false-trigger a replay attack cascade. To resolve this, a brief, configurable grace window (e.g., 500ms–2000ms) allows valid duplicate requests to retrieve the already generated, cached new token pair instead of triggering revocation.
+              <strong>Refresh Token Rotation (RTR) Grace Window</strong>: Dual concurrent client refreshes (e.g., from slow mobile network retries or parallel tabs) could easily false-trigger a replay attack cascade. To resolve this, a brief, configurable grace window (for example 500ms to 2000ms) allows valid duplicate requests to retrieve the already generated, cached new token pair instead of triggering revocation.
             </li>
             <li>
               <strong>Token Family Locking for Cascade Revocations</strong>: When replay is detected, the auth service must recursively flag all child sessions as revoked. Acquiring a pessimistic/distributed lock on the token family root during revocation ensures consistent updates and prevents split-brain session persistence.
             </li>
             <li>
-              <strong>Stateless Resource Checking with JWTs</strong>: Validating signatures and verifying ABAC parameters locally on edge servers prevents heavy centralized database locks and eliminates cross-origin database race conditions.
+              <strong>Stateless Resource Checking with JWTs</strong>: Verifying signatures and expiry locally on edge servers keeps token validation off the shared database, so it takes no locks. Only the user attribute lookup would need a cache or a read replica.
             </li>
           </ul>
         </div>
@@ -1162,7 +1239,7 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference class setups featuring PKCE S256 verification, JWT base64 mock compilation, and cascaded parent-child RTR family revocation in Java, TypeScript, and Python.</p>
+          <p>Clean reference classes featuring PKCE S256 verification, signed JWT creation and verification, and cascaded parent-child RTR family revocation in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
             typescript={typescriptCode}
@@ -1192,7 +1269,6 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns &amp; Concepts</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> models layered validation of code, client, and PKCE.</li>
             <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency &amp; Exactly-Once Effects</Link> explains single-use codes and rotation grace windows.</li>
           </ul>
         </div>
@@ -1226,31 +1302,31 @@ interface ConsoleLog {
 }
 
 function Simulator() {
-  const [users] = useState<SimUser[]>([
+  const [users] = useState([
     { id: "usr-admin", name: "Alice Admin", roles: ["Administrator"], department: "Finance", clearanceLevel: 3 },
     { id: "usr-dev", name: "Bob Developer", roles: ["Developer"], department: "Engineering", clearanceLevel: 2 },
     { id: "usr-guest", name: "Charlie Guest", roles: ["Guest"], department: "Marketing", clearanceLevel: 1 },
   ]);
 
-  const [activeUser, setActiveUser] = useState<SimUser>(users[1]); // Default developer
+  const [activeUser, setActiveUser] = useState(users[1]); // Default developer
   const [pkceEnabled, setPkceEnabled] = useState(true);
   const [codeVerifier, setCodeVerifier] = useState("my-super-secret-pkce-verifier-string-12345");
-  const [currentStep, setCurrentStep] = useState<number>(0);
+  const [currentStep, setCurrentStep] = useState(0);
 
   // Flow State Variables
-  const [authCode, setAuthCode] = useState<string>("");
-  const [codeChallenge, setCodeChallenge] = useState<string>("");
-  const [tokenPairs, setTokenPairs] = useState<TokenRecord[]>([]);
-  const [activeTokenIndex, setActiveTokenIndex] = useState<number>(-1);
-  const [simulatedTime, setSimulatedTime] = useState<string>("Active Session");
+  const [authCode, setAuthCode] = useState("");
+  const [codeChallenge, setCodeChallenge] = useState("");
+  const [tokenPairs, setTokenPairs] = useState([] as TokenRecord[]);
+  const [activeTokenIndex, setActiveTokenIndex] = useState(-1);
+  const [simulatedTime, setSimulatedTime] = useState("Active Session");
 
   // ABAC Resource Check Config
   const [resourceDept, setResourceDept] = useState("Engineering");
   const [requiredClearance, setRequiredClearance] = useState(2);
-  const [resourceAccessResult, setResourceAccessResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [resourceAccessResult, setResourceAccessResult] = useState(null as { success: boolean; message: string } | null);
 
   // Logging
-  const [logs, setLogs] = useState<ConsoleLog[]>([
+  const [logs, setLogs] = useState([
     { time: "14:00:00", message: "Auth service online. PKCE (S256) support initialised.", type: "info" },
     { time: "14:00:01", message: "SSO endpoint registered with OIDC schema mappings.", type: "info" },
   ]);

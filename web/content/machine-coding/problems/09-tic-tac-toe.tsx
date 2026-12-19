@@ -613,6 +613,50 @@ export const content: ProblemContent = {
       "Single-player mode with a bot that picks moves using Minimax, kept behind the same `Player` turn loop.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why is the win check O(1) and what does StandardWinStrategy keep to make that true?",
+        answer: "A single move can only finish its own row, its own column and the two diagonals. StandardWinStrategy.onMove increments rowCounts and colCounts for that symbol, and bumps diagCounts when r equals c and antiDiagCounts when r plus c equals size minus 1. checkWin then compares four numbers to size. The price is memory of about 2N ints per symbol and the fact that the counters are separate state from the Board, so they must always be updated together.",
+        level: "senior",
+      },
+      {
+        question: "Two clients call makeMove at the same moment. What stops a corrupted board or a skipped turn?",
+        answer: "TicTacToeGame.makeMove holds gameLock around the game over check, placeMove, onMove, checkWin, the draw check and the currentPlayerIndex rotation. The second caller waits and then sees the updated turn and board. One gap remains. makeMove takes no player argument, so a stale client can spend another player's turn. In a networked game I would pass a player id and reject a mismatch with currentPlayerIndex.",
+        level: "senior",
+      },
+      {
+        question: "Add an undo of the last move. What do you touch?",
+        answer: "I would keep a stack of moves in TicTacToeGame, each holding row, column and the player. Undo needs Board to clear the cell and decrement movesCount, and the WinStrategy to reverse its counters. That means adding an onUndo method to the interface, because StandardWinStrategy cannot guess which counters to lower. Also restore currentPlayerIndex, and clear isGameOver and winner if the undone move ended the game.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the win and draw paths without playing full games by hand?",
+        answer: "The Strategy seam makes this easy. Construct TicTacToeGame with a small size such as 3 and a scripted list of makeMove calls, then assert isGameOver and getWinner. For a draw, fill the board with no line so Board.isFull ends the game and getWinner stays null. FourCornersWinStrategy can be tested directly against a Board without a game. Keep the console printing out of assertions, since printBoard writes to stdout on every move.",
+        level: "senior",
+      },
+      {
+        question: "A new rule says a player wins with K in a row on an N by N board where K is less than N. Can the counters still work?",
+        answer: "No. StandardWinStrategy counts total marks per row, so it only detects a full line. K in a row needs contiguous runs, so I would write a new WinStrategy that on checkWin walks outward from the last move in four directions using Board.getSymbolAt and counts the run. That costs O(K) per move, still tiny, and TicTacToeGame is untouched. The onMove hook can stay empty, like it does in FourCornersWinStrategy.",
+        level: "staff",
+      },
+      {
+        question: "Does the counter approach stay correct with three or more players?",
+        answer: "Yes, because StandardWinStrategy keys every counter map by symbol, so each player has their own row, column and diagonal arrays created lazily in onMove. A line only wins for a symbol that fills it completely, so on a 4 by 4 board with three players a win needs four of the same symbol. The catch is that symbols must be unique per player, because two players sharing a char would pool their counts.",
+        level: "staff",
+      },
+      {
+        question: "You must support a million concurrent games on a server. What changes?",
+        answer: "One TicTacToeGame per match with its own gameLock already isolates games, so there is no global contention. The cost is per game memory, since each game holds a char grid plus counter arrays. I would store games in a ConcurrentHashMap by game id, drop finished games, and remove the System.out calls in makeMove, which are slow and interleave across threads. Across servers, route all moves for one game id to the same node.",
+        level: "staff",
+      },
+      {
+        question: "Why is win detection a separate WinStrategy rather than a method on Board?",
+        answer: "Board only knows cells and movesCount. Win rules vary, as StandardWinStrategy and FourCornersWinStrategy show, and one of them needs incremental state while the other only reads the grid. Putting rules on Board would force an if chain and mix storage with rules. The interface passes the Board into checkWin so stateless rules can still inspect it. The cost is that the strategy needs init and onMove calls kept in sync by TicTacToeGame.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Tic-Tac-Toe",
   order: 9,
   sections: [
@@ -648,7 +692,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The game orchestrator owns the board, the player list, and a pluggable win strategy, and it serialises every move behind one lock. The board only stores the grid, while the win strategies keep their own accumulators so detection is constant time. Every field and method mirrors the code blueprint.</p>
+          <p>The game orchestrator owns the board, the player list, and a pluggable win strategy, and it serialises every move behind one lock. The board only stores the grid, while the win strategies keep their own accumulators so detection is constant time. The diagram lists the main fields and the key methods of the Java blueprint.</p>
           <AsciiDiagram diagram={`
 Tic-Tac-Toe  ·  UML Class Diagram
 ================================================================================================
@@ -682,6 +726,8 @@ Tic-Tac-Toe  ·  UML Class Diagram
   │ + placeMove(r, c, sym): bool  │          └────────────────────△────────────────┘
   │ + isFull(): bool              │                               ┊
   │ + getSymbolAt(r, c): char     │                               ┊
+  │ + getSize(): int              │                               ┊
+  │ + printBoard(): void          │                               ┊
   └───────────────────────────────┘                               ┊
                                                                   ┊
                                                                   ┊
@@ -704,8 +750,8 @@ Tic-Tac-Toe  ·  UML Class Diagram
                         │ + checkWin(..): bool                       │
                         └────────────────────────────────────────────┘
 
-  AHA: each symbol keeps row/col/diag/anti-diag counters; a move bumps only the
-  lines it touches and wins the instant a counter hits N  so win detection is O(1),
+  AHA: each symbol keeps row/col/diag/anti-diag counters. A move bumps only the
+  lines it touches and wins the instant a counter hits N, so win detection is O(1),
   not an O(N^2) board sweep. The same counters power any line-based win rule.
 
   Legend:   ◆── owns / controls    ┄▶ delegates    △── implements interface
@@ -773,7 +819,7 @@ Tic-Tac-Toe  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Turn Traversal Loop</h3>
           <ol>
-            <li>Game fetches the current active player symbol.</li>
+            <li>If the game is already over, reject the move and return false. Otherwise the game fetches the current active player symbol.</li>
             <li>User invokes move coordinates: <code>makeMove(r, c)</code>.</li>
             <li>Board places the symbol:
               <ol type="a">
@@ -805,10 +851,10 @@ Tic-Tac-Toe  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            In networked multiplayer matches, concurrent input events can happen if two players make moves simultaneously:
+            In networked multiplayer matches, concurrent input events can happen if two players make moves simultaneously. The Java blueprint guards against this with a <code>ReentrantLock</code> and the Python blueprint with a <code>threading.Lock</code>. The TypeScript blueprint has no lock because a single event loop already runs each synchronous <code>makeMove</code> to completion.
           </p>
           <ul>
-            <li><strong>Synchronized Move Execution</strong>: Wrap the main game loop inside standard ReentrantLock execution blocks to prevent overlapping moves from modifying cell arrays simultaneously.</li>
+            <li><strong>Synchronized Move Execution</strong>: Wrap <code>makeMove</code> inside a lock block to prevent overlapping moves from modifying cell arrays simultaneously.</li>
             <li><strong>Atomicity Preservation</strong>: Ensures validation, move placement, and strategy execution happen in a single synchronized block, avoiding double-bookings on high-concurrency connections.</li>
           </ul>
         </div>

@@ -220,7 +220,8 @@ class CouponManager {
                 System.out.println("Coupon " + code + " is either invalid or not applicable for Order " + context.getOrderId());
                 return false;
             }
-            couponsToApply.add(coupon);
+            // A code listed twice must not be redeemed or discounted twice
+            if (!couponsToApply.contains(coupon)) couponsToApply.add(coupon);
         }
 
         // Validate final discount computation succeeds under current strategy
@@ -483,7 +484,8 @@ export class CouponManager {
         console.log(\`Coupon \${code} not applicable for order \${context.orderId}\`);
         return false;
       }
-      couponsToApply.push(coupon);
+      // A code listed twice must not be redeemed or discounted twice
+      if (!couponsToApply.includes(coupon)) couponsToApply.push(coupon);
     }
 
     try {
@@ -517,6 +519,16 @@ export class CouponManager {
 
     console.log(\`Order \${context.orderId} successfully redeemed: \${codes.join(", ")}\`);
     return true;
+  }
+
+  public releaseCoupons(codes: string[]): void {
+    for (const code of codes) {
+      const coupon = this.getCoupon(code);
+      if (coupon) {
+        coupon.release();
+        console.log(\`Released usage lock for coupon: \${code}\`);
+      }
+    }
   }
 }
 
@@ -689,7 +701,9 @@ class CouponManager:
             if not coupon or not coupon.is_applicable(context):
                 print(f"Coupon {code} is invalid or not applicable for Order {context.order_id}")
                 return False
-            coupons_to_apply.append(coupon)
+            # A code listed twice must not be redeemed or discounted twice
+            if coupon not in coupons_to_apply:
+                coupons_to_apply.append(coupon)
 
         try:
             final_discount = strategy.calculate_final_discount(coupons_to_apply, context)
@@ -716,6 +730,13 @@ class CouponManager:
 
         print(f"Order {context.order_id} successfully applied: {codes}")
         return True
+
+    def release_coupons(self, codes: List[str]):
+        for code in codes:
+            coupon = self.get_coupon(code)
+            if coupon:
+                coupon.release()
+                print(f"Released usage lock for coupon: {code}")
 if __name__ == "__main__":
     import concurrent.futures
     manager = CouponManager()
@@ -788,6 +809,45 @@ export const content: ProblemContent = {
       "Real BOGO pricing in `calculateDiscount` in place of the flat 50 percent stand-in.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Marketing wants coupons that expire on a date. Where does that go?",
+        answer: "Add an ExpirySpecification that implements CouponSpecification and compares a date with an order time, then put it inside the AndSpecification of each coupon. Coupon, CouponManager and the stacking strategies do not change. The catch is that OrderContext has no timestamp today, so add one field there and inject the time source, which keeps tests deterministic with a fake clock instead of the system time.",
+        level: "senior",
+      },
+      {
+        question: "A checkout request is retried after a timeout. What happens to the usage count?",
+        answer: "redeemCoupons has no memory of orders. The second call passes validation again and tryRedeem burns another use, so a retry loses a slot from a limited coupon. Store a map from orderId to the redeemed coupon codes in CouponManager, return success for a repeated id, and make releaseCoupons work from that record. The cost is state that needs expiry and, across servers, a shared store.",
+        level: "senior",
+      },
+      {
+        question: "Why is tryRedeem a compareAndSet loop and what does the rollback in redeemCoupons miss?",
+        answer: "A plain get then set would let two checkouts both see 1 remaining and both win. The loop in Coupon.tryRedeem retries until it atomically moves current to current minus one, or sees zero and fails. The rollback calls release on coupons already taken when a later one fails, so no slot leaks. The gap is that another thread can briefly see zero during the window before the release.",
+        level: "senior",
+      },
+      {
+        question: "Best only stacking still consumes every coupon in the basket. How do you fix it?",
+        answer: "redeemCoupons passes every coupon in couponsToApply to tryRedeem, even if BestOnlyStackingStrategy only uses one. Change StackingStrategy to also return the chosen coupons, for example a result object with the discount and the list, and have redeemCoupons redeem only that list. The method also currently drops the discount value after printing it, so returning a result object fixes both gaps.",
+        level: "senior",
+      },
+      {
+        question: "Why is releaseCoupons risky to call from a cancel flow?",
+        answer: "releaseCoupons looks up each code and calls Coupon.release, which only checks that remainingUsage is below maxUsage. It does not know if this order ever redeemed that coupon. A cancel of an order that never redeemed, or a double cancel, gives back a use that was consumed by someone else. Tie release to an order record from the redeem step so a release is only valid once per order.",
+        level: "staff",
+      },
+      {
+        question: "Coupons are sold on many servers with one shared limit. What changes?",
+        answer: "The AtomicInteger in Coupon only protects one process, so ten servers each sell the full maxUsage. Move remainingUsage to a shared store with an atomic conditional decrement, and keep the same tryRedeem and release shape as the interface. Cross coupon rollback now needs a retry or a saga, since a crash between tryRedeem calls can leak slots. A reservation with expiry is the usual way to reclaim them.",
+        level: "staff",
+      },
+      {
+        question: "How would you test the flash sale race and the stacking rules?",
+        answer: "For the race, create Coupon EXCLUSIVE50 with maxUsage 1, run many threads through CouponManager.redeemCoupons with a CountDownLatch start gate, and assert exactly one true and getRemainingUsage equal to 0. For rollback, redeem a basket whose second coupon has zero usage and assert the first coupon count is restored. For stacking, feed a fixed OrderContext into each StackingStrategy and compare amounts, using exact decimal values rather than doubles.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Coupon Management System",
   order: 36,
   sections: [
@@ -800,9 +860,9 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Dynamic Coupon Rules Engine</strong>: Evaluate discount coupons (Percentage, Flat, BOGO) using composite boolean checks (AND predicates).</li>
+              <li><strong>Dynamic Coupon Rules Engine</strong>: Evaluate discount coupons (Percentage, Flat, BOGO) using composite boolean checks (AND predicates). BOGO is a flat 50 percent stand-in.</li>
               <li><strong>Contextual Applicability Predicates</strong>: Validate conditions such as minimum order value limits, eligible categories, and user segmentation profiles using the <em>Specification Pattern</em>.</li>
-              <li><strong>Stacking Policy Managers</strong>: Restrict cart items to exclusive coupons or apply stacking guidelines (Additive vs Best Only).</li>
+              <li><strong>Stacking Policy Managers</strong>: Pick a stacking policy at checkout: Exclusive allows one coupon, Additive discounts the running total, and Best Only keeps the largest discount.</li>
               <li><strong>Atomic Usage Decrements</strong>: Protect coupon pools with atomic, thread-safe counter decrements during concurrent checkout processes.</li>
             </ul>
           </section>
@@ -895,10 +955,10 @@ Coupon Management System  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Specification Pattern (Applicability Predicates)</strong>:
-              Encapsulating conditional business rules (e.g., minimum cart value, target category) within clean logic checks keeps rule sets isolated and easy to unit test, satisfying SRP.
+              Each rule such as minimum cart value, category or user segment is a small class with one <code>isSatisfiedBy</code> method, so rules are isolated, easy to unit test and combined with <code>AndSpecification</code>.
             </li>
             <li><strong>Strategy Pattern (Stacking Policies)</strong>:
-              Decoupling code stacking calculations (Exclusive vs Additive) into distinct strategies allows discount calculations to be adjusted dynamically at checkout, satisfying OCP.
+              The exclusive, additive and best-only policies are separate <code>StackingStrategy</code> classes passed into <code>redeemCoupons</code>, so a new policy needs no change to the redemption flow (open for extension, closed for modification).
             </li>
           </ul>
         </div>
@@ -934,21 +994,21 @@ Coupon Management System  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Coupon Application Lifecycle</h3>
           <ol>
-            <li>Renter enters promo code: <code>applyCoupon(orderId, couponCode, context)</code>.</li>
-            <li>Fetch <code>Coupon</code> details and evaluate rules:
+            <li>The buyer checks out with promo codes: <code>redeemCoupons(codes, context, strategy)</code>.</li>
+            <li>Look up each code case-insensitively and test its specification against the <code>OrderContext</code>:
               <ol type="a">
-                <li>If minimum order limit is not met, return WA (invalid rule parameters).</li>
-                <li>Verify expiration dates and user segment profile matches.</li>
+                <li>If a code is unknown or its rules fail (minimum amount, category or user segment), the whole call returns false.</li>
+                <li>A code listed twice is counted once.</li>
               </ol>
             </li>
-            <li>Evaluate stacking logic against other applied coupons.</li>
-            <li>Execute atomic checkout decrement:
+            <li>Run the chosen <code>StackingStrategy</code> to compute the combined discount. Exclusive throws on more than one coupon, which is reported as a failed checkout.</li>
+            <li>Redeem each coupon with <code>tryRedeem()</code>:
               <ol type="a">
-                <li>If remaining uses {">"} 0, decrement counter atomicly (CAS).</li>
-                <li>Otherwise, fail the application and inform the buyer.</li>
+                <li>If remaining uses are above zero, decrement the counter atomically.</li>
+                <li>Otherwise, release every coupon already taken in this attempt and return false.</li>
               </ol>
             </li>
-            <li>If the order is subsequently cancelled, trigger rollback logic: <code>release()</code> (increment usage counter back).</li>
+            <li>If the order is later cancelled, <code>releaseCoupons(codes)</code> gives each use back, capped at the original maximum.</li>
           </ol>
         </div>
       ),
@@ -960,11 +1020,13 @@ Coupon Management System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When thousands of users apply the same high-value coupon simultaneously during a flash sale:
+            Thousands of users may apply the same high-value coupon at once during a flash sale, so the usage counter is the only contended state.
           </p>
           <ul>
-            <li><strong>Atomic CAS Decrements</strong>: Protect coupon usage counters using non-blocking atomic variables (e.g., Java's <code>AtomicInteger</code>) to prevent overselling.</li>
-            <li><strong>Idempotent Operations</strong>: Tie coupon redemptions to unique order IDs to prevent duplicate discount application bugs.</li>
+            <li><strong>Atomic CAS decrements</strong>: In Java, <code>Coupon.remainingUsage</code> is an <code>AtomicInteger</code> and <code>tryRedeem</code> loops on <code>compareAndSet</code>, failing at zero, so a coupon is never oversold. <code>release</code> uses the same loop and never exceeds <code>maxUsage</code>. Python guards both with a per-coupon <code>Lock</code>.</li>
+            <li><strong>No global lock</strong>: Specifications and strategies are stateless and the registry is a <code>ConcurrentHashMap</code>, so unrelated checkouts never block each other. The TypeScript blueprint is single-threaded and uses a plain counter.</li>
+            <li><strong>Rollback, not idempotency</strong>: A failed basket releases the coupons it already took. A retried checkout for the same order would still burn another use, because redemptions are not keyed by order id (an extension).</li>
+            <li><strong>Known limitation</strong>: Every listed coupon is consumed even when a best-only strategy ends up using just one of them.</li>
           </ul>
         </div>
       ),

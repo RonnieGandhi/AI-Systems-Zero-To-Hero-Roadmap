@@ -515,6 +515,45 @@ export const content: ProblemContent = {
       "Shard keys across several cache instances to cut lock contention under heavy traffic.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does get take the write lock instead of the read lock?",
+        answer: "A hit calls evictionStrategy.onAccess, which in LRUEvictionStrategy removes and re-adds the key in a LinkedHashSet, so it changes shared state. An expired hit also calls store.remove. With a shared read lock, two readers could reorder the set at the same time and corrupt it. So InMemoryCache.get uses the write lock, and the read lock is never used. The cost is that all gets serialise, which is why striping or a sampled recency update is the next step under heavy load.",
+        level: "senior",
+      },
+      {
+        question: "How do you test TTL expiry deterministically?",
+        answer: "CacheEntry calls System.currentTimeMillis directly, so a test would need real sleeps, which are slow and flaky. Inject a Clock or a LongSupplier into CacheEntry and InMemoryCache, and use a fake that a test advances by hand. Then put a key with ttlMs of 100, advance by 101, call get, and assert null, a recorded miss, and that the key is gone from the store. Also check that a ttlMs of zero never expires.",
+        level: "senior",
+      },
+      {
+        question: "Expired entries are only removed when read. What is the downside?",
+        answer: "An entry nobody reads again stays in store and keeps taking a capacity slot. In put, when store.size is at capacity, the strategy evicts its own victim, which might be a live entry while an expired one sits elsewhere. The fix is a sweep at the start of put, or a background task that scans for expired entries under the write lock in small batches. The cost is extra lock time, so bound each sweep and keep an expiry ordered queue for a cheap scan.",
+        level: "senior",
+      },
+      {
+        question: "LFUEvictionStrategy.evict scans every key. How would you make it O(1)?",
+        answer: "Replace the counts and timestamps maps with a map from key to a frequency, and a map from frequency to a LinkedHashSet of keys, plus a minFreq field. onAccess moves a key from bucket n to bucket n plus 1, and evict removes the first key in the minFreq bucket, which also breaks ties by oldest. The EvictionStrategy interface stays the same, so InMemoryCache does not change. The cost is more code and careful updating of minFreq after a removal.",
+        level: "staff",
+      },
+      {
+        question: "Add a loader so a miss fetches from a database. What races appear?",
+        answer: "If get misses and the caller then loads and calls put, many threads that miss the same key all hit the database, which is a stampede. Add getOrLoad that records an in flight future per key in a ConcurrentHashMap, so one thread loads and the others wait on the same future. Do not hold the cache write lock during the load, or every other key is blocked. A failed load must remove the future, or the error is cached forever.",
+        level: "staff",
+      },
+      {
+        question: "Why is eviction a Strategy and not a subclass of the cache?",
+        answer: "Eviction only needs four events from the cache, onAccess, onPut, onRemove and evict. Keeping that behind EvictionStrategy lets LRUEvictionStrategy and LFUEvictionStrategy be swapped in the constructor, and FIFO can be added with no edits to InMemoryCache. Subclassing the cache would repeat the TTL, locking and stats code in each variant. The catch is that the strategy holds its own key state, so the cache must call onRemove on every delete, or the strategy keeps keys the store no longer holds.",
+        level: "senior",
+      },
+      {
+        question: "The cache has to be shared by several application servers. What changes?",
+        answer: "InMemoryCache is local to one process, so each server would have its own copy with its own hits and stale values. Either move to a shared store such as Redis, which has its own LRU and TTL, or keep local caches and add invalidation messages when a key changes. A common split is a small local cache in front of a shared one. The failure mode is stale reads between servers, so keep ttlMs short and accept that the local cache is only eventually consistent.",
+        level: "staff",
+      },
+    ],
+  },
   title: "In-Memory Cache (LRU/LFU)",
   order: 31,
   sections: [
@@ -638,8 +677,8 @@ In-Memory Cache (LRU/LFU)  ·  UML Class Diagram
           <h3>LRU in Constant Time</h3>
           <p>Least-recently-used eviction needs the oldest key available instantly. The classic answer is a hash map paired with a doubly linked list, or equivalently an insertion-ordered set. On every access the key is removed and re-added so it moves to the most-recent end, and eviction simply takes the key at the oldest end. Both operations are O(1) because the map gives direct node access and relinking touches only neighbours.</p>
           <h3>LFU and the Tie-Breaker</h3>
-          <p>Least-frequently-used eviction tracks an access count per key and evicts the smallest. The subtle part is ties: when several keys share the lowest count, the policy falls back to evicting the one accessed longest ago, so a second timestamp map breaks the tie. The reference implementation scans for the minimum, which is simple and interview-friendly; a production version would bucket keys by frequency to reach O(1).</p>
-          <p>The aha moment is that eviction policy is pure bookkeeping kept entirely outside the store. The cache never inspects access patterns itself; it only forwards onAccess, onPut, and onRemove events and later asks the strategy to name a victim, which is what makes swapping LRU for LFU a one-line change.</p>
+          <p>Least-frequently-used eviction tracks an access count per key and evicts the smallest. The subtle part is ties: when several keys share the lowest count, the policy falls back to evicting the one accessed longest ago, so a second timestamp map breaks the tie. The reference implementation scans for the minimum, which is simple and interview-friendly. A production version would bucket keys by frequency to reach O(1).</p>
+          <p>The aha moment is that eviction policy is pure bookkeeping kept entirely outside the store. The cache never inspects access patterns itself. It only forwards onAccess, onPut, and onRemove events and later asks the strategy to name a victim. That is what makes swapping LRU for LFU a one-line change.</p>
         </div>
       ),
     },

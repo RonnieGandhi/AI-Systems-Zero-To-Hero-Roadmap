@@ -515,6 +515,45 @@ export const content: ProblemContent = {
       "Add strict AND queries by intersecting document-ordered posting lists with an O(N+M) merge, and NOT with a set difference.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants suggestions ranked by how often users search, not by word length. What changes?",
+        answer: "TrieNode.addSuggestion currently sorts by length and drops the last item when there are more than five. Replace that with a frequency map per node and keep the top five by count, using a small min heap. SearchEngine needs a new method that records a chosen query, which calls Trie.insert or a bump method. The cost is memory per node and that the cached top five can go stale, so refresh it only on update, not on read.",
+        level: "senior",
+      },
+      {
+        question: "Documents are re-indexed with the same docId. What goes wrong today?",
+        answer: "SearchEngine.indexDocument adds a new Posting for each word without removing the old one, so a second call for DOC-1 leaves two postings for the same document. TFIDFRankingStrategy then sums both, doubling the score, and idf counts the posting list size as document frequency, so it is inflated too. registeredDocIds is a set, so the total document count stays right. Fix with a removeDocument step that drops old postings first, then adds the new ones.",
+        level: "senior",
+      },
+      {
+        question: "A user types a prefix while a document is being indexed. What can they see?",
+        answer: "Trie.insert walks with computeIfAbsent on a ConcurrentHashMap, so child links never corrupt. TrieNode.addSuggestion holds the node write lock, and getSuggestions returns a copy under the read lock, so a list is never seen half sorted. What a reader can see is a partly indexed document, since the trie is updated word by word before invertedIndex, so a suggestion may appear before search can find that doc. That is acceptable eventual consistency.",
+        level: "senior",
+      },
+      {
+        question: "The suggestion cache keeps only the five shortest words. What is the hidden defect?",
+        answer: "Once a word is evicted from a node list it never returns, even if it becomes popular, because addSuggestion only sees words at insert time and drops the longest one. Ties in length keep insertion order, so for a prefix with many short words the result depends on indexing order. For autocomplete by length that is acceptable, but a frequency ranking needs to keep counts for all words in a side structure, not only the top five.",
+        level: "staff",
+      },
+      {
+        question: "Add strict AND queries and phrase search. Which seam absorbs it?",
+        answer: "SearchEngine.search currently splits on whitespace and hands every term to RankingStrategy, and the ranker treats it as OR. For AND, intersect the posting lists for all terms by docId before scoring, which needs postings sorted by docId and an O(N plus M) merge. Phrase search additionally needs positions stored in Posting, which means a Posting field change and a bigger index. The ranking strategies stay as they are.",
+        level: "staff",
+      },
+      {
+        question: "The corpus grows 100x and search is the hot path. What breaks?",
+        answer: "The ranking strategy loops every posting of every query term, and sorts all matching documents, so a common word costs a full pass plus a sort. Keep only the top k with a bounded heap, and keep per term postings sorted by score so you can stop early. Beyond one process, the in memory ConcurrentHashMap for invertedIndex has to be sharded by term across nodes, and a query becomes a fan out and merge.",
+        level: "staff",
+      },
+      {
+        question: "How do you test TF-IDF ordering and autocomplete without flakiness?",
+        answer: "Index three small documents with known words, then call TFIDFRankingStrategy.rank directly with a handmade index map and a total document count. Assert the order and compare scores using a tolerance, since the idf uses a natural log. For autocomplete, insert six words with distinct lengths for one prefix and assert only the five shortest remain in order. For concurrency, index from many threads and then assert the final suggestions are stable.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Search Engine with Trie",
   order: 25,
   sections: [

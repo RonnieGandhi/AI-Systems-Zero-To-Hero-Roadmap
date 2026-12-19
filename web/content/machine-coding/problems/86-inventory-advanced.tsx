@@ -89,7 +89,7 @@ class Warehouse {
     private final String id;
     private final String name;
     private final String location; // "latitude,longitude"
-    private boolean isOperational = true;
+    private volatile boolean isOperational = true;
     private final Map<String, SKUStock> inventory = new ConcurrentHashMap<>();
 
     public Warehouse(String id, String name, String location) {
@@ -595,7 +595,7 @@ class InventoryManager:
         if remaining_qty > 0:
             for stock, locked_qty in locked_stocks:
                 stock.release(locked_qty)
-            return False, [], "Insufficient aggregate inventory."
+            return False, [], "Insufficient aggregate inventory (including overbooking buffers)."
 
         self._check_alerts(sku)
         return True, segments, "Allocation successful."
@@ -693,6 +693,45 @@ export const content: ProblemContent = {
       "Sort hubs by shipping cost or delivery SLA instead of raw coordinate distance.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Make the overbooking buffer per SKU. What changes, and what is the trap?",
+        answer: "Replace the single globalOverbookingBufferPercent in InventoryManager with a map from SKU to percent, next to stockThresholds, and pass the looked up value into SKUStock. The SKUStock signatures stay the same because they already take the percent as an argument. The trap is that allocate reads the buffer twice per hub, once in getEffectiveAvailable and once in reserve. If an operator changes it between the two reads, the two checks disagree. Read it once into a local at the top of allocate.",
+        level: "senior",
+      },
+      {
+        question: "Two orders want the last unit. Walk through what the CAS loop in reserve does, and what it does not protect.",
+        answer: "Both threads read reservedQty, physicalQty and damagedQty, compute effective availability, and call reservedQty.compareAndSet. Only one swap succeeds. The loser loops, rereads the new reserved value, and now fails the qty check. That removes the oversell on reservedQty. What it does not protect is the other two counters, because ship or addDamaged can change physicalQty between the three reads. The loop then decides on a mixed snapshot. The error is small and self corrects on the next read.",
+        level: "senior",
+      },
+      {
+        question: "allocate rolls back with release when a split fails. Who can see the intermediate state, and what goes wrong?",
+        answer: "There is no lock across hubs, so after allocate reserves from SEA and before it releases on failure, a second order sees those units as reserved. That order can fail with insufficient stock even though the first order will give the units back moments later. It is a false out of stock, never an oversell. Fixes are to pre check the total with getGlobalStock before reserving, which narrows the window, or to retry the second order once. A full fix needs a reservation hold that is not visible until committed.",
+        level: "staff",
+      },
+      {
+        question: "Can reservations ever exceed the overbooking buffer as written?",
+        answer: "Yes, in a corner case. getEffectiveAvailable and reserve compute max(0, physical - reserved - damaged) and then add the buffer. If reservedQty already passes physicalQty, the max clamps the base to 0 but the full buffer is added again, so SKUStock keeps accepting up to the buffer amount on every call. Compute physical plus buffer minus reserved minus damaged first and clamp the total at 0 instead. Also note addDamaged lowers physicalQty and raises damagedQty, so damaged units are subtracted twice. Add a test for both.",
+        level: "staff",
+      },
+      {
+        question: "Add a TTL sweeper for holds that never ship. Why is the current design not enough?",
+        answer: "reservedQty is a bare counter, and AllocationResult returns segments to the caller without storing them. A sweeper would not know which hold expired or how much to give back. Add a Reservation record with an id, expiry and its AllocationSegment list, kept in InventoryManager. The sweeper then calls SKUStock.release for each segment. The record must be removed atomically with the release, or a retry could release twice and push reservedQty negative, since release does not check the floor.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the rollback and the last unit race deterministically?",
+        answer: "For rollback, set the buffer to 0, create SEA with 10 and NYC with 5, call allocate for 20, and assert success is false, segments are empty, and getReservedQty is 0 on both SKUStock objects. For the race, give one warehouse one unit, release 20 threads from a CountDownLatch into allocate for 1, and assert exactly one success and reservedQty of 1. Run it many times, because a single pass can hide a broken loop.",
+        level: "senior",
+      },
+      {
+        question: "Stock moves to a database shared by many processes. What survives, and what must change?",
+        answer: "The idea of the CAS loop survives as a conditional update on the per warehouse SKU row, which succeeds only if physical plus buffer minus reserved minus damaged covers the quantity. What does not survive is the in memory rollback. A crash after reserving at SEA but before NYC leaves a stuck hold, since there is no transaction across rows. Persist a Reservation with an expiry so the sweeper compensates. Cost is one round trip per hub and a read of the buffer from shared config.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Inventory Management (Advanced)",
   order: 86,
   sections: [
@@ -707,7 +746,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Distributed Stock Allocation</strong>: Routes orders to the closest warehouse containing inventory to minimize transit times.</li>
               <li><strong>Two-Phase Atomicity (Locking)</strong>: Ensures splits across multiple locations either succeed in full or roll back completely.</li>
-              <li><strong>Overbooking Buffers</strong>: Pluggable limits to accept reservations exceeding real physical stock, utilizing automated restocking logs.</li>
+              <li><strong>Overbooking Buffers</strong>: A configurable limit that accepts reservations exceeding real physical stock, configured as a single global percentage.</li>
               <li><strong>Dynamic Real-Time Alerts</strong>: Dispatches low-inventory warnings when combined functional stock levels fall below thresholds.</li>
             </ul>
           </section>
@@ -772,7 +811,7 @@ Inventory Management (Advanced)  ·  UML Class Diagram
 
   AHA: allocate() = distributed 2-PHASE COMMIT. Sort operational hubs by distance, greedily reserve nearest-first, RECORD each
   locked segment. If any remainder is left after all hubs -> RELEASE every reservation and fail (all-or-nothing). Effective
-  available = physical - reserved - damaged + floor(physical * buffer%); reserve() uses a CAS loop so no two orders grab the last unit.
+  available = physical - reserved - damaged + floor(physical * buffer%). reserve() uses a CAS loop so no two orders grab the last unit.
 
   Legend:   ──▶ association    «interface» alert listener    AtomicInteger = CAS counter    buffer = intentional overbooking
 `} />
@@ -808,7 +847,7 @@ Inventory Management (Advanced)  ·  UML Class Diagram
           <h3>Proximity-First Greedy Split</h3>
           <p>Operational warehouses that carry the SKU are sorted by distance to the destination, then drained greedily nearest first. Each hub contributes the smaller of what remains to allocate and what it has effectively available, producing a split of segments. Greedy-by-distance is optimal for minimizing transit here because any unit pulled from a farther hub could be swapped for a nearer one without increasing the count.</p>
           <h3>Two-Phase Reserve Or Roll Back</h3>
-          <p>Partial fulfillment is worse than failure, so allocation mimics two-phase commit. Phase one tentatively reserves units at each chosen hub and records what was locked. If the full quantity is covered, phase two commits; if any remainder is left after all hubs are tried, every tentative reservation is released and the whole allocation fails cleanly. The aha moment is that tracking the locked segments is what makes an all-or-nothing rollback possible across independent warehouses.</p>
+          <p>Partial fulfillment is worse than failure, so allocation mimics two-phase commit. Phase one tentatively reserves units at each chosen hub and records what was locked. If the full quantity is covered, phase two commits. If any remainder is left after all hubs are tried, every tentative reservation is released and the whole allocation fails cleanly. The aha moment is that tracking the locked segments is what makes an all-or-nothing rollback possible across independent warehouses.</p>
           <h3>Overbooking Buffer And CAS Safety</h3>
           <p>Effective availability is physical minus reserved minus damaged, plus a percentage overbooking buffer that intentionally sells slightly beyond stock to counter expected cancellations. Each reservation is applied with a compare-and-set loop on the atomic counter, so concurrent orders cannot both consume the same last unit. The buffer tunes revenue against oversell risk without touching the reservation logic.</p>
           <ol>
@@ -853,11 +892,13 @@ Inventory Management (Advanced)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Ensuring high-throughput transactional integrity across multiple simultaneous allocations:
+            Concurrent allocations contend on the same per-SKU counters, so each reservation must be atomic on its own and a failed split must undo only its own holds.
           </p>
           <ul>
-            <li><strong>Atomic CAS Registers</strong>: Utilizes low-level compare-and-swap operations to update reservation quantities instead of standard heavy lock segments.</li>
-            <li><strong>Concurrent Buckets</strong>: Facilitates concurrent updates to separate warehouses without blocking global routing operations.</li>
+            <li><strong>Atomic CAS Registers</strong>: In Java, <code>SKUStock.reserve()</code> recomputes effective availability and applies <code>reservedQty.compareAndSet</code> in a retry loop, so two orders cannot both take the last unit.</li>
+            <li><strong>Concurrent Buckets</strong>: Each <code>Warehouse</code> keeps its SKUs in a <code>ConcurrentHashMap</code>, the warehouse and listener lists are copy-on-write, and <code>isOperational</code> is volatile, so updates to separate hubs never block routing.</li>
+            <li><strong>Rollback Is Compensation, Not A Lock</strong>: <code>allocate()</code> holds no lock across hubs. A failed split releases its own holds, so a concurrent reader can briefly see the reserved units before they are returned.</li>
+            <li><strong>Blueprint Limitation</strong>: The TypeScript and Python blueprints are single-threaded and use plain integers with no lock. A threaded Python port would need a lock around <code>reserve()</code>.</li>
           </ul>
         </div>
       ),

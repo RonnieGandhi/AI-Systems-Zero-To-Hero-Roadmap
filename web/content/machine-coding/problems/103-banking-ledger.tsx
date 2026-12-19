@@ -7,7 +7,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 
 export const title = "Banking Ledger";
-export const summary = "Design a core banking ledger using double-entry bookkeeping where every financial event creates two journal entries (a debit and a credit), maintaining immutability, auditability, and balance invariants.";
+export const summary = "Design a core banking ledger using double-entry bookkeeping where every financial event creates one journal entry with a debit side and a credit side, maintaining immutability, auditability, and balance invariants.";
 export const category = "Fintech";
 export const difficulty = 4;
 export const keyFocus = "Double-entry, Immutability";
@@ -77,6 +77,7 @@ class BankingLedgerSystem {
     private final Map<String, Account> accounts = new HashMap<>();
     private final List<JournalEntry> journal = new ArrayList<>();
     private final Set<String> processedReferenceIds = new HashSet<>(); // Idempotency check
+    private final Set<String> reversedReferenceIds = new HashSet<>(); // Each original is reversed at most once
 
     public synchronized void createAccount(Account account) {
         if (accounts.containsKey(account.getAccountId())) {
@@ -155,28 +156,38 @@ class BankingLedgerSystem {
         }
 
         if (target == null) throw new IllegalArgumentException("Original transaction not found");
+        if (reversedReferenceIds.contains(originalReferenceId)) {
+            throw new IllegalStateException("Transaction already reversed: " + originalReferenceId);
+        }
 
         // Reverse accounts: original Debit becomes Credit, original Credit becomes Debit
-        return postTransaction(
+        JournalEntry reversal = postTransaction(
             newReferenceId,
             target.getCreditAccountId(),  // Swap Credit to Debit
             target.getDebitAccountId(),   // Swap Debit to Credit
             target.getAmountCents(),
             "Reversal adjustment for transaction " + originalReferenceId
         );
+        reversedReferenceIds.add(originalReferenceId);
+        return reversal;
     }
 
-    // Trial balance check: Sum(debits) must EQUAL Sum(credits) at all times
+    // Trial balance check: debit-normal balances must EQUAL credit-normal balances at all times
     public synchronized boolean verifyTrialBalance() {
-        long totalDebits = 0;
-        long totalCredits = 0;
+        Instant now = Instant.now();
+        long debitSide = 0;
+        long creditSide = 0;
 
-        for (JournalEntry entry : journal) {
-            totalDebits += entry.getAmountCents();
-            totalCredits += entry.getAmountCents();
+        for (Account account : accounts.values()) {
+            long balance = getBalance(account.getAccountId(), now);
+            if (account.getType() == AccountType.ASSET || account.getType() == AccountType.EXPENSE) {
+                debitSide += balance;
+            } else {
+                creditSide += balance;
+            }
         }
 
-        return totalDebits == totalCredits;
+        return debitSide == creditSide;
     }
 }
 
@@ -267,6 +278,7 @@ export class BankingLedgerSystem {
   private accounts = new Map<string, Account>();
   private journal: JournalEntry[] = [];
   private processedReferenceIds = new Set<string>();
+  private reversedReferenceIds = new Set<string>();
 
   public createAccount(account: Account): void {
     if (this.accounts.has(account.accountId)) {
@@ -349,27 +361,38 @@ export class BankingLedgerSystem {
   public postReversal(originalReferenceId: string, newReferenceId: string): JournalEntry {
     const target = this.journal.find(e => e.referenceId === originalReferenceId);
     if (!target) throw new Error("Original transaction not found");
+    if (this.reversedReferenceIds.has(originalReferenceId)) {
+      throw new Error(\`Transaction \${originalReferenceId} was already reversed\`);
+    }
 
     // Post reversal transaction with credit and debit swapped
-    return this.postTransaction(
+    const reversal = this.postTransaction(
       newReferenceId,
       target.creditAccountId, // Debit target's credit account
       target.debitAccountId,  // Credit target's debit account
       target.amountCents,
       \`Reversal adjustment for: \${originalReferenceId}\`
     );
+    this.reversedReferenceIds.add(originalReferenceId);
+    return reversal;
   }
 
+  // Debit-normal balances must EQUAL credit-normal balances
   public verifyTrialBalance(): boolean {
-    let debitsSum = 0;
-    let creditsSum = 0;
+    const now = Date.now();
+    let debitSide = 0;
+    let creditSide = 0;
 
-    for (const entry of this.journal) {
-      debitsSum += entry.amountCents;
-      creditsSum += entry.amountCents;
+    for (const account of this.accounts.values()) {
+      const balance = this.getBalance(account.accountId, now);
+      if (account.type === AccountType.ASSET || account.type === AccountType.EXPENSE) {
+        debitSide += balance;
+      } else {
+        creditSide += balance;
+      }
     }
 
-    return debitsSum === creditsSum;
+    return debitSide === creditSide;
   }
 }
 
@@ -451,6 +474,7 @@ class BankingLedgerSystem:
         self.accounts: Dict[str, Account] = {}
         self.journal: List[JournalEntry] = []
         self.processed_reference_ids: Set[str] = set()
+        self.reversed_reference_ids: Set[str] = set()
         self._lock = threading.Lock()
 
     def create_account(self, account: Account) -> None:
@@ -461,52 +485,34 @@ class BankingLedgerSystem:
 
     def post_transaction(self, reference_id: str, debit_acc_id: str, credit_acc_id: str, amount_cents: int, description: str) -> JournalEntry:
         with self._lock:
-            if amount_cents <= 0:
-                raise ValueError("Amount must be positive")
-                
-            # Idempotency check
-            if reference_id in self.processed_reference_ids:
-                raise ValueError(f"Idempotency error: reference {reference_id} already posted")
-
-            debit_acc = self.accounts.get(debit_acc_id)
-            credit_acc = self.accounts.get(credit_acc_id)
-
-            if not debit_acc or not credit_acc:
-                raise ValueError("Both Debit and Credit accounts must exist")
-
-            if debit_acc.currency != credit_acc.currency:
-                raise ValueError("Currency mismatch across double-entry pair")
-
-            entry_id = str(uuid.uuid4())
-            entry = JournalEntry(entry_id, reference_id, debit_acc_id, credit_acc_id, amount_cents, description)
-            
-            self.journal.append(entry)
-            self.processed_reference_ids.add(reference_id)
-            return entry
+            return self.post_transaction_unlocked(reference_id, debit_acc_id, credit_acc_id, amount_cents, description)
 
     def get_balance(self, account_id: str, as_of_ms: Optional[int] = None) -> int:
         with self._lock:
-            account = self.accounts.get(account_id)
-            if not account:
-                raise ValueError("Account not found")
+            return self.balance_unlocked(account_id, as_of_ms)
 
-            as_of = as_of_ms if as_of_ms is not None else int(time.time() * 1000)
-            debits = 0
-            credits = 0
+    def balance_unlocked(self, account_id: str, as_of_ms: Optional[int] = None) -> int:
+        account = self.accounts.get(account_id)
+        if not account:
+            raise ValueError("Account not found")
 
-            for entry in self.journal:
-                if entry.timestamp > as_of:
-                    continue
+        as_of = as_of_ms if as_of_ms is not None else int(time.time() * 1000)
+        debits = 0
+        credits = 0
 
-                if entry.debit_account_id == account_id:
-                    debits += entry.amount_cents
-                if entry.credit_account_id == account_id:
-                    credits += entry.amount_cents
+        for entry in self.journal:
+            if entry.timestamp > as_of:
+                continue
 
-            if account.type in (AccountType.ASSET, AccountType.EXPENSE):
-                return debits - credits
-            else:
-                return credits - debits
+            if entry.debit_account_id == account_id:
+                debits += entry.amount_cents
+            if entry.credit_account_id == account_id:
+                credits += entry.amount_cents
+
+        if account.type in (AccountType.ASSET, AccountType.EXPENSE):
+            return debits - credits
+        else:
+            return credits - debits
 
     def post_reversal(self, original_reference_id: str, new_reference_id: str) -> JournalEntry:
         with self._lock:
@@ -517,16 +523,19 @@ class BankingLedgerSystem:
                     break
             if not target:
                 raise ValueError("Original transaction not found")
+            if original_reference_id in self.reversed_reference_ids:
+                raise ValueError(f"Transaction {original_reference_id} was already reversed")
 
-            # Swap debit/credit for reversal adjustment (note: post_transaction acquires lock, but since threading.Lock is not reentrant, we need RLock or do it unlocked).
-            # To handle this cleanly and safely, let's use threading.RLock() instead of threading.Lock() so that reentrant calls to post_transaction work!
-            return self.post_transaction_unlocked(
+            # Swap debit and credit. The lock is not reentrant, so call the unlocked variant.
+            reversal = self.post_transaction_unlocked(
                 new_reference_id,
                 target.credit_account_id,
                 target.debit_account_id,
                 target.amount_cents,
                 f"Reversal adjustment for: {original_reference_id}"
             )
+            self.reversed_reference_ids.add(original_reference_id)
+            return reversal
 
     def post_transaction_unlocked(self, reference_id: str, debit_acc_id: str, credit_acc_id: str, amount_cents: int, description: str) -> JournalEntry:
         if amount_cents <= 0:
@@ -554,9 +563,17 @@ class BankingLedgerSystem:
 
     def verify_trial_balance(self) -> bool:
         with self._lock:
-            debits_sum = sum(e.amount_cents for e in self.journal)
-            credits_sum = sum(e.amount_cents for e in self.journal)
-            return debits_sum == credits_sum
+            # Debit-normal balances must EQUAL credit-normal balances
+            now = int(time.time() * 1000)
+            debit_side = 0
+            credit_side = 0
+            for account in self.accounts.values():
+                balance = self.balance_unlocked(account.account_id, now)
+                if account.type in (AccountType.ASSET, AccountType.EXPENSE):
+                    debit_side += balance
+                else:
+                    credit_side += balance
+            return debit_side == credit_side
 
 if __name__ == '__main__':
     print("=== CORE BANKING LEDGER SIMULATION (PYTHON) ===")
@@ -633,6 +650,45 @@ export const content: ProblemContent = {
       "Add per-account overdraft limits, checked under the account row lock before the entry is appended.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "A client retries the same transfer after a timeout. What stops two journal entries?",
+        answer: "postTransaction is synchronized and checks processedReferenceIds before it appends to the journal. The first call adds the referenceId, so the retry throws IllegalStateException and no second JournalEntry exists. The check and the add share one lock, so two simultaneous retries cannot both pass. One gap is that the retry gets an exception, not the original entry. A friendlier design looks up the stored JournalEntry by referenceId and returns it, which makes the call truly idempotent.",
+        level: "senior",
+      },
+      {
+        question: "Add overdraft protection. Where does the check go and what must be true?",
+        answer: "The check belongs inside postTransaction, after the account validation and before journal.add, because it must be atomic with the append. It needs the current balance of the debit side, but getBalance replays the whole journal, so it costs O(n) per post. I would keep a running balance per account that is updated in the same synchronized block. Liability and income accounts allow negative debits differently, so the rule should depend on AccountType. The failure mode is checking in a separate step, which allows two posts to overdraw together.",
+        level: "senior",
+      },
+      {
+        question: "Why is a reversal a new entry, and what stops a double reversal?",
+        answer: "The journal is append only, so postReversal finds the original JournalEntry by referenceId and posts a new entry with the debit and credit accounts swapped, through postTransaction. History stays auditable. A second reversal is blocked by reversedReferenceIds, which is only updated after postTransaction succeeds, so a failed reversal, for example a reused newReferenceId, can be retried. Lookup of the original is a linear scan of the journal, which would need a map by referenceId at scale.",
+        level: "senior",
+      },
+      {
+        question: "getBalance replays the full journal. How do you scale that?",
+        answer: "Today getBalance loops over every JournalEntry and compares account ids, so cost grows with total entries, not per account. First I would index entries per account in a map, so replay touches only that account. Then add periodic snapshots of balance and last entry position, so getBalance with an asOf time starts from the nearest earlier snapshot. The cost is keeping snapshots consistent, so they should be written under the same lock as the append, or built from immutable entries.",
+        level: "staff",
+      },
+      {
+        question: "The ledger moves to a database with many app servers. What replaces the Java synchronized blocks?",
+        answer: "synchronized protects one JVM only, so the guarantees move into the database. A unique index on referenceId replaces processedReferenceIds, so a concurrent retry fails at insert. The debit and credit rows commit in one transaction. For overdraft checks, lock the two account rows with SELECT FOR UPDATE in sorted account id order, so a transfer from A to B and one from B to A never deadlock. The cost is lock contention on hot accounts like a fee account.",
+        level: "staff",
+      },
+      {
+        question: "How do you prove verifyTrialBalance is meaningful, and test as of balances deterministically?",
+        answer: "Every entry adds the same amountCents to one debit account and one credit account, so the debit normal sum equals the credit normal sum by construction. A test should post random valid transfers and assert it holds, and also feed a deliberately broken entry through a test only path to confirm it returns false. The Instant.now call inside JournalEntry makes asOf tests flaky, so I would inject a clock and post entries at fixed times, then query balances just before and after each.",
+        level: "senior",
+      },
+      {
+        question: "Multi currency is requested. What in the current model blocks it?",
+        answer: "postTransaction rejects any pair where the two Account currencies differ, and an entry has one amountCents, so it cannot express two amounts. I would keep that check and route a conversion through a clearing account in each currency, as two balanced entries linked by a shared group id. The rate must be stored on the entry for audit. Then verifyTrialBalance has to run per currency, because mixing cents of different currencies in one sum is meaningless.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Banking Ledger",
   order: 103,
   sections: [
@@ -645,10 +701,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Specifications</h3>
             <ul>
-              <li><strong>Double-Entry Ledger Integrity</strong>: Force every transaction to contain balanced matching components (Debits + Credits), maintaining mathematical alignment.</li>
+              <li><strong>Double-Entry Ledger Integrity</strong>: Every transaction debits one account and credits another by the same amount, so the two sides always match.</li>
               <li><strong>Integer Representation (Cents)</strong>: Avoid standard float/double precision errors by keeping monetary metrics as integer cents.</li>
-              <li><strong>Immutability Guarantee</strong>: Ledger records are append-only. Corrections require appending inverse double-entry reversal pairs.</li>
-              <li><strong>Strict Idempotency</strong>: Enforce a unique reference identifier to ensure each transaction produces exactly one journal entry pair.</li>
+              <li><strong>Immutability Guarantee</strong>: Ledger records are append-only. Corrections require appending an inverse reversing entry, and each original can be reversed only once.</li>
+              <li><strong>Strict Idempotency</strong>: Enforce a unique reference identifier so each transaction produces exactly one journal entry.</li>
             </ul>
           </section>
         </div>
@@ -660,7 +716,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Every posting writes one immutable journal entry naming a debit and a credit account, guarded by an idempotency set so retries never double-post. Balances are never stored; they are derived by replaying the append-only journal with the account's normal-balance rule. Field and method names mirror the code blueprint.</p>
+          <p>Every posting writes one immutable journal entry naming a debit and a credit account, guarded by an idempotency set so retries never double-post. Balances are never stored and are instead derived by replaying the append-only journal with the account's normal-balance rule. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Banking Ledger  ·  UML Class Diagram
 ========================================================================================================================
@@ -670,7 +726,7 @@ Banking Ledger  ·  UML Class Diagram
                   ├─────────────────────────────────────────────────────────────────────────────────────────────┤
                   │ - accounts: Map<String, Account>                                                            │
                   │ - journal: List<JournalEntry>  (append-only)                                                │
-                  │ - processedReferenceIds: Set<String>  (idempotency)                                         │
+                  │ - processedReferenceIds, reversedReferenceIds: Set<String>  (idempotency, one reversal)     │
                   ├─────────────────────────────────────────────────────────────────────────────────────────────┤
                   │ + createAccount(account)                                                                    │
                   │ + postTransaction(refId, debitAcc, creditAcc, amount, desc)  «AHA idempotent double-entry»  │
@@ -690,9 +746,9 @@ Banking Ledger  ·  UML Class Diagram
   │ - description: String                      │      └────────────────────────────┘      └────────────────────────────┘
   └────────────────────────────────────────────┘
 
-  AHA: every event = ONE immutable entry debiting one account, crediting another by the SAME amount - conservation of money is baked into the data model.
+  AHA: every event is ONE immutable entry debiting one account and crediting another by the SAME amount, so conservation of money is baked into the data model.
   Balances are NEVER stored; getBalance replays the append-only journal with the account's normal-balance rule (ASSET/EXPENSE up on debit; others up on credit).
-  Idempotency: referenceId checked before posting. Corrections post a REVERSING entry (swap debit/credit), never edit history. Trial balance: SUM(debits)=SUM(credits).
+  Idempotency: referenceId checked before posting. Corrections post a REVERSING entry (swap debit/credit) once per original, and never edit history. Trial balance: debit-normal balances = credit-normal balances.
 
   Legend:   ──▶ association    «enum» AccountType    journal = append-only log    reversal = correcting entry
 `} />
@@ -714,14 +770,14 @@ Banking Ledger  ·  UML Class Diagram
           <h3>Idempotent Double-Entry Posting</h3>
           <p>Each financial event records exactly one journal entry that debits one account and credits another by the same amount. Before writing, the reference ID is checked against the processed set, so a retried request is rejected rather than posted twice. The aha moment is that pairing every debit with an equal credit makes conservation of money an invariant of the data model, not something the application has to remember to enforce.</p>
           <h3>Derived Balances</h3>
-          <p>Balances are never stored and mutated; they are computed by scanning the journal up to an as-of time and applying the account's normal-balance rule. Asset and expense accounts increase on debits, while liability, equity, and income accounts increase on credits. Because the journal is append-only and immutable, any historical balance is reproducible exactly.</p>
+          <p>Balances are never stored and mutated. They are computed by scanning the journal up to an as-of time and applying the account's normal-balance rule. Asset and expense accounts increase on debits, while liability, equity, and income accounts increase on credits. Because the journal is append-only and immutable, any historical balance is reproducible exactly.</p>
           <h3>Trial-Balance Invariant and Reversals</h3>
-          <p>System health is proven by one equation: the sum of all debits equals the sum of all credits. A correction never edits history; it posts a reversing entry that swaps debit and credit, preserving the audit trail. This keeps the ledger both immutable and self-verifying.</p>
+          <p>System health is proven by one equation: the balances of all debit-normal accounts (assets and expenses) equal the balances of all credit-normal accounts (liabilities, equity, and income). A correction never edits history. It posts a reversing entry that swaps debit and credit, preserving the audit trail, and each original can be reversed only once. This keeps the ledger both immutable and self-verifying.</p>
           <ol>
             <li>Reject the post if the reference ID was already processed.</li>
             <li>Write one immutable entry debiting and crediting equal amounts.</li>
             <li>Derive any balance by replaying the journal with the normal-balance rule.</li>
-            <li>Verify total debits equal total credits; correct only via reversing entries.</li>
+            <li>Verify that debit-normal balances equal credit-normal balances, and correct only via reversing entries.</li>
           </ol>
         </div>
       ),
@@ -733,9 +789,9 @@ Banking Ledger  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Normal Balance Type Rule</strong>: ASSET and EXPENSE use `Debits - Credits`, whereas LIABILITY, EQUITY, and INCOME use `Credits - Debits`.</li>
-            <li><strong>Trial Balance Verification Invariant</strong>: Validates system health by proving `SUM(debits) === SUM(credits)` across all ledger logs.</li>
-            <li><strong>Audit Log immutability</strong>: Transactions are sequentially logged with absolute timestamps, providing full regulatory visibility.</li>
+            <li><strong>Normal Balance Type Rule</strong>: ASSET and EXPENSE use <code>Debits - Credits</code>, whereas LIABILITY, EQUITY, and INCOME use <code>Credits - Debits</code>.</li>
+            <li><strong>Trial Balance Verification Invariant</strong>: Validates system health by proving that the summed debit-normal balances equal the summed credit-normal balances across all accounts.</li>
+            <li><strong>Audit Log immutability</strong>: Entries are appended in order with absolute timestamps and never edited, which gives full regulatory visibility.</li>
           </ul>
         </div>
       ),
@@ -748,10 +804,10 @@ Banking Ledger  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Atomicity &amp; Idempotency Flow</h3>
           <ol>
-            <li><strong>Verify Idempotency</strong>: Check whether the transaction `referenceId` exists. Block duplicates immediately.</li>
-            <li><strong>Assert Invariants</strong>: Ensure that both source and destination accounts are active and trade using matching currency codes.</li>
-            <li><strong>Commit Transaction Pair</strong>: Log the immutable double-entry item into the append-only registry.</li>
-            <li><strong>Assert Invariant Balance Sheet</strong>: Trigger audit sweeps to verify the dynamic Trial Balance equation stays matching.</li>
+            <li><strong>Verify Idempotency</strong>: Check whether the transaction <code>referenceId</code> was already processed and reject duplicates immediately.</li>
+            <li><strong>Assert Invariants</strong>: Ensure that both the debit and credit accounts exist and use the same currency code.</li>
+            <li><strong>Commit Journal Entry</strong>: Append the immutable entry, which carries both the debit and credit sides, to the journal and record its reference ID.</li>
+            <li><strong>Verify the Trial Balance</strong>: Run <code>verifyTrialBalance()</code> on demand to confirm that debit-normal and credit-normal balances still match.</li>
           </ol>
         </div>
       ),
@@ -763,7 +819,7 @@ Banking Ledger  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Enforcing strict consistency, double-spend prevention, and deadlock-free operation under heavy simultaneous transactions:
+            The blueprint guards all state with one lock (synchronized in Java and a mutex in Python), while the TypeScript version relies on its single-threaded event loop, and it does not check for overdrafts. That is enough for one process. The points below describe what a database-backed ledger under heavy simultaneous transactions needs.
           </p>
           <ul>
             <li>
@@ -788,7 +844,7 @@ Banking Ledger  ·  UML Class Diagram
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference class setups featuring normal-balance equations, atomic double-entry logs, and transaction reversals in Java, TypeScript, and Python.</p>
+          <p>Clean reference classes featuring normal-balance equations, atomic double-entry postings, and one-time transaction reversals in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
             typescript={typescriptCode}
@@ -854,7 +910,7 @@ interface ConsoleLog {
 
 function Simulator() {
   // 1. Initial State Accounts
-  const [accounts] = useState<SimAccount[]>([
+  const [accounts] = useState([
     { id: "acc-cash", name: "Cash Reserve (Asset)", type: "ASSET", currency: "USD" },
     { id: "acc-deposits", name: "Customer Deposits (Liability)", type: "LIABILITY", currency: "USD" },
     { id: "acc-revenue", name: "Service Fees (Income)", type: "INCOME", currency: "USD" },
@@ -862,7 +918,7 @@ function Simulator() {
   ]);
 
   // 2. Initial Journal Entries
-  const [journal, setJournal] = useState<SimJournalEntry[]>([
+  const [journal, setJournal] = useState([
     {
       entryId: "ent-1",
       referenceId: "ref-init-100",
@@ -891,10 +947,10 @@ function Simulator() {
   const [amountUSD, setAmountUSD] = useState("100.00");
   const [refId, setRefId] = useState("tx_ref_003");
   const [desc, setDesc] = useState("Standard transfer");
-  const [timeSliderIndex, setTimeSliderIndex] = useState<number>(2); // Showing latest
+  const [timeSliderIndex, setTimeSliderIndex] = useState(2); // Showing latest
 
   // Logs
-  const [logs, setLogs] = useState<ConsoleLog[]>([
+  const [logs, setLogs] = useState([
     { time: "14:10:00", message: "Banking ledger operational. Double-entry engine configured.", type: "info" },
     { time: "14:10:01", message: "Initial balances posted. Global debit/credit invariants checked.", type: "info" }
   ]);

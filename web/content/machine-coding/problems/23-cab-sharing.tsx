@@ -581,6 +581,45 @@ export const content: ProblemContent = {
       "Add a tiered surge as another `PricingStrategy`, scaling the multiplier with the demand to available driver ratio.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Ten riders request at once and the same driver is nearest to all. What happens?",
+        answer: "All ten scans in requestRide pick the same Driver, since the scan only reads getStatus. Then compareAndSetStatus from AVAILABLE to ON_TRIP succeeds for exactly one thread. The other nine skip the Trip creation and return null with the no available drivers message. No lock guards the pool. The weakness is that losers do not rescan for the second nearest, so rider experience is poor under stampedes.",
+        level: "senior",
+      },
+      {
+        question: "Fix the lost compare and swap. What does the retry loop look like and what bounds it?",
+        answer: "Wrap the scan and the compareAndSetStatus in a loop inside requestRide. Each pass picks the closest driver still AVAILABLE and tries to claim it, and a failed claim means another thread took that driver, so the next scan skips it. The loop ends when the scan returns null. Each failure means one driver was removed from the pool, so it is bounded by the driver count. The cost is O(n) per pass, so put a cap on attempts.",
+        level: "staff",
+      },
+      {
+        question: "Add a cancel path. Which classes change and what can leak?",
+        answer: "Add CabSharingService.cancelTrip that calls Trip.transitionTo(CANCELLED). If that returns true it runs compareAndSetStatus(ON_TRIP, AVAILABLE) on the Driver, the same way completeTrip does. The leak risk is cancelling through Trip directly, since transitionTo alone never frees the driver, who then stays ON_TRIP forever. Also activeTrips is never pruned on complete or cancel, so remove the entry in both paths.",
+        level: "senior",
+      },
+      {
+        question: "Trip.transitionTo only blocks moves out of COMPLETED or CANCELLED. What is wrong with that?",
+        answer: "It allows REQUESTED straight to COMPLETED, or ONGOING back to REQUESTED, because any non terminal state accepts any next value. The synchronized keyword makes each call atomic, and a double completeTrip is safe since the second call sees COMPLETED and returns false, so the driver is released once. But the legal graph is not enforced. Move the rules into a small allowed next table or state classes, as TaskState does in the task planner.",
+        level: "senior",
+      },
+      {
+        question: "Fares are computed with getAvailableDriversCount plus one after the claim. Is that correct under load?",
+        answer: "It is an approximation. The count loops the CopyOnWriteArrayList while other threads are flipping statuses, so it is a moment in time number, and plus one adds back the driver just claimed. Two simultaneous requests can both see the same supply and both get the same surge multiplier. That is fine for pricing, which tolerates small drift, but a fare quote shown before matching can differ from the final fare, so lock the quote into the Trip.",
+        level: "staff",
+      },
+      {
+        question: "The city grows to millions of drivers. What breaks and what is the seam?",
+        answer: "requestRide scans every Driver in the list for each request, which is O(n) and also reads the volatile location of all of them. Replace the scan with a geohash or grid index that returns only drivers near the pickup, then keep the same compareAndSetStatus claim on the candidates. The seam is the scan loop in requestRide. Across many processes, an in memory AtomicReference no longer protects the driver, so the claim moves to a conditional write in a shared store.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the claim race and surge pricing deterministically?",
+        answer: "For the race, add one Driver and start many threads from a latch calling requestRide, then assert exactly one non null Trip and the driver is ON_TRIP. For pricing, call SurgePricingStrategy.calculateFare directly with demand 8 and 1 available driver and assert the 2.2 multiplier on a known distance, then StandardPricingStrategy for the base rate. Pure strategies need no threads. The strategy interface takes demand and supply as arguments, so no clock or service is needed.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Cab Sharing (Uber-lite)",
   order: 23,
   sections: [
@@ -593,11 +632,11 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Rider/Driver Geo Proximity Matches</strong>: Find nearby available vehicles inside user-specified coordinates radius grids.</li>
+              <li><strong>Rider/Driver Geo Proximity Matches</strong>: Pick the closest available driver to the pickup point by scanning the driver pool. A grid or geohash index is an extension.</li>
               <li><strong>Dynamic Pricing Models (Strategy Pattern)</strong>: Implement surge factors or standard pricing calculated dynamically from supply/demand levels.</li>
               <li><strong>Observer Trip Lifecycle Notifications</strong>: Publish live state changes to both Rider client apps and Driver terminals.</li>
               <li><strong>Atomic Driver Status CAS flips</strong>: Flip driver availability flags atomically using compare-and-swap logic.</li>
-              <li><strong>Trip Lifecycle tracking</strong>: Manage ride workflows (Requested, Ongoing, Completed, Cancelled).</li>
+              <li><strong>Trip Lifecycle tracking</strong>: Manage ride workflows with the Requested, Ongoing, Completed and Cancelled statuses. The blueprint drives a trip through Ongoing and Completed, and terminal trips reject further transitions. A cancel path is an extension.</li>
             </ul>
           </section>
           <section>
@@ -704,13 +743,13 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Design Pattern (Surge / Standard fares)</strong>:
-              Encapsulating fair calculation matrices behind structural strategies separates core matching systems from monetization models.
+              Putting fare calculation behind <code>PricingStrategy</code> separates the matching logic from the pricing models.
             </li>
             <li><strong>Observer Design Pattern (Trip Updates)</strong>:
               Enables real-time push events to client systems upon trip state changes without hardcoding dependencies (satisfies OCP).
             </li>
-            <li><strong>Atomic State Transitions (CAS locks)</strong>:
-              Utilizing thread-safe Atomic registers (like Java's <code>AtomicReference</code>) guarantees that two ride allocations can never claim the same driver.
+            <li><strong>Atomic State Transition (compare-and-swap)</strong>:
+              In Java, an <code>AtomicReference</code> holding the driver status guarantees that two ride requests can never claim the same driver. This is a concurrency technique rather than a GoF pattern.
             </li>
           </ul>
         </div>
@@ -727,7 +766,7 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
           <ol>
             <li>Scan available drivers and pick the one closest to the pickup point. This scan is read-only and holds no lock.</li>
             <li>Attempt a compare-and-swap on the chosen driver&rsquo;s status, flipping AVAILABLE to ON_TRIP in a single atomic step.</li>
-            <li>If the swap succeeds this request owns the driver; if it fails another request won the race, so this one reports no match.</li>
+            <li>If the swap succeeds this request owns the driver. If it fails, another request won the race and this one reports no match.</li>
           </ol>
           <p>The aha moment is that compare-and-swap collapses check-then-act into one indivisible operation. No mutex guards the driver pool, yet a driver can be handed to exactly one trip even under a stampede of simultaneous requests, which is far cheaper than locking the whole list.</p>
           <h3>Supply-Demand Surge</h3>
@@ -744,14 +783,15 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
           <h3>Rider Matching Sequence</h3>
           <ol>
             <li>Rider requests ride: <code>requestRide(riderId, pickup, drop, demand)</code>.</li>
-            <li>Filter active drivers within proximity bounding box.</li>
-            <li>Evaluate closest matching candidate:
+            <li>Scan every available driver and pick the one closest to the pickup.</li>
+            <li>Claim that candidate. If there is none, or the claim fails, return no match:
               <ol type="a">
                 <li>Attempt atomic compare-and-swap (CAS) availability change from AVAILABLE to ON_TRIP.</li>
               </ol>
             </li>
-            <li>Calculate fare quote using active pricing strategy.</li>
-            <li>Instantiate <code>Trip</code> in status ONGOING, subscribe notifier observers, and return details to rider.</li>
+            <li>Calculate the fare with the active pricing strategy, passing the demand and the available driver count.</li>
+            <li>Create the <code>Trip</code>, subscribe the notifier observers, move it to ONGOING and return it to the rider.</li>
+            <li><code>completeTrip(tripId)</code> moves the trip to COMPLETED and swaps the driver from ON_TRIP back to AVAILABLE.</li>
           </ol>
         </div>
       ),
@@ -763,11 +803,13 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When hundreds of riders call match requests inside high-density zones simultaneously:
+            Hundreds of riders may request rides in the same dense zone at once, so the driver claim has to be atomic.
           </p>
           <ul>
-            <li><strong>Atomic CAS States</strong>: Using native atomic state variables eliminates the overhead of blocking locks on driver lists.</li>
-            <li><strong>Volatile Proximity Points</strong>: Mark driver locations as <code>volatile</code> to ensure immediate visibility of location updates.</li>
+            <li><strong>Atomic driver status</strong>: In Java, <code>Driver.status</code> is an <code>AtomicReference</code> and <code>compareAndSetStatus(AVAILABLE, ON_TRIP)</code> succeeds for exactly one caller, so no lock guards the driver list. The driver list is a <code>CopyOnWriteArrayList</code> and active trips live in a <code>ConcurrentHashMap</code>.</li>
+            <li><strong>Visible locations</strong>: Driver location is <code>volatile</code>, so updates are seen immediately by the matching scan.</li>
+            <li><strong>Per-trip transitions</strong>: <code>Trip.transitionTo</code> is <code>synchronized</code> in Java and lock-guarded in Python, so a trip cannot be completed twice and release the driver twice.</li>
+            <li><strong>Other blueprints</strong>: Python guards the driver claim with a per-driver lock and also holds one service lock across the whole <code>request_ride</code> scan and claim, which serialises requests. TypeScript is single-threaded and needs no lock.</li>
           </ul>
         </div>
       ),

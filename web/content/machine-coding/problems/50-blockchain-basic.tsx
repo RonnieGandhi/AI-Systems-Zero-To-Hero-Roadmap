@@ -157,6 +157,10 @@ class Blockchain {
     public void addBlock(Block newBlock) {
         rwLock.writeLock().lock();
         try {
+            Block tip = chain.get(chain.size() - 1);
+            if (!newBlock.getPreviousHash().equals(tip.getHash())) {
+                throw new IllegalArgumentException("Block does not extend the current tip");
+            }
             newBlock.mineBlock(difficulty);
             chain.add(newBlock);
         } finally {
@@ -378,6 +382,9 @@ export class Blockchain {
   }
 
   public addBlock(newBlock: Block): void {
+    if (newBlock.previousHash !== this.getLatestBlock().hash) {
+      throw new Error("Block does not extend the current tip");
+    }
     newBlock.mineBlock(this.difficulty);
     this.chain.push(newBlock);
   }
@@ -526,6 +533,8 @@ class Blockchain:
 
     def add_block(self, new_block: Block):
         with self.lock:
+            if new_block.previous_hash != self.chain[-1].hash:
+                raise ValueError("Block does not extend the current tip")
             new_block.mine_block(self.difficulty)
             self.chain.append(new_block)
 
@@ -598,15 +607,54 @@ export const content: ProblemContent = {
       "Transaction",
     ],
     patterns: [
-      { pattern: "Chain of Responsibility", where: "Each `Block` validates its own hash and hands the link check forward, mirrored by the single pass in `isChainValid()`." },
-      { pattern: "Strategy", where: "Difficulty target computation can be swapped so PoW difficulty changes dynamically instead of staying a fixed `difficulty` int." },
+      { pattern: "Read-Write Lock", where: "`Blockchain` read-locks `getLatestBlock()`, `isChainValid()` and `getChain()` and write-locks `addBlock()` and `resolveFork()`." },
+      { pattern: "Immutable Value Object", where: "`Transaction` has only final fields, so a recorded transfer cannot change after creation." },
     ],
     keyIdea: "A block hash covers its contents plus `previousHash`, so editing old history breaks every later link and one linear pass catches it. `mineBlock()` searches a nonce for N leading zeros, which makes rewriting history expensive.",
-    hazard: "A reader validating while a miner appends or a fork replaces the chain. `rwLock` write-locks `addBlock()` and `resolveFork()`, read-locks `isChainValid()`, and `getChain()` returns a defensive copy. A fork wins only if longer and valid.",
+    hazard: "A reader validating while a miner appends or a fork replaces the chain. `rwLock` guards both, `addBlock()` rejects a block that is not on the tip, and `getChain()` copies only the list.",
     extensions: [
       "Mine outside the write lock and lock only to append after re-checking `previousHash` against the tip, so readers are not stalled during PoW.",
       "Pick the winning fork by accumulated work instead of raw length once difficulty can vary between blocks.",
       "Replace the stub in `verifySignature()` with real public-key signature verification.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does editing a transaction in an old block get caught by isChainValid?",
+        answer: "Block.calculateHash hashes each Transaction through hashValue, plus the index, timestamp, previousHash and nonce. After tamperTransaction swaps a transaction, the recomputed hash no longer equals the stored hash, so the first check in isValidChain fails. An attacker would have to remine that block and every later block, because each previousHash must match. That is why proof of work makes rewriting history expensive.",
+        level: "senior",
+      },
+      {
+        question: "Mining happens inside addBlock under the write lock. What is the cost and how do you fix it?",
+        answer: "mineBlock can run for a long time, and during that time getLatestBlock, isChainValid and getChain all block on the read lock. To fix it, mine in the caller before addBlock, then take the write lock only to re check that previousHash still equals the tip and append. If the tip moved, throw away the work and remine. The cost is wasted CPU when two miners race on one tip.",
+        level: "senior",
+      },
+      {
+        question: "Two miners build a block from the same tip at the same time. What does the current code do?",
+        answer: "Whoever gets the write lock first runs mineBlock and appends. The second thread then runs addBlock, sees that its previousHash no longer equals the new tip, and throws IllegalArgumentException before mining. So the links stay correct, but the loser must catch the exception, rebuild from getLatestBlock and try again. Without the tip check the chain would hold two blocks pointing at the same parent.",
+        level: "senior",
+      },
+      {
+        question: "What does isValidChain not check that a real chain must?",
+        answer: "The loop starts at index 1, so the genesis block is never verified. It also does not compare each block index with its position, and a transaction only needs a signature starting with sig_. Nothing checks balances, so Alice can spend money she does not have, and the same transaction can appear in two blocks. Add an account state replay inside isValidChain, and a duplicate transaction hash check.",
+        level: "staff",
+      },
+      {
+        question: "resolveFork picks the longer chain. What goes wrong with this rule, and what do you change?",
+        answer: "Length counts blocks and not work. An attacker can build a long chain at a tiny difficulty. Since Blockchain takes one fixed difficulty today, a validated chain is fine, but once difficulty varies, store it in Block and sum the work per block, then compare totals in resolveFork. Also the transactions in the dropped branch are lost, so return them to a pending pool, or the users must resend.",
+        level: "staff",
+      },
+      {
+        question: "Fork blocks share Block objects with the main chain. Why does that matter?",
+        answer: "getChain returns a new list but the same Block instances, and Block.tamperTransaction can change them. In the demo, forkChain reuses block 0 and block 1 from the main chain, so tampering a block changes both views. Return deep copies, or make Block fully immutable by removing tamperTransaction and exposing an unmodifiable transaction list. The cost is memory for copies, though blocks are small compared with a database.",
+        level: "senior",
+      },
+      {
+        question: "How do you test mining and fork resolution without waiting on random nonce searches?",
+        answer: "Use difficulty 1 or 2 so mineBlock finishes quickly, because the loop is deterministic for fixed block data. Build Blocks through the second constructor with a fixed timestamp, so hashes repeat across runs. Then assert isChainValid for a good chain, flip one transaction through tamperTransaction and assert false, and call resolveFork with a longer valid list and an equal length list, expecting true and false.",
+        level: "staff",
+      },
     ],
   },
   title: "Basic Blockchain",
@@ -623,7 +671,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Immutability Chain Linking</strong>: Each block stores the preceding block's cryptographic hash, forming an append-only verifiable chain.</li>
               <li><strong>Proof-of-Work (PoW) Mining</strong>: Increments nonces repeatedly to resolve complex hashing constraints matching the target difficulty.</li>
-              <li><strong>Digital Signatures &amp; Transactions</strong>: Cryptographically signs transactions to support ownership validation.</li>
+              <li><strong>Digital Signatures &amp; Transactions</strong>: Each transaction carries a signature that <code>verifySignature()</code> checks. The check is a stub (a <code>sig_</code> prefix test) standing in for real public-key verification.</li>
               <li><strong>Fork Resolution (Nakamoto Consensus)</strong>: Resolves discrepancies by evaluating competitive chains and selecting the longest valid chain.</li>
             </ul>
           </section>
@@ -680,7 +728,7 @@ Basic Blockchain  ·  UML Class Diagram
 
   AHA: block.hash = SHA-256(contents + previousHash) -> edit any old block and every forward link breaks.
   mineBlock brute-forces nonce until hash has N leading zeros (PoW) = expensive to rewrite history.
-  resolveFork adopts the LONGEST VALID chain (most accumulated work) = Nakamoto consensus.
+  resolveFork adopts the LONGEST VALID chain (equal work per block at fixed difficulty) = Nakamoto consensus.
 
   Legend:   ◆── owns    ──▶ contains/carries/holds    hash links Block[i] → Block[i-1]
 `} />
@@ -699,9 +747,9 @@ Basic Blockchain  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Chain of Responsibility Pattern</strong>: Inherent in the chain linking model, where blocks validate themselves and delegate forward context checks.</li>
-            <li><strong>Strategy Pattern</strong>: Encapsulating difficulty target computation allowing smooth transitions of PoW difficulty values dynamically.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decoupled transactional models (<code>Transaction</code>) from storage and computation structures (<code>Block</code>).</li>
+            <li><strong>Read-Write Lock</strong>: <code>Blockchain</code> guards the chain with a <code>ReentrantReadWriteLock</code> in Java (an <code>RLock</code> in Python), so readers share access while <code>addBlock()</code> and <code>resolveFork()</code> take the write lock.</li>
+            <li><strong>Immutable Value Object</strong>: <code>Transaction</code> has only final fields, so a recorded transfer never changes after creation.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>Transaction</code> models a transfer, while <code>Block</code> owns hashing and mining and <code>Blockchain</code> owns the chain and consensus.</li>
           </ul>
         </div>
       ),
@@ -736,10 +784,10 @@ Basic Blockchain  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Block Verification and Consensus</h3>
           <ol>
-            <li>Transactions are broadcasted to the memory pool.</li>
-            <li>A miner packages transactions into a candidate block.</li>
-            <li>The mining loop runs the computational PoW loop, incrementing <code>nonce</code> until the block hash starts with N zeros.</li>
-            <li>The mined block is added to the local blockchain instance.</li>
+            <li>The caller builds a candidate block from its transactions and the latest block&rsquo;s hash (there is no memory pool in this blueprint).</li>
+            <li><code>addBlock()</code> takes the write lock and rejects the block unless its <code>previousHash</code> matches the tip.</li>
+            <li>The block increments <code>nonce</code> until its hash starts with N zeros.</li>
+            <li>The mined block is appended to the chain.</li>
             <li>Upon receiving an alternate chain fork, the <code>resolveFork()</code> workflow evaluates length and validates cryptographic integrity before executing a hot-swap.</li>
           </ol>
         </div>
@@ -752,11 +800,13 @@ Basic Blockchain  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Designing thread-safe data layers during computationally intensive mining tasks:
+            Mining is CPU heavy and chain readers must never see a half-updated list, so access to the chain is serialized as follows.
           </p>
           <ul>
-            <li><strong>Synchronized Access Control</strong>: Thread synchronization or mutex locks prevent race conditions on block additions and fork evaluations.</li>
-            <li><strong>Deep Cloning Chains</strong>: Returns defensive copies of block arrays to prevent external mutability bugs during continuous verification checks.</li>
+            <li><strong>Read-write lock</strong>: In Java, <code>addBlock()</code> and <code>resolveFork()</code> take the write lock, while <code>getLatestBlock()</code>, <code>isChainValid()</code> and <code>getChain()</code> take the read lock. Python uses a single <code>RLock</code> for the same methods. Mining runs inside the write lock, so readers wait for the whole proof-of-work.</li>
+            <li><strong>Tip check</strong>: <code>addBlock()</code> rejects a block whose <code>previousHash</code> is not the current tip, so two threads that built candidates from the same tip cannot both append and corrupt the links.</li>
+            <li><strong>Shallow copies</strong>: <code>getChain()</code> returns a new list, but the <code>Block</code> objects inside are shared and mutable. The tamper demo relies on this.</li>
+            <li><strong>TypeScript</strong>: The blueprint has no lock because the event loop runs each method to completion.</li>
           </ul>
         </div>
       ),
@@ -791,8 +841,7 @@ Basic Blockchain  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> mirrors the linked-block validation flow.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> isolates the difficulty and proof-of-work policy.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> lets validators and readers share the chain while miners and fork swaps write exclusively.</li>
           </ul>
         </div>
       ),

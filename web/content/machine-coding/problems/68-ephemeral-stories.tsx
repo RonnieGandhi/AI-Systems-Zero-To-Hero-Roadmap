@@ -551,7 +551,6 @@ export const content: ProblemContent = {
     patterns: [
       { pattern: "Filter", where: "Feed queries drop expired stories while the creator archive ignores the flag, so one dataset serves two views." },
       { pattern: "Soft Delete", where: "The sweeper flips `isExpired` rather than removing the record, which keeps it in the creator archive." },
-      { pattern: "Observer", where: "View events go onto an event queue so counts update off the main thread." },
     ],
     keyIdea: "Expiry needs two cooperating mechanisms. Each `Story` stores an absolute `expiresAtMs`, so reads check the flag or `now > expiresAtMs` and are always right. A background sweeper only flips the flag for housekeeping.",
     hazard: "Serving a story after its deadline, or counting a viewer twice. Reads recheck the timestamp so a late sweeper leaks nothing, `isExpired` is `volatile`, and viewers sit in a concurrent set so repeat views count once.",
@@ -559,6 +558,45 @@ export const content: ProblemContent = {
       "Story highlights that pin a story past 24 hours by exempting it from the sweeper.",
       "Cache or paginate each user's feed instead of scanning every story in `getActiveFeed()`.",
       "A second sweep that hard deletes archived stories after a retention period.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "The sweeper already marks stories expired, so why do feeds still recheck the timestamp?",
+        answer: "The sweeper runs every 500 milliseconds, so a story can be past its deadline for up to half a second before purgeExpiredStories flips isExpired. Story.isExpired(now) returns the flag OR now > expiresAtMs, so getActiveFeed and recordView are correct on their own and the sweeper only does housekeeping. If the sweeper thread died or the machine paused, feeds would still hide expired stories. The cost is one extra long comparison per story per read, which is negligible next to the stream scan.",
+        level: "senior",
+      },
+      {
+        question: "Alice taps Bob's story twice at the same instant from two threads. What is the view count and what is in the log?",
+        answer: "The count is one, because Story.viewerIds is a ConcurrentHashMap key set and add is atomic, so the second add is a no-op. The log is different. recordView always calls viewLog.offer after addViewer, so the ConcurrentLinkedQueue gets two ViewRecord entries. That fits the blueprint, which treats the set as the unique viewer list and the log as every accepted view. If analytics must also be unique, make addViewer return a boolean from Set.add and offer the ViewRecord only when it is true.",
+        level: "senior",
+      },
+      {
+        question: "A story expires between the isExpired check and addViewer inside recordView. Is that a bug?",
+        answer: "It is a harmless window, not a corruption. recordView checks story.isExpired(now) and then calls addViewer without holding any lock across both. The flag only turns true at or after expiresAtMs, so the worst case is one view recorded a few milliseconds past the deadline. If the product needs a hard cutoff, add a Story method that checks and adds under one lock. Otherwise leave it, since a stricter lock would make every viewer contend with the sweeper for almost no benefit.",
+        level: "senior",
+      },
+      {
+        question: "How do you test expiry deterministically without sleeping like the demo does?",
+        answer: "The demo publishes an 800 millisecond story and calls Thread.sleep, which is slow and flaky. Story.isExpired(long now) already takes the time as an argument, so a unit test can pass any now directly. The gap is that Story and the service call System.currentTimeMillis inside the constructor, getActiveFeed, recordView and purgeExpiredStories. I would inject a Clock into both, pass it to Story, and call purgeExpiredStories by hand with a fake clock, so the 500 millisecond sweeper thread is not part of the test.",
+        level: "senior",
+      },
+      {
+        question: "Product wants story highlights that stay past 24 hours. What breaks in the current design?",
+        answer: "Story.expiresAtMs is final and isExpired(now) always compares against it, so a pinned story would still vanish from feeds and get flagged by purgeExpiredStories. I would add a pinned field to Story and make isExpired return false when pinned, and have the sweeper skip pinned stories. A separate Highlight entity that points at a story id is cleaner if highlights need titles or ordering. The cost is that the expiry rule now lives in two places, so keep it in Story and let the service never duplicate it.",
+        level: "staff",
+      },
+      {
+        question: "At 10x more stories and many app servers, which parts of this design stop working?",
+        answer: "getActiveFeed streams every story in the stories map for every request, and purgeExpiredStories also scans all of them every 500 milliseconds, and the map never drops an archived story. I would index stories by creator, in a sorted structure by createdAtMs, so a feed merges only the followed creators. Across servers, partition stories by creatorId so one node owns each creator and the in memory viewLog and followMatrix move to a shared store. Lazy expiry still works there, but nodes then need synced clocks, or a small skew tolerance.",
+        level: "staff",
+      },
+      {
+        question: "Why poll with a scheduled sweeper and not set one timer per story or use a DelayQueue?",
+        answer: "A timer per story or a DelayQueue ordered by expiresAtMs wakes exactly at the deadline and avoids scanning, but it needs every publishStory to register an entry and every future change, such as a highlight pin, to cancel it. Because Story.isExpired already makes reads correct, the sweeper timing does not affect correctness, so a simple scheduleAtFixedRate scan is enough at this size. I would switch to a DelayQueue only when the scan cost is visible, and keep a slower sweep as a safety net for entries that were lost.",
+        level: "staff",
+      },
     ],
   },
   title: "Ephemeral Stories",
@@ -575,7 +613,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Soft-Delete Expiry Lifecycles</strong>: Automatically updates stories to archived state after 24 hours rather than performing physical hard-deletion.</li>
               <li><strong>Follower Story Feed Builder</strong>: Aggregates, filters, and sorts non-expired stories from followees dynamically.</li>
-              <li><strong>Atomic Story View Tracking</strong>: Thread-safe view recording and list logs block duplicate counts.</li>
+              <li><strong>Atomic Story View Tracking</strong>: Viewers are kept in a concurrent set so repeat views by one user count once, and every accepted view is also appended to a log.</li>
               <li><strong>Creator Archive Access</strong>: Retains expired records in private creator listings while evicting them from general feeds.</li>
             </ul>
           </section>
@@ -650,9 +688,9 @@ Ephemeral Stories  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Observer Pattern / Publish-Subscribe</strong>: Decouples views by using event queues to update view counts asynchronously, reducing write pressure on the main thread.</li>
-            <li><strong>Filter Pattern</strong>: Separates criteria evaluation (e.g. <code>ActiveFeedFilter</code>, <code>ArchiveFilter</code>) from story queries.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates story feed queries, soft-deletion jobs, and view logging into separate modules.</li>
+            <li><strong>Filter Pattern</strong>: <code>getActiveFeed()</code> filters the single story map by followed creators and by expiry, while <code>getCreatorArchive()</code> filters only by creator. The criteria are inline stream predicates rather than separate filter classes.</li>
+            <li><strong>Soft Delete</strong>: The sweeper flips <code>isExpired</code> instead of removing the record, so archives keep working.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>Story</code> owns its expiry and viewer state, <code>ViewRecord</code> is a plain log entry, and the service owns queries and the sweep.</li>
           </ul>
         </div>
       ),
@@ -692,12 +730,12 @@ Ephemeral Stories  ·  UML Class Diagram
                 <li>Create a story with <code>{"expiresAt = createdAt + 24 hours"}</code>.</li>
                 <li>When followers query their feed, check the followee list and pull their active stories.</li>
                 <li>Exclude stories where <code>isExpired</code> is true or the current time exceeds the expiration timestamp.</li>
-                <li>Sort the matching stories chronologically.</li>
+                <li>Sort the matching stories newest first.</li>
               </ol>
             </li>
             <li><strong>Soft-delete Expiry Sweeps</strong>:
               <ol type="a">
-                <li>A background cron job runs at regular intervals.</li>
+                <li>A scheduled background sweeper runs every 500 milliseconds.</li>
                 <li>Query active stories where the current timestamp exceeds the expiration time.</li>
                 <li>Set <code>isExpired = true</code> for expired stories, removing them from feeds while preserving them in creator archives.</li>
               </ol>
@@ -713,11 +751,13 @@ Ephemeral Stories  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing access under parallel view counts and updates:
+            Feed reads, view recording, and the background sweeper all touch the same stories at once, so each shared structure has its own guard in the Java blueprint.
           </p>
           <ul>
-            <li><strong>Volatile Expiry Status</strong>: Expiry flags use memory barriers to ensure background sweeps are immediately visible to feeds.</li>
-            <li><strong>Concurrent Viewer Collections</strong>: Thread-safe collections manage viewer sets to prevent duplicate counts during concurrent requests.</li>
+            <li><strong>Concurrent Registries</strong>: <code>stories</code> and <code>followMatrix</code> are <code>ConcurrentHashMap</code> instances and <code>viewLog</code> is a <code>ConcurrentLinkedQueue</code>, so publishing, following, and logging never corrupt a collection.</li>
+            <li><strong>Guarded Expiry Flag</strong>: <code>isExpired</code> is <code>volatile</code> and also read and written under the story's <code>ReentrantReadWriteLock</code>, so a sweep is immediately visible to feeds. Feeds also recheck the timestamp, so a late sweeper never leaks an expired story.</li>
+            <li><strong>Concurrent Viewer Set</strong>: <code>viewerIds</code> is a concurrent key set, so simultaneous repeat views by one user count once.</li>
+            <li><strong>Other Languages</strong>: Python guards each story with a <code>Lock</code> and the service maps with an <code>RLock</code>. TypeScript runs on one event loop thread, so interval callbacks never interleave with requests.</li>
           </ul>
         </div>
       ),
@@ -752,8 +792,7 @@ Ephemeral Stories  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> decouples view events from count updates.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates feeds, sweeps, and view logging.</li>
+                        <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates feeds, sweeps, and view logging.</li>
           </ul>
         </div>
       ),

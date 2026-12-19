@@ -437,6 +437,40 @@ export const content: ProblemContent = {
       "A teleport power-up added as extra edges in the board graph instead of rewriting the traversal.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "How do you test takeTurn deterministically when the dice is random?",
+        answer: "GameManager takes a DiceStrategy in its constructor, so a test passes a scripted implementation that returns a fixed list of values. With that I can assert exact paths, for example a roll that lands on a snake head moves the Player to the tail through Board.getNextPosition. I also script an overshoot, such as a player at 98 rolling 5, and assert the position stays at 98 and the player is re-queued. StandardDice with a seeded Random works only for smoke tests.",
+        level: "senior",
+      },
+      {
+        question: "A ladder top lands exactly on a snake head. Does the current code handle it?",
+        answer: "No. takeTurn calls Board.getNextPosition once, which does a single map lookup, so the player stops on the ladder top and the snake does not fire. That is a deliberate simple rule but it should be stated. To chain jumps I would loop in getNextPosition while specialCells contains the position. The cost is a cycle risk, so addSnake and addLadder must reject setups that form a loop, otherwise the loop never ends.",
+        level: "senior",
+      },
+      {
+        question: "Two entries map to the same cell, or a snake sits on the final cell. What goes wrong?",
+        answer: "addSnake and addLadder both call specialCells.put, so a second call silently overwrites the first, and a ladder can replace a snake with no error. A snake head on cell size means the win check in takeTurn can never be reached by that landing, since the player is moved down first. I would validate in Board that the key is not already present and that no jump starts at the last cell, and throw IllegalArgumentException like the existing checks.",
+        level: "staff",
+      },
+      {
+        question: "Requirements mention several dice per turn. What changes in the design?",
+        answer: "The seam is DiceStrategy. Today StandardDice rolls one die. I would add a CompositeDice that holds several DiceStrategy objects and returns the sum from roll, so GameManager.takeTurn stays untouched. If a rule like another turn on a double is needed, roll returning an int is not enough. Then I would return a small Roll value with total and isDouble, and takeTurn would decide whether to re-queue the Player at the front. That is an API change.",
+        level: "staff",
+      },
+      {
+        question: "Players must be able to leave or join mid game, and the game must be shown to a UI. What do you touch?",
+        answer: "GameManager keeps players in a LinkedList used as a Queue, so removal of a middle player is O(n) but fine for few players. I would add addPlayer and removePlayer, and keep them off the active turn by only changing the queue between takeTurn calls. For the UI, I would not print from GameManager and Board. I would add an observer interface that receives move, snake, ladder and win events, and the console logger becomes one listener.",
+        level: "senior",
+      },
+      {
+        question: "Why is there no thread safety, and what if two clients drive one game over a server?",
+        answer: "The game is a single actor loop, so takeTurn mutates the players queue, a Player position and the winner without locks, and the Board is read only after setup. Behind a server, two requests could call takeTurn at once and poll the same player or both set winner. The simplest fix is one lock or a single thread per game around takeTurn, and rejecting a move from a user who is not the head of the queue.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Snake & Ladder",
   order: 2,
   sections: [

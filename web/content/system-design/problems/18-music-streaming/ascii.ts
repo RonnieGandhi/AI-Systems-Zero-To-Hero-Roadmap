@@ -14,7 +14,7 @@ export const architectureAscii = `
 │  └──────┬───────┘  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘  │
 └─────────┼─────────────────┼────────────────┼────────────────┼─────────┘
           │ HTTP Range      │ HTTPS          │ HTTPS          │ WS/MQTT
-          │ Requests        │                │                │
+          │ ~10M req/s edge │                │                │
    ┌──────▼───────┐   ┌─────▼────────────────▼────────────────▼─────────┐
    │   CDN Edge   │   │              API Gateway                        │
    │+Origin Shield│   │  Auth (JWT), rate limiting, geo-routing         │
@@ -28,8 +28,8 @@ export const architectureAscii = `
    │ Replication  │   └────┬─────┘  └────┬────┘ └───┬─────┘ │(Spotify    │
    │ /track_id/   │        │             │          │       │ Connect)   │
    │  24.ogg      │   ┌────▼─────┐   ┌───▼────┐     │       └────┬───────┘
-   │  96.ogg      │   │ MySQL    │   │Elastic │     │            │
-   │  160.ogg     │   │(Metadata)│   │Search  │     │       ┌────▼───────┐
+   │  96.ogg      │   │ MySQL    │CDC│Elastic │     │            │
+   │  160.ogg     │   │(Metadata)│──►│Search  │     │       ┌────▼───────┐
    │  320.ogg     │   └──────────┘   └────────┘     │       │ Redis      │
    │              │                                 │       │(Session +  │
    └──────────────┘                           ┌─────▼───┐   │ Device Map)│
@@ -124,7 +124,7 @@ export const rangeRequestsAscii = `
 Client                                                 CDN Edge
   │                                                       │
   │ GET /audio/trk_9b8f2a1c/320.ogg                       │
-  │ Range: bytes=0-262143                                 │  ← Initial 256 KB chunk (~6.4s @ 320 Kbps)
+  │ Range: bytes=0-262143                                 │  ← Initial 256 KB chunk (~6.6 s @ 320 kbps)
   │──────────────────────────────────────────────────────►│
   │                                                       │
   │ 206 Partial Content                                   │

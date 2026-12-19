@@ -643,6 +643,45 @@ export const content: ProblemContent = {
       "Store the ledger append-only and treat balances as a projection that `BalanceReconciler` verifies.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "A client times out and retries the same transfer with the same referenceId. How do you stop the second posting?",
+        answer: "WalletService stores referenceId on the LedgerEntry but never reads it. Add a concurrent map keyed by referenceId and claim the key inside the two wallet locks, in the same block that calls compareAndSwapBalance and ledger.add. Doing the claim before the locks would let two retries both pass. Only record the key when the transfer commits, so a false result from exhausted retries can still be tried again. The cost is a map that needs expiry.",
+        level: "senior",
+      },
+      {
+        question: "Show the exact interleaving where a fraud hold is missed by a transfer.",
+        answer: "transfer reads balance, then heldAmount, then version, as three separate synchronized calls. If placeHold lands between the hold read and the version read, the version already includes that hold, so the later version check passes while the funds check used the old hold. The transfer then spends quarantined money. Add a synchronized snapshot method on Wallet that returns balance, hold and version together, or read the version first so any later change fails the check.",
+        level: "staff",
+      },
+      {
+        question: "Wallet balances are doubles. What goes wrong, and what changes if you switch to long minor units?",
+        answer: "Repeated additions of values such as 0.1 drift, and BalanceReconciler.reconcile hides that drift behind its 0.001 tolerance, so a real bug of a fraction of a cent passes the audit. Switch balance, heldAmount and LedgerEntry.amount to long cents. compareAndSwapBalance then compares exact integers, and reconcile can require equality. The change touches Wallet, FraudHoldService and every caller that passes dollars, so add one conversion at the API edge. Currency is also never compared between two wallets.",
+        level: "staff",
+      },
+      {
+        question: "What input does transfer accept that it should not?",
+        answer: "It never validates the amount. A negative amount passes the check that available funds are at least the amount, and the swaps then move money from the receiver to the sender, with no permission from the receiver. A zero amount adds a ledger entry for nothing. Reject amounts at or below zero at the top of transfer. Also note that insufficient funds throws IllegalArgumentException while every other rejection returns false, so callers must handle both signals unless you unify them.",
+        level: "senior",
+      },
+      {
+        question: "Give holds an expiry and a capture step. What in the current classes blocks you?",
+        answer: "FraudHoldService works on a single heldAmount number with no hold id, so a release only knows an amount and can free money that belongs to a different hold. Add a Hold record with id, amount and expiry, stored per wallet, and have releaseHold take the id. Capture must lower heldAmount and balance in one step, but compareAndSwapBalance and compareAndSwapHold each change one field, so add a third method on Wallet that changes both under one version bump.",
+        level: "senior",
+      },
+      {
+        question: "How do you test retry exhaustion and conservation of money without waiting on sleeps?",
+        answer: "For conservation, start two wallets with 10000, release threads from a latch to move one unit each way, then assert the sum is 20000, ledger size equals the success count, and reconcile passes, with a timeout to catch a deadlock. For exhaustion, subclass Wallet so getVersion returns a new value on every call. The re check under the locks then always fails, transfer returns false after MAX_OCC_RETRIES, and the test asserts balances and ledger are unchanged. Extract the sleep so the test does not wait.",
+        level: "senior",
+      },
+      {
+        question: "One hot wallet, such as the escrow account, is the source for 50 concurrent transfers. What happens?",
+        answer: "Each thread takes a snapshot and then races for the version re check. Only one wins per round, and the rest sleep 10 to 24 milliseconds and retry. A thread that loses five times returns false even though funds are fine, and the caller cannot tell that from a suspended wallet or a self transfer. Return a result enum with a retryable code. For a known hot wallet, skip OCC and take the ordered locks around the whole read and write, which turns waiting into a queue.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Digital Wallet (Advanced)",
   order: 92,
   sections: [

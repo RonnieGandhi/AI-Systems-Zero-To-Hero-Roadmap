@@ -65,6 +65,10 @@ class PinVerifiedState implements ATMState {
     @Override public void enterPin(ATMMachine atm, String pin) { System.out.println("[ATM ERROR] PIN already verified."); }
     @Override
     public void withdraw(ATMMachine atm, int amount) {
+        if (amount <= 0) {
+            System.out.println("[ATM ERROR] Withdrawal amount must be positive.");
+            return;
+        }
         atm.setState(new DispensingState());
         System.out.println("[ATM State] Processing withdrawal of $" + amount + "...");
         atm.dispenseCash(amount);
@@ -282,10 +286,11 @@ public class Main {
         
         atm.insertCard("1234-5678");
         atm.enterPin("4321");
-        atm.withdraw(280); // Should dispense 2x$100, 1x$50, 1x$20 = $270 + $10 fails if denomination is 20/50/100 only! Wait, 280: 2x100 + 1x50 + 1x20 = 270 (10 left - fail)
-        
-        // Let's retry with a multiple of 20/50/100
-        atm.withdraw(290); // 2x100, 1x50, 2x20 = 290! Dispenses successfully.
+        // Greedy picks 2x100, 1x50, 1x20 and is left with 10, so this fails and the debit is credited back.
+        atm.withdraw(280);
+
+        // 2x100, 1x50, 2x20 covers 290 exactly, so this dispenses successfully.
+        atm.withdraw(290);
         
         System.out.println("Final Account Balance: $" + acc.getBalance());
     }
@@ -339,6 +344,10 @@ export class PinVerifiedState implements ATMState {
   insertCard(): void { console.log("[ATM ERROR] Card already inside."); }
   enterPin(): void { console.log("[ATM ERROR] PIN already verified."); }
   withdraw(atm: ATMMachine, amount: number): void {
+    if (amount <= 0) {
+      console.log("[ATM ERROR] Withdrawal amount must be positive.");
+      return;
+    }
     atm.setState(new DispensingState());
     console.log(\`[ATM State] Processing withdrawal of $\${amount}...\`);
     atm.dispenseCash(amount);
@@ -580,6 +589,9 @@ class PinVerifiedState(ATMState):
     def insert_card(self, atm, account_number: str): print("[ATM ERROR] Card already inside.")
     def enter_pin(self, atm, pin: str): print("[ATM ERROR] PIN already verified.")
     def withdraw(self, atm, amount: int):
+        if amount <= 0:
+            print("[ATM ERROR] Withdrawal amount must be positive.")
+            return
         atm.state = DispensingState()
         print(f"[ATM State] Processing withdrawal of \${amount}...")
         atm.dispense_cash(amount)
@@ -676,7 +688,9 @@ class ATMMachine:
         self.active_account = None
         self.dispenser = CashDispenser()
         self.accounts = {}
-        self._lock = threading.Lock()
+        # Reentrant: a wrong PIN calls cancel() from inside enter_pin(), which re-acquires
+        # this lock. Java's ReentrantLock behaves the same way.
+        self._lock = threading.RLock()
 
     def register_account(self, acc: Account):
         self.accounts[acc.account_number] = acc
@@ -742,14 +756,58 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "State", where: "Idle, CardInserted, PinVerified and Dispensing states reject out-of-order calls such as withdraw before PIN." },
-      { pattern: "Chain of Responsibility", where: "`NoteDispenser` handlers for 100, 50 and 20 notes each take what fits and pass the remainder down." },
+      { pattern: "Chain of Responsibility", where: "`NoteDispenser` handlers for 100, 50 and 20 notes each take what fits and pass the remainder to the next handler." },
     ],
     keyIdea: "Debit first, then dispense. `Account.debit()` checks and subtracts in one lock, then `CashDispenser.dispense()` runs the chain from the highest note down. Stock is only reduced if the remainder reaches zero, otherwise the balance is credited back.",
     hazard: "Overselling a balance or the note stock under concurrent withdrawals, or charging for cash never given. `Account` and `CashDispenser` each hold their own `ReentrantLock`, and a failed dispense calls `credit()`.",
     extensions: [
-      "Add a 500 note by inserting one more `NoteDispenser` into the chain, with no edits to the others.",
+      "Add a 500 note by inserting one more `NoteDispenser` into the chain, with no edits to the other handlers.",
       "Lock the card after three wrong PINs by counting attempts in `CardInsertedState`.",
       "Replace the greedy pass with a bounded change-making search when awkward stock makes greedy fail.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why debit the account before dispensing cash and not after?",
+        answer: "ATMMachine.dispenseCash calls Account.debit first, which checks and subtracts under the account lock. If the money were taken after the cash left, two terminals could both pass a balance check and both hand out notes. With debit first, the worst case is charging for cash that never came out, and the code repairs that with Account.credit when CashDispenser.dispense returns false. The cost is a short window where the balance is too low.",
+        level: "senior",
+      },
+      {
+        question: "Lock the card after three wrong PINs. Where does that go?",
+        answer: "In CardInsertedState.enterPin today, one wrong PIN calls atm.cancel and the session ends, so there is no memory between sessions. I would add a failed attempt counter on Account, increment it on a wrong PIN, reset it on success, and refuse to leave Idle when it reaches three. The counter must live on Account, not in the state object, because IdleState creates a new CardInsertedState on every insert.",
+        level: "senior",
+      },
+      {
+        question: "Add a 500 dollar note. What changes?",
+        answer: "In the CashDispenser constructor, add an inventory entry for 500, create one more NoteDispenser, and link it in front of the 100 handler with setNext. NoteDispenser itself takes the denomination as a constructor argument and needs no edit, and neither do the states or ATMMachine. The one hand edit is the chain wiring order, which must stay highest to lowest or the greedy pass will waste large notes on small steps.",
+        level: "senior",
+      },
+      {
+        question: "The driver asks for 280 and the dispense fails even though 2 hundreds and 4 twenties make it. Why, and how would you fix it?",
+        answer: "The chain is greedy. NoteDispenser(100) takes 2, NoteDispenser(50) takes 1, NoteDispenser(20) takes 1, and the remaining 10 cannot be paid, so CashDispenser.dispense returns false and Account.credit restores the balance. Greedy never backs up. I would replace the chain pass with a bounded search over note counts inside CashDispenser, still under its lock, trading simple code and O(1) steps for a small search cost.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the failure path where the debit succeeds but the dispense fails?",
+        answer: "Build ATMMachine with a registered Account, insert card, enter PIN, then withdraw 280. Assert getBalance is back to the starting value and that the state is PinVerifiedState again, so a second withdraw is accepted. The dispenser is constructed inside ATMMachine, so I would inject a CashDispenser to supply a stub that always fails. Then the test does not depend on the note counts or the greedy rule.",
+        level: "senior",
+      },
+      {
+        question: "What races remain between two terminals that withdraw from the same account at the same time?",
+        answer: "Each terminal has its own ATMMachine and atmLock, so that lock gives no help across terminals. Account.debit holds the account lock for the check and subtraction, so the balance cannot go negative. But a debit and the later dispense are separate lock acquisitions, so a reader on another terminal may see the balance after the debit and before a credit repair. Also each machine has its own CashDispenser inventory, so stock is per machine.",
+        level: "staff",
+      },
+      {
+        question: "The ATM crashes after Account.debit and before the notes are out. What does the current design do and what would you add?",
+        answer: "It loses the transaction. The credit repair only runs when dispense returns false in the same call, and nothing is persisted, so a crash leaves the customer debited with no record. I would write a pending withdrawal record before calling debit, mark it done after the dispenser confirms, and run a reconciliation on restart that credits any record left pending. That needs durable storage that this in-memory blueprint does not have.",
+        level: "staff",
+      },
+      {
+        question: "Why a State pattern with four state classes and not an enum and a switch in ATMMachine?",
+        answer: "Each of IdleState, CardInsertedState, PinVerifiedState and DispensingState answers insertCard, enterPin, withdraw and cancel in its own way, so the rules for a state sit in one class and a bad call is rejected there. A switch would put all of those branches into ATMMachine and grow with every new step, such as a card locked state. The cost is many small classes, and a new state object is allocated on each transition.",
+        level: "staff",
+      },
     ],
   },
   title: "ATM Machine",
@@ -773,7 +831,8 @@ export const content: ProblemContent = {
           <section>
             <h3>Explicit Boundaries (Out-of-Scope)</h3>
             <ul>
-              <li><strong>No Physical Mechanical Hardware Control</strong>: Rollout ignores thermal slip printer APIs, magnetic strip reads, or physical deposit vaults.</li>
+              <li><strong>No Physical Mechanical Hardware Control</strong>: Rollout ignores thermal slip printer APIs, magnetic strip reads and physical deposit vaults.</li>
+              <li><strong>No Deposits or Balance Screens</strong>: The blueprint implements card, PIN and withdrawal flows only, and <code>Account.credit</code> is used just for refunds.</li>
               <li><strong>No Central Network Routing Broker</strong>: Assumes direct secure loop connections to bank accounts.</li>
             </ul>
           </section>
@@ -786,7 +845,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The machine is the state context: it delegates every action to the current ATM state, debits accounts, and asks the dispenser for cash. The dispenser runs a chain of note handlers from the highest denomination down, and each account guards its own balance. Every field and method mirrors the code blueprint.</p>
+          <p>The machine is the state context: it delegates every action to the current ATM state, debits accounts, and asks the dispenser for cash. The dispenser runs a chain of note handlers from the highest denomination down, and each account guards its own balance. The diagram shows the main fields and methods of the code blueprint.</p>
           <AsciiDiagram diagram={`
 ATM Machine  ·  UML Class Diagram
 ====================================================================================================
@@ -831,9 +890,9 @@ ATM Machine  ·  UML Class Diagram
              ┌────┴──────┐    ┌───────────┴───────┐    ┌───────────┴──────┐    ┌───────────┴─────┐
              │ IdleState │    │ CardInsertedState │    │ PinVerifiedState │    │ DispensingState │
              ├───────────┤    ├───────────────────┤    ├──────────────────┤    ├─────────────────┤
-             └───────────┘    └───────────────────┘    └────────────┬─────┘    └─────────────────┘
-                                                                    │ runs chain
-                                                                    ▼
+             └───────────┘    └───────────────────┘    └──────────────────┘    └─────────────────┘
+
+  CashDispenser.chain points at the first NoteDispenser (the $100 handler).
                                                   ┌──────────────────────────────────┐
                                                   │           «interface»            │
                                                   │        CashDispenseChain         │
@@ -878,7 +937,7 @@ ATM Machine  ·  UML Class Diagram
               Encapsulating state rules protects internal logic from illegal API triggers by delegating state actions to concrete classes.
             </li>
             <li><strong>Chain of Responsibility Pattern</strong>:
-              ATM banknote dispensing uses note denomination links ($100 -&gt; $50 -&gt; $20) to recursively compute banknote distribution.
+              ATM banknote dispensing links one handler per denomination, from $100 down to $50 and then $20, and each handler recursively passes the remainder to the next to compute the note distribution.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
               <code>CashDispenser</code> manages physical money notes inventory. <code>Account</code> encapsulates user funds. <code>ATMMachine</code> handles overall user sessions.
@@ -923,13 +982,13 @@ ATM Machine  ·  UML Class Diagram
           <ol>
             <li>Client inserts card, transitioning context to <code>CARD_INSERTED</code>.</li>
             <li>User submits PIN, transitioning state to <code>PIN_VERIFIED</code> upon validation match.</li>
-            <li>User invokes cash request: <code>withdraw(amount)</code>:
+            <li>User invokes <code>withdraw(amount)</code>. A non-positive amount is rejected, otherwise the state moves to <code>DISPENSING</code>:
               <ol type="a">
-                <li>Acquire exclusive account lock.</li>
+                <li>The machine-level lock already serializes the session, then the account lock is taken for the debit.</li>
                 <li>Verify balance: <code>balance &gt;= amount</code>.</li>
-                <li>Deduct funds locally (debit phase 1).</li>
+                <li>Deduct funds (debit phase 1). If the balance is too low, report insufficient funds and return to <code>PIN_VERIFIED</code>.</li>
                 <li>Acquire exclusive CashDispenser inventory lock.</li>
-                <li>Check note combinations using Chain of Responsibility. If match fails, restore balance immediately (debit rollback) and return.</li>
+                <li>Check note combinations using Chain of Responsibility. If it fails, credit the balance back immediately (debit rollback) and return to <code>PIN_VERIFIED</code>.</li>
                 <li>If notes are dispensed successfully, eject card and reset back to <code>IDLE</code>.</li>
               </ol>
             </li>
@@ -944,11 +1003,13 @@ ATM Machine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            The critical concurrency vulnerability occurs when multiple online requests (e.g. online transfers and local ATM withdrawals) attempt to modify the same account simultaneously:
+            The critical concurrency risk is two threads touching the same account or the same note stock at once, for example two terminals withdrawing from one account or two withdrawals competing for the last notes:
           </p>
           <ul>
-            <li><strong>Strict Synchronized Account Mutexes</strong>: Wrap balance adjustments inside localized synchronized locks to isolate multi-thread writes.</li>
-            <li><strong>Dispenser Mutex Isolation</strong>: Note inventory updates run under dedicated monitors, preventing thread-level double allocation.</li>
+            <li><strong>Per-Account Lock</strong>: <code>debit</code>, <code>credit</code> and <code>getBalance</code> run under the account&rsquo;s own lock, so the balance check and subtraction are one atomic step.</li>
+            <li><strong>Dispenser Lock</strong>: the chain plan and the inventory update run under one dedicated lock, which prevents double allocation of notes.</li>
+            <li><strong>Machine Lock</strong>: every ATM action takes <code>atmLock</code>, which is reentrant so a wrong PIN can call <code>cancel()</code> from inside <code>enterPin()</code>. Python uses an <code>RLock</code> for the same reason.</li>
+            <li><strong>Known limitation</strong>: the debit and the dispense are separate lock acquisitions, so consistency relies on the compensating credit. The TypeScript blueprint has no locks because it runs on a single-threaded event loop.</li>
           </ul>
         </div>
       ),
@@ -959,7 +1020,7 @@ ATM Machine  ·  UML Class Diagram
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing ATM state control, chained note dispensing, and transaction safety in Java, TypeScript, and Python.</p>
+          <p>Practical reference designs showing ATM state control, chained note dispensing and transaction safety in Java, TypeScript and Python.</p>
           <CodeTabs
             java={javaCode}
             typescript={typescriptCode}

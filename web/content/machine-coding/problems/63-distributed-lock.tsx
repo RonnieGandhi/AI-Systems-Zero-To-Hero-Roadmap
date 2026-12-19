@@ -666,6 +666,50 @@ export const content: ProblemContent = {
       "Add a shared read mode with many holders and one exclusive writer.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why not let the client check that its lease is still valid and then write, instead of fencing tokens?",
+        answer: "Because the check and the write are two steps and the client can pause between them. Client A sees time left on its lease, hits a long garbage collection pause, and wakes after DistributedLock gave the lock to client B. A's write still goes out. FencingTokenValidator.validateAndWrite fixes this at the resource, since it remembers the highest token and rejects A's older one atomically inside resourceTokens.compute. The cost is that the protected resource must cooperate and store a token per resource id. A lock service alone can never close this gap.",
+        level: "senior",
+      },
+      {
+        question: "A client acquires the same lock twice, then its lease expires before anyone else asks. What does a third acquire return?",
+        answer: "The first two calls give the same token and reentrancyCount reaches 2. After expiry, tryAcquire sees leaseExpiryTime < now and takes the first branch even for the same client. It resets reentrancyCount to 1 and issues a new token, even though no one else held the lock. That is safe because the older token is now stale at the resource, but the client loses its nesting depth. Its two later releases would then return true for the first and false for the second.",
+        level: "senior",
+      },
+      {
+        question: "How do you test lease expiry without the demo's Thread.sleep(200)?",
+        answer: "DistributedLock.tryAcquire, tryRenew and tryRelease take the time as an argument, so a test can use a plain long and no clock at all. Acquire as client A at now 0 with ttl 100 and expect token 1. Acquire as client B at now 100 and expect -1, since the lease is only expired when leaseExpiryTime < now. At now 101 B gets token 2, and tryRenew for A at 101 returns false. The only seam to add is a Clock in DistributedLockManager, which still calls System.currentTimeMillis in acquireLock and renewLock.",
+        level: "senior",
+      },
+      {
+        question: "Client 3 waits on client 4, then gives up and never retries. What does the wait for graph do next?",
+        answer: "The edge from client 3 to client 4 stays. clearWaits runs only after that same client successfully acquires something, and removeWaitRelation runs only on a detected cycle. A later request where client 4 waits on client 3 would then throw a false deadlock error, even though client 3 no longer waits. Also detectDeadlock scans every node in the graph on each failed acquire, not just the new waiter. I would add a timestamp to each edge and expire old ones, and start the search from the new waiter only.",
+        level: "senior",
+      },
+      {
+        question: "The same holder does two writes inside one lease with the same token. What does FencingTokenValidator do?",
+        answer: "It accepts the first and rejects the second. validateAndWrite accepts only incomingFencingToken > currentToken, and a holder keeps the same token for the whole lease, including reentrant acquires. A holder doing several writes would see its own later writes rejected as stale. To allow that, change the test to accept equal tokens and reject only lower ones. That is safe because each grant has a unique token, so equal means the same holder. The cost is that a retried duplicate write from the same holder also passes, so the resource must be idempotent.",
+        level: "staff",
+      },
+      {
+        question: "Fencing counters live inside each DistributedLock. What breaks when the manager restarts or two locks guard one resource?",
+        answer: "fencingTokenCounter is an in memory AtomicLong per lock that starts at 0. After a restart the next grant returns token 1, but a resource that already accepted token 57 now rejects the new legitimate holder as stale. Tokens from two different locks are also not comparable, so a resource guarded by both sees an arbitrary order. The fix is a durable counter, written before a token is returned, and one counter per protected resource, not per lock. The cost is a synchronous write on every new grant.",
+        level: "staff",
+      },
+      {
+        question: "You must run this lock service on three nodes. What in DistributedLockManager has to change?",
+        answer: "lockStore and every DistributedLock are plain memory in one process, and the internalLock only serializes threads in that process. With three nodes, two could grant the same lock. Make one leader the only grantor and replicate each state change by consensus, or move the state to a store with atomic operations such as a Lua script that does the tryAcquire logic and an increment for the token. Leases then rely on one clock, the leader's. The cost is a network hop per call and a pause in grants during leader failover.",
+        level: "staff",
+      },
+      {
+        question: "acquireLock returns -1 and the caller must poll. How would you hand the lock to waiters in order?",
+        answer: "Today a loser gets -1, records a wait edge, and must retry on its own, so a client that polls often can starve others. Add a FIFO queue of waiting client ids inside DistributedLock. tryRelease would pop the head and call the grant path for it, and the lease would start only when that client claims it. The wait for graph still works because the queue gives the same holder edges. The cost is more state to expire, since a waiter that vanished would otherwise block everyone behind it, so each queue entry also needs a timeout.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Distributed Lock Manager",
   order: 63,
   sections: [
@@ -775,7 +819,7 @@ Distributed Lock Manager  ·  UML Class Diagram
           <p>When a client must wait for a lock held by another, the manager records the edge in a wait-for graph and runs a depth-first cycle search before actually blocking. If adding the edge would close a cycle, the request is aborted instead of deadlocking. Detecting at the moment of the wait means the system never enters an unrecoverable state rather than trying to escape one later.</p>
           <ol>
             <li>Grant the lock with a bounded lease and a strictly increasing token.</li>
-            <li>Renew before expiry; otherwise the lease frees the lock.</li>
+            <li>Renew before expiry, otherwise the lease frees the lock.</li>
             <li>Reject any resource write whose token is below the last accepted one.</li>
             <li>Before blocking on a held lock, add the wait edge and abort on a cycle.</li>
           </ol>

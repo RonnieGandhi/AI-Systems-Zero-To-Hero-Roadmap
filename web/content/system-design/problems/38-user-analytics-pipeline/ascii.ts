@@ -31,12 +31,12 @@ export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────────────────────────┐
 │                          KAFKA EVENT BACKBONE (REGIONAL)                                   │
 │                                                                                            │
-│  raw_events        site_id key. Hot tenants selectively salt with stable client hash.      │
-│  enriched_events   validated and enriched event payloads                                   │
+│  enriched_events   site_id key, 128 partitions, 3 day retention. Hot tenants salted.       │
+│                    hot  = partition above 10 MB/s, salted into 8 sub-keys                  │
 │  session_events    optional Flink sessionized output                                       │
 │  deletion_requests tenant scoped erasure requests                                          │
 │                                                                                            │
-│  RF=3 • min ISR=2 • acks=all • idempotent producer • Schema Registry checks • DLQ          │
+│  RF=3 • min ISR=2 • acks=all • idempotent producer • Schema Registry • events-dlq          │
 │  (site_id, event_id) deduplication within the replay horizon                               │
 └──────────────────────────────────────────────┬─────────────────────────────────────────────┘
                                                │
@@ -48,9 +48,9 @@ export const architectureAscii = `
 │ S3 LAKE WRITER             │     │ REAL TIME FLINK           │     │ ALERT PIPELINE       │
 │ • Kafka → Parquet          │     │ • Active users: 1m HLL    │     │ • Error rate >5%     │
 │ • Time + site bucket       │     │ • Events/sec: 10s / 1s    │     │ • Zero events >10m   │
-│ • 128 to 256 MB targets    │     │   sliding window          │     │ • Anomaly detection  │
-│ • Durable raw/enriched     │     │ • Top pages: 1m event     │     │ → PagerDuty / Slack  │
-│   event archive            │     │   time window             │     │                      │
+│ • Roll files every 5 min   │     │   sliding window          │     │ • Anomaly detection  │
+│ • Durable enriched         │     │ • Top pages: 1m window    │     │ → PagerDuty / Slack  │
+│   event archive            │     │   (processing time)       │     │                      │
 └──────────────┬─────────────┘     └─────────────┬─────────────┘     └──────────────────────┘
                │                                 │
                ▼                                 ▼
@@ -67,12 +67,12 @@ export const architectureAscii = `
                ▼                                 │
 ┌────────────────────────────┐                   │
 │ SPARK BATCH ETL (HOURLY)   │                   │
-│ • Read S3 Parquet          │                   │
+│ • Read S3, hours H-2 to H  │                   │
 │ • Sessionize by site_id +  │                   │
 │   client_id, 30m inactivity│                   │
 │ • Funnels + cohort retain. │                   │
 │ • Daily OLAP rollups       │                   │
-│ • Compact 128 to 256 MB    │                   │
+│ • Dedupe, load ClickHouse  │                   │
 └──────────────┬─────────────┘                   │
                │                                 │
                ▼                                 ▼
@@ -124,10 +124,10 @@ export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────────────────────────┐
 │                             EVENT TIME + RECOVERY                                          │
 │  • timestamp_ms is client event time                                                       │
-│  • 5 min bounded out of order tolerance + configured allowed lateness                      │
+│  • Sessions: event time, 5 min out-of-order tolerance + allowed lateness                   │
 │  • event_id deduplication uses (site_id, event_id) within the replay horizon               │
 │  • Flink state checkpoints to S3 every 60s                                                 │
-│  • Late events are restitched by hourly Spark jobs                                         │
+│  • Late events are restitched by hourly Spark (starts at H+5 min)                          │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 
 ┌────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -139,7 +139,7 @@ export const architectureAscii = `
 
 ┌────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                  SCALE CONTEXT                                             │
-│  100B events/day • ~1.2M events/sec design rate • 600 MB/s ingress                         │
-│  50 TB/day planning figure • ~4.5 PB raw retention / 90 days • batch reports <4h           │
+│  100B events/day • ~1.2M events/sec design rate • 600 MB/s ingress • 3x peak               │
+│  50 TB/day planning figure • ~4.5 PB uncompressed / 90 days (~0.9 PB Parquet)              │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 `;

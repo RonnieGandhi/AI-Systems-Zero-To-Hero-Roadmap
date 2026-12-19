@@ -165,7 +165,7 @@ export const content: ConceptContent = {
             <li><strong>Append-only writes</strong>: Samples are inserted and rarely updated in place.</li>
             <li><strong>Compression</strong>: Delta encoding and Gorilla-style algorithms exploit sequential timestamps.</li>
             <li><strong>Retention policies</strong>: Raw data for 7 to 15 days, and aggregated data for months or years at coarser resolution.</li>
-            <li><strong>Pull against push</strong>: Prometheus pulls from /metrics endpoints, while InfluxDB and M3 use push ingest (Telegraf, remote write). M3 (Uber) shards time series across nodes with embedded etcd, which is worth a mention when the interviewer asks about Prometheus at multi-million-series scale.</li>
+            <li><strong>Pull against push</strong>: Prometheus pulls from /metrics endpoints, while InfluxDB and M3 use push ingest (Telegraf, remote write). M3 (Uber) shards time series across nodes and uses etcd for cluster topology, which is worth a mention when the interviewer asks about Prometheus at multi-million-series scale.</li>
           </ul>
         </div>
       ),
@@ -263,7 +263,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Compression: delta and Gorilla encoding</h3>
-          <p className="text-sm">Adjacent samples in a time series are often similar. Delta encoding stores the difference from the previous value instead of the full float. Timestamps with fixed scrape intervals compress further with delta-of-delta, so if every point is 15s apart you store one constant. Facebook&apos;s Gorilla paper applies XOR compression to floats, where similar values share leading zero bits, achieving roughly 1 to 2 bytes per sample in practice.</p>
+          <p className="text-sm">Adjacent samples in a time series are often similar. Delta encoding stores the difference from the previous value instead of the full float. Timestamps with fixed scrape intervals compress further with delta-of-delta, so if every point is exactly 15s apart the delta-of-delta is zero and costs a single bit. Facebook&apos;s Gorilla paper applies XOR compression to floats, where similar consecutive values produce XOR results with long runs of leading and trailing zero bits that need not be stored. The paper reports an average of about 1.37 bytes per sample on Facebook&apos;s production data, so 1 to 2 bytes is a reasonable planning figure and real data with noisy values compresses worse.</p>
 
           <h3>Rollup Tier Design</h3>
           <p className="text-sm">Production systems rarely keep raw 1-second resolution forever. A typical tier ladder:</p>
@@ -277,7 +277,7 @@ Rollup 3 (1d avg/max)     retain 5+ years    cold archive (Parquet)`} />
           <p className="text-sm">Prometheus scrapes HTTP <code>/metrics</code> endpoints on a fixed interval (typically 15s). This gives uniform sampling and service discovery integration. Short-lived batch jobs cannot be scraped, so they push to a <strong>Pushgateway</strong>, which Prometheus then scrapes. The interview pitfall is that pushing every sample from every pod creates a single point of failure, so pull is preferred for long-running services.</p>
 
           <h3>Histograms and Percentile Estimation</h3>
-          <p className="text-sm">Storing every request latency as a raw sample is expensive at billions of QPS. Histograms bucket values (<code>le=0.1</code>, <code>le=0.5</code>, <code>le=1.0</code> seconds) and increment counters per bucket. Percentiles are estimated from cumulative bucket counts, which is not exact but is stable under load. Choose bucket boundaries to match SLO thresholds (for example, 100ms, 300ms, and 1s for API latency).</p>
+          <p className="text-sm">Storing every request latency as a raw sample is expensive at high request rates. Histograms bucket values (<code>le=0.1</code>, <code>le=0.5</code>, <code>le=1.0</code> seconds) and increment counters per bucket. Percentiles are estimated from cumulative bucket counts, which is not exact but is stable under load. Choose bucket boundaries to match SLO thresholds (for example, 100ms, 300ms, and 1s for API latency).</p>
 
           <h3>TSDB vs Columnar Warehouse vs Search Index</h3>
           <ul className="list-disc pl-4 text-xs space-y-1">

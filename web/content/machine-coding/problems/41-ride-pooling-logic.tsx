@@ -79,10 +79,10 @@ class SegmentBasedFareSplitStrategy implements FareSplittingStrategy {
     @Override
     public Map<String, Double> calculateFareSplits(PooledRoute route, double baseRatePerKm) {
         List<Stop> stops = route.getStops();
-        Map<String, Double> finalFares = new HashMap<>();
+        Map<String, Double> finalFares = new LinkedHashMap<>();
         if (stops.size() < 2) return finalFares;
 
-        Set<String> activeRiders = new HashSet<>();
+        Set<String> activeRiders = new LinkedHashSet<>();
         Location currentPos = stops.get(0).getLocation();
 
         for (int i = 0; i < stops.size(); i++) {
@@ -102,6 +102,7 @@ class SegmentBasedFareSplitStrategy implements FareSplittingStrategy {
                 currentPos = nextPos;
             }
 
+            if (stop.getRiderId().equals("DRIVER")) continue; // the driver never pays a share
             if (stop.getType() == StopType.PICKUP) {
                 activeRiders.add(stop.getRiderId());
             } else {
@@ -116,7 +117,7 @@ class PooledRoute {
     private final String driverId;
     private final int capacity;
     private final List<Stop> stops = new ArrayList<>();
-    private final Map<String, RideRequest> riderRequests = new HashMap<>();
+    private final Map<String, RideRequest> riderRequests = new LinkedHashMap<>();
 
     public PooledRoute(String driverId, int capacity, Location startLocation) {
         this.driverId = driverId;
@@ -351,6 +352,7 @@ export class SegmentBasedFareSplitStrategy implements FareSplittingStrategy {
         currentPos = nextPos;
       }
 
+      if (stop.riderId === "DRIVER") continue; // the driver never pays a share
       if (stop.type === StopType.PICKUP) {
         activeRiders.add(stop.riderId);
       } else {
@@ -540,7 +542,7 @@ class SegmentBasedFareSplitStrategy(FareSplittingStrategy):
         if len(stops) < 2:
             return final_fares
 
-        active_riders = set()
+        active_riders = {}  # dict used as an insertion-ordered set for deterministic output
         current_pos = stops[0].location
 
         for i, stop in enumerate(stops):
@@ -555,10 +557,12 @@ class SegmentBasedFareSplitStrategy(FareSplittingStrategy):
                         final_fares[rider] = final_fares.get(rider, 0.0) + split_cost
                 current_pos = next_pos
 
+            if stop.rider_id == "DRIVER":
+                continue  # the driver never pays a share
             if stop.type == StopType.PICKUP:
-                active_riders.add(stop.rider_id)
+                active_riders[stop.rider_id] = True
             else:
-                active_riders.discard(stop.rider_id)
+                active_riders.pop(stop.rider_id, None)
 
         return final_fares
 
@@ -717,11 +721,55 @@ export const content: ProblemContent = {
       { pattern: "Single Responsibility", where: "`RideRequest` holds rider limits, `Stop` holds location state and `PooledRoute` coordinates insertions." },
     ],
     keyIdea: "`tryInsertRider()` tries every pickup index and every later dropoff index, keeps only orderings that pass the capacity and per-rider detour checks, and commits the shortest total distance. Fares split per leg among riders on board.",
-    hazard: "Two riders racing for the last seat. Each candidate is tested on a copy, `testStops`, and `matchRider()` holds a `ReentrantLock`, so only the final commit mutates the route's `stops`.",
+    hazard: "Two riders racing for the last seat. `matchRider()` holds a `ReentrantLock` across the whole search and commit. Each candidate is tested on a copy, `testStops`, so only the final commit mutates `stops`.",
     extensions: [
       "Compare the best insertion across all `activeRoutes` instead of taking the first route that accepts.",
       "Replace brute-force position pairs with a cheapest-insertion heuristic for long routes.",
       "Add a distance-proportional `FareSplittingStrategy` and compare each rider's fare.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does tryInsertRider build a testStops copy for every candidate?",
+        answer: "A candidate ordering may break capacity or a detour limit, and the real stops list must not hold a half valid route. So each pickup and dropoff pair is inserted into a fresh ArrayList, validated by isValidRoute, and only the best pair by distance is committed to stops. The cost is a copy and a full validation for each of the roughly n squared pairs, so one insertion costs about n cubed. That is fine for a car with a few riders.",
+        level: "senior",
+      },
+      {
+        question: "The loops use j starting at i and add the dropoff at j + 1. How does this keep the order valid?",
+        answer: "The pickup goes in at index i first, then the dropoff goes in at j + 1, which is at least i + 1. So the dropoff always lands after its own pickup, and both can be at adjacent positions. Starting i at 1 keeps the driver's start stop first. Existing stops keep their relative order, so earlier riders are never reordered. That is why the search is a restricted greedy insertion and not a full re optimization of the route.",
+        level: "senior",
+      },
+      {
+        question: "Two requests arrive at once for the last seat. How does the code prevent a double booking?",
+        answer: "RideMatchingManager.matchRider holds one ReentrantLock across the scan over activeRoutes and the commit inside tryInsertRider. The second request therefore sees the first rider's stops and fails the capacity test in isValidRoute. The gap is that PooledRoute has no lock of its own and getStops returns the live list. Any code that calls tryInsertRider directly, or that reads stops for fare splitting while a match runs, is not protected.",
+        level: "senior",
+      },
+      {
+        question: "One global lock serializes every match in the city. How do you scale it?",
+        answer: "Partition routes by region, and keep one lock and one route list per region, so matchRider only locks the region of the pickup. Inside a region, locking each PooledRoute while testing it also works, because a request only mutates one route at a time. The risk is a rider near a region border who is matched in two places, so the claim of the rider id must be a single atomic step. Also the first accepting route wins, so routes need a cheap distance prefilter.",
+        level: "staff",
+      },
+      {
+        question: "Matchmaking takes the first route that accepts. How do you pick the best route instead?",
+        answer: "In matchRider, call a new method on PooledRoute that returns the best insertion cost without committing, such as a quote with the pair of indexes. Collect quotes from all routes, then commit on the cheapest route. Under the same lock nothing changes between quote and commit, so no re validation is needed. If you move to per route locks, you must re run isValidRoute at commit time. The cost is scanning every route for every rider.",
+        level: "staff",
+      },
+      {
+        question: "What does SegmentBasedFareSplitStrategy charge, and what does it ignore?",
+        answer: "It walks the stops, takes each leg distance times baseRatePerKm, and splits that leg equally among the riders on board in activeRiders. Riders pay only for legs where they were in the car. The first leg from the driver's start to the first pickup has nobody on board, so it is charged to nobody, which is the driver's empty distance. A rider sharing every leg alone pays the full direct price. A distance weighted strategy would be a new FareSplittingStrategy.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the detour limit and capacity paths with exact numbers?",
+        answer: "Use points on a straight line so Location.distanceTo is easy to compute by hand. Build a PooledRoute with capacity 1 and insert two overlapping riders, then assert the second tryInsertRider returns false and stops is unchanged. For detour, give a rider maxDetourFactor of 1.0 and an existing rider whose path must bend, and assert the match is refused. Fare tests compare splits against hand computed leg costs, and the total must equal the route distance after the empty first leg.",
+        level: "senior",
+      },
+      {
+        question: "A rider cancels after matching, or the route runs live. What breaks in this model?",
+        answer: "PooledRoute only grows. There is no remove method, so a cancel needs to delete both Stop objects and the entry in riderRequests, then re check nothing else. Removing stops only shortens other riders' trips, so detour limits still hold. But a route in progress needs a cursor for the stops already served, otherwise tryInsertRider could insert a pickup behind the car. I would add a current index and start the loops there.",
+        level: "staff",
+      },
     ],
   },
   title: "Ride Pooling Logic",
@@ -745,7 +793,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Explicit Boundaries (Out-of-Scope)</h3>
             <ul>
-              <li><strong>No Real-World Map Engines (OSM/Google Maps)</strong>: Excludes live traffic updates, turn-by-turn navigation data, or OpenStreetMap integrations; uses simplified 2D Cartesian spatial coordinates.</li>
+              <li><strong>No Real-World Map Engines (OSM/Google Maps)</strong>: Excludes live traffic updates, turn-by-turn navigation data and OpenStreetMap integrations. The code uses simplified 2D Cartesian coordinates instead.</li>
               <li><strong>No Passenger Driver Churn Predictors</strong>: Does not predict driver cancellations or rider churn patterns.</li>
             </ul>
           </section>
@@ -838,12 +886,13 @@ Ride Pooling Logic  ·  UML Class Diagram
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <p>The design uses one real pattern and one guiding principle, and the code implements both.</p>
           <ul>
             <li><strong>Strategy Pattern (Fare Splits)</strong>:
-              Decoupling fare splitting algorithms (Segment split, Distance Proportional) into separate strategies allows pricing changes without affecting routing models.
+              <code>FareSplittingStrategy</code> is an interface with one implementation today, <code>SegmentBasedFareSplitStrategy</code>. A different pricing rule, such as a distance-proportional split, would be a new class that does not touch the routing code.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>RideRequest</code> holds user details; <code>Stop</code> manages location states; <code>PooledRoute</code> coordinates path insertions.
+              <code>RideRequest</code> holds rider limits, <code>Stop</code> holds a location and a rider, and <code>PooledRoute</code> coordinates path insertions.
             </li>
           </ul>
         </div>
@@ -865,7 +914,7 @@ Ride Pooling Logic  ·  UML Class Diagram
             <li>Commit the surviving arrangement with the shortest total distance.</li>
           </ol>
           <h3>Fair Splitting By Occupancy</h3>
-          <p>The aha moment is that a fair split is computed per segment, not per trip. Sweeping the stops in order, each leg between consecutive stops has a known cost and a known set of riders currently on board. That leg&rsquo;s cost is divided equally among exactly those riders. A rider traveling alone on a leg pays its full cost; a rider sharing a leg pays a fraction. Summing each rider&rsquo;s share across the legs they occupied yields a split that precisely rewards overlap, which is the whole economic point of pooling.</p>
+          <p>The aha moment is that a fair split is computed per segment, not per trip. Sweeping the stops in order, each leg between consecutive stops has a known cost and a known set of riders currently on board. That leg&rsquo;s cost is divided equally among exactly those riders. A rider traveling alone on a leg pays its full cost, while a rider sharing a leg pays a fraction. The driver seed stop is skipped so the driver never counts as a payer. Summing each rider&rsquo;s share across the legs they occupied yields a split that precisely rewards overlap, which is the whole economic point of pooling.</p>
         </div>
       ),
     },
@@ -877,7 +926,7 @@ Ride Pooling Logic  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Rider Insertion Workflow</h3>
           <ol>
-            <li>Rider submits a pooling request: <code>tryInsertRider(riderId, pickup, dropoff)</code>.</li>
+            <li>Rider submits a pooling request: <code>matchRider(request)</code> tries each active route in order and calls <code>tryInsertRider(request)</code> on it.</li>
             <li>Enumerate all possible insertion indices where the pickup precedes the dropoff.</li>
             <li>For each permutation, run a simulated insertion:
               <ol type="a">
@@ -886,7 +935,7 @@ Ride Pooling Logic  ·  UML Class Diagram
               </ol>
             </li>
             <li>Select the permutation that yields the shortest total detour distance.</li>
-            <li>If a valid configuration is found, commit the stop updates; otherwise, reject the pooling request.</li>
+            <li>If a valid configuration is found, commit the stop updates. Otherwise the route rejects the request and the manager tries the next route, returning false if none accepts.</li>
           </ol>
         </div>
       ),
@@ -898,12 +947,13 @@ Ride Pooling Logic  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When multiple riders look for pooling matches simultaneously:
+            Several riders can ask for a match at the same time, so the blueprints protect the routes in these ways.
           </p>
           <ul>
-            <li><strong>Isolated Thread Simulation</strong>: Perform detour simulations on local copies of route arrays to avoid thread conflicts.</li>
-            <li><strong>Synchronized Route Commit Locks</strong>: Lock final route changes to ensure that driver assignments remain consistent and correct.</li>
+            <li><strong>Isolated simulation</strong>: Each candidate insertion is built on a copy of the stop list, so a rejected candidate never touches the real route.</li>
+            <li><strong>One lock around matching</strong>: In Java, <code>matchRider()</code> holds a <code>ReentrantLock</code> for the whole search and commit, so two requests cannot both claim the last seat. The Python manager uses a <code>threading.Lock</code> the same way, and each Python route also has its own lock. The TypeScript blueprint has no lock because a single event loop runs each synchronous call to completion.</li>
           </ul>
+          <p>Known limitations: the Java <code>PooledRoute</code> has no lock of its own, and <code>getStops()</code> returns the live list, so fare calculation or a direct <code>tryInsertRider()</code> call outside the manager is not protected. The manager scans routes one after another and takes the first that accepts, so it is not a global optimum.</p>
         </div>
       ),
     },

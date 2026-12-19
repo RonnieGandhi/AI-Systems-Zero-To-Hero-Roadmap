@@ -14,7 +14,7 @@ const capacityRows = [
   { metric: "Snapshot interval", calculation: "Given: whichever limit is hit first. 10K entries of 200 bytes is only 2 MB, so the entry count fires first unless entries exceed about 10 KB (100 MB ÷ 10K)", value: "Every 10K entries or 100 MB" },
   { metric: "Election timeout (failure detection)", calculation: "Given: randomized per follower so that timers rarely expire together", value: "150 to 300ms (Raft election timeout)" },
   { metric: "Heartbeat interval", calculation: "Given: about a third of the election timeout (50ms against 150ms, 100ms against 300ms), so about three heartbeats fit in one timeout window", value: "50 to 100ms" },
-  { metric: "Failover, detection and election (protocol)", calculation: "Timer expiry (up to 300ms) + one RequestVote round trip, so about 300ms when the vote does not split. A split vote adds another randomized wait of 150 to 300ms. The Raft paper measured a 513ms worst case over 1000 trials in its five server test cluster with a narrower 150 to 200ms range, so about 500ms is a planning figure and not a hard bound", value: "~500ms worst case" },
+  { metric: "Failover, detection and election (protocol)", calculation: "Timer expiry (up to 300ms) + one RequestVote round trip, so about 300ms when the vote does not split. A split vote adds another randomized wait of 150 to 300ms. The Raft paper measured a 513ms worst case over 1000 trials in its five server test cluster with a narrower 150 to 200ms range, so about 500ms is the tuned lab figure. Production systems use longer timeouts (etcd defaults to a 1000ms election timeout with 100ms heartbeats, and randomizes the wait between one and two timeouts), which puts detection alone at about 1 to 2 seconds. The planning figure is therefore a range and not a hard bound", value: "~0.5 to 2s (0.5s tuned like the Raft paper, 1 to 2s at etcd defaults)" },
   { metric: "Failover, client-visible recovery (SLO)", calculation: "Adds client timeouts on the dead leader, leader rediscovery, retry backoff and any extra elections, so it is deliberately far looser than the protocol figure", value: "< 30s" },
 ];
 
@@ -35,8 +35,8 @@ const failoverRows = [
   },
   {
     scenario: "Detection and election (protocol)",
-    measures: "Leader failure until the new leader accepts writes on a healthy network. The timer expires (up to 300ms), one RequestVote round trip wins a majority, and an occasional split vote adds another randomized wait of 150 to 300ms",
-    figure: "~500ms worst case",
+    measures: "Leader failure until the new leader accepts writes on a healthy network. The timer expires (up to 300ms), one RequestVote round trip wins a majority, and an occasional split vote adds another randomized wait. The lower end follows the Raft paper (513ms worst case over 1000 trials with a 150 to 200ms timeout range) and the upper end follows production defaults such as etcd (1000ms election timeout, randomized between one and two timeouts)",
+    figure: "~0.5 to 2s planning range",
   },
   {
     scenario: "Client-visible recovery (SLO)",
@@ -85,8 +85,8 @@ export const content: ProblemContent = {
     kind: "hld",
     archetype: "A replicated state machine over 2f+1 nodes where one leader per term orders a log and a majority quorum makes every commit safe.",
     decisions: [
-      { choice: "Raft over Multi-Paxos as the default", why: "A strong leader and a gap-free log are easier to implement correctly, and etcd, CockroachDB and TiKV all run it." },
-      { choice: "Randomized election timeout of 150 to 300ms", why: "Too short causes false elections on a network hiccup, and too long stretches write unavailability. Detection and election take about 500ms worst case." },
+      { choice: "Raft over Multi-Paxos as the default", why: "A strong leader and a gap-free log are easier to get right, and etcd, CockroachDB and TiKV run it." },
+      { choice: "Randomized election timeout of 150 to 300ms", why: "Too short causes false elections and too long stretches unavailability. Plan for 0.5 to 2s failover (Raft paper: 513ms worst case)." },
       { choice: "Commit once a majority acknowledges AppendEntries", why: "One round trip commits, and any two majorities share a node, so two leaders cannot both win the same term." },
       { choice: "Consistency check on `prev_log_index` and `prev_log_term`", why: "Followers reject mismatches and the leader backtracks, which overwrites uncommitted entries left on a healed minority." },
       { choice: "Joint consensus for membership changes", why: "During `C_old,new` a decision needs a majority of both configs, so two independent majorities never exist mid-change." },
@@ -99,8 +99,8 @@ export const content: ProblemContent = {
     ],
     failures: [
       { what: "Partition splits 5 nodes into 3 and 2", fix: "The 2-node side cannot reach 3 votes so it accepts no writes. On heal it sees the higher term and resyncs from the leader." },
-      { what: "Election storm of continuous re-elections", fix: "Check latency, slow fsyncs and GC pauses, raise the election timeout and enable pre-vote so rejoining nodes stop forcing elections." },
-      { what: "Stale reads from a lease-based leader after clock drift", fix: "Use monotonic clocks with conservative lease timing, or use Read Index so the leader confirms leadership before answering." },
+      { what: "Election storm of continuous re-elections", fix: "Check slow fsyncs and GC pauses, raise the election timeout and enable pre-vote." },
+      { what: "Stale reads from a lease-based leader after clock drift", fix: "Use monotonic clocks with conservative leases, or Read Index so the leader confirms leadership first." },
     ],
     followUps: [
       "How would you add a sixth node to a running 5-node cluster without risking two leaders?",
@@ -121,7 +121,7 @@ export const content: ProblemContent = {
       arch50:
         "Compare Raft, Multi-Paxos and ZAB on leader model, log gaps and rounds per commit, and say when to use etcd or Consul rather than building consensus yourself. Cover linearizable reads (Read Index versus lease reads), snapshots with InstallSnapshot, and election timeout tuning with pre-vote.",
       arch75:
-        "Go deep on membership changes with joint consensus, split brain and partition behavior, and scaling past one Raft group with Multi-Raft. Be ready for failure cases such as election storms, stale lease reads after clock drift, corrupted follower logs, and why protocol failover (about 500ms) differs from the client-visible failover SLO (30s).",
+        "Go deep on membership changes with joint consensus, split brain and partition behavior, and scaling past one Raft group with Multi-Raft. Be ready for failure cases such as election storms, stale lease reads after clock drift, corrupted follower logs, and why protocol failover (about 0.5 to 2s) differs from the client-visible failover SLO (30s).",
     },
     preamble: {
       prompt:
@@ -162,7 +162,7 @@ export const content: ProblemContent = {
         "10K to 100K writes per second with 100 to 500 byte entries, so at a typical 200 bytes the log grows by up to 20 MB per second (up to 50 MB per second if every entry were 500 bytes)",
         "Heartbeats every 50 to 100ms and a randomized election timeout of 150 to 300ms inside one low-latency region",
         "Snapshots every 10K entries or 100 MB, whichever limit is hit first",
-        "Protocol failover of about 500ms worst case, with a 30s SLO for full client-visible recovery",
+        "Protocol failover planned as a range of about 0.5 to 2s (about 0.5s with 150 to 300ms timeouts as in the Raft paper, 1 to 2s at etcd defaults), with a 30s SLO for full client-visible recovery",
       ],
     },
     probes: [
@@ -203,9 +203,9 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "Why is protocol failover about 500ms while the failover SLO is under 30s?",
+        question: "Why is protocol failover planned at 0.5 to 2s while the failover SLO is under 30s?",
         answer:
-          "They measure different things. Detection and election covers the follower timer expiring (up to 300ms), one RequestVote round trip, and an occasional split vote, which is about 500ms worst case on a healthy network. Client-visible recovery also includes clients timing out on the dead leader, rediscovering the new one through the client library or service discovery, retrying with backoff, and the new leader applying any committed backlog, so it needs a far looser budget of 30s. The first number is a protocol property to tune with timeouts, and the second is an end-to-end SLO to protect with client retry policy.",
+          "They measure different things. Detection and election covers the follower timer expiring (up to 300ms), one RequestVote round trip, and an occasional split vote. The Raft paper measured about 513ms worst case over 1000 trials with randomized 150 to 200ms timeouts, while production systems use longer timeouts (etcd defaults to a 1000ms election timeout, randomized between one and two timeouts), so the planning figure is a range of about 0.5 to 2s on a healthy network. Client-visible recovery also includes clients timing out on the dead leader, rediscovering the new one through the client library or service discovery, retrying with backoff, and the new leader applying any committed backlog, so it needs a far looser budget of 30s. The first number is a protocol property to tune with timeouts, and the second is an end-to-end SLO to protect with client retry policy.",
         level: "staff",
       },
       {
@@ -253,8 +253,8 @@ export const content: ProblemContent = {
         },
         {
           metric: "Leader detection and election after failure (protocol)",
-          target: "~500ms worst case",
-          rationale: "A 150 to 300ms randomized election timeout plus one RequestVote round trip and an occasional split vote, assuming 50 to 100ms heartbeats on a healthy network.",
+          target: "~0.5 to 2s planning range",
+          rationale: "With a 150 to 300ms randomized election timeout the figure is about 0.5s (the Raft paper measured 513ms worst case), and at etcd defaults (1000ms timeout) it is about 1 to 2s, plus one RequestVote round trip and an occasional split vote, assuming a healthy network.",
         },
         {
           metric: "Client-visible failover recovery",
@@ -359,7 +359,7 @@ export const content: ProblemContent = {
             Log growth of 20 MB/sec is about 1.7 TB per day if the log were never compacted (20 MB x 86,400 s), which is why snapshots exist. In a 5-node cluster the leader sends each entry to 4 followers, so replication egress at the 100K entries/sec ceiling is about 80 MB/sec (4 x 20 MB/sec), and that leader bottleneck is what Multi-Raft later relieves. The snapshot thresholds pace differently across the write range. At the 10K writes/sec floor a snapshot lands about once per second, and at the 100K writes/sec ceiling the 10K entry limit would trigger one every 100ms, so a deployment at the ceiling would raise the entry threshold and let the 100 MB bound pace snapshots at one every 5 seconds (100 MB ÷ 20 MB/sec).
           </p>
           <p>
-            Two failover figures appear in the table because they answer different questions. About 500ms is the worst case for detection and election at the protocol level on a healthy network. The 30s SLO is the budget for full client-visible recovery, which also includes client timeouts, leader rediscovery and retries.
+            Two failover figures appear in the table because they answer different questions. About 0.5 to 2s is the planning range for detection and election at the protocol level on a healthy network, with about 0.5s at the tuned 150 to 300ms timeouts of the Raft paper and 1 to 2s at production defaults such as etcd. The 30s SLO is the budget for full client-visible recovery, which also includes client timeouts, leader rediscovery and retries.
           </p>
         </>
       ),
@@ -406,7 +406,7 @@ Leader failure:
   8. If neither happens before the timer expires again (a split vote),
      it increments the term and retries with a new random timeout`} />
             <p>
-              Two failover figures come out of this loop. Detection and election at the protocol level is about 500ms worst case on a healthy network, made of the timer expiry (up to 300ms), one RequestVote round trip, and an occasional split vote. Full client-visible recovery is held to the 30s SLO because clients must also time out on the dead leader, rediscover the new one and retry, and the new leader may still need to apply committed entries before it answers reads.
+              Two failover figures come out of this loop. Detection and election at the protocol level is planned as a range of about 0.5 to 2s on a healthy network, made of the timer expiry (up to 300ms at the tuned setting, 1 to 2s at etcd defaults), one RequestVote round trip, and an occasional split vote. Full client-visible recovery is held to the 30s SLO because clients must also time out on the dead leader, rediscover the new one and retry, and the new leader may still need to apply committed entries before it answers reads.
             </p>
           </section>
 
@@ -782,7 +782,7 @@ Rough mapping to Raft:
               rows={failoverRows}
             />
             <p>
-              The roughly 500ms unavailability window is an accepted trade-off against allowing multiple leaders, which would risk data corruption. It is a typical worst case and not a hard bound, because Raft guarantees safety always but liveness only probabilistically, and repeated split votes would stretch it. The Raft paper measured a median downtime of 287ms with just 5ms of timeout randomness and a worst case of 513ms over 1000 trials with 50ms of randomness, which is the evidence behind a planning figure of about half a second. The 30s SLO leaves room for that tail and for client behavior.
+              The roughly 0.5 to 2s unavailability window is an accepted trade-off against allowing multiple leaders, which would risk data corruption. It is a typical worst case and not a hard bound, because Raft guarantees safety always but liveness only probabilistically, and repeated split votes would stretch it. The Raft paper measured a median downtime of 287ms with just 5ms of timeout randomness and a worst case of 513ms over 1000 trials with 50ms of randomness, which is the evidence behind the lower end of about half a second. Production systems choose longer timeouts for stability, so the upper end of 2s follows etcd defaults. The 30s SLO leaves room for that tail and for client behavior.
             </p>
           </section>
 

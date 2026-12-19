@@ -196,7 +196,16 @@ export class SnowflakeIdStrategy implements IdGenerationStrategy {
     let timestamp = BigInt(this.clockProvider.currentTimeMillis());
 
     if (timestamp < this.lastTimestamp) {
-      throw new Error(\`Clock moved backwards! Rejecting requests.\`);
+      // Clock-skew backoff handling
+      const drift = this.lastTimestamp - timestamp;
+      if (drift < 10n) {
+        // Graceful drift: wait a brief moment
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(drift));
+        timestamp = BigInt(this.clockProvider.currentTimeMillis());
+      }
+      if (timestamp < this.lastTimestamp) {
+        throw new Error("Clock moved backwards! Drift exceeds recovery threshold.");
+      }
     }
 
     if (timestamp === this.lastTimestamp) {
@@ -355,6 +364,45 @@ export const content: ProblemContent = {
       "Hand out the 10-bit machine id from a coordination service instead of static config.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "The clock jumps back by 5 ms in the middle of a burst. What does nextId do?",
+        answer: "In SnowflakeIdStrategy.nextId, timestamp is below lastTimestamp, so drift is 5 and less than 10. The code sleeps for the drift while holding the lock, reads the clock again, and carries on if the clock has caught up. If it is still behind, it throws IllegalStateException. So small skew costs a short pause and every other caller waits behind that lock, while larger skew fails loudly. Failing is better than a duplicate id.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the skew path without real sleeping or flaky timing?",
+        answer: "ClockProvider is injected, so write a ScriptedClock that returns a list of values, for example 1000, 1000, 995, 1000 for a 5 ms backward step. Call nextId and assert it succeeds and the ids are strictly increasing. Then script 1000 followed by 900 and assert IllegalStateException. For sequence wrap, return the same value 4097 times and assert the id uses the next millisecond. The mock keeps all of this deterministic.",
+        level: "senior",
+      },
+      {
+        question: "Two nodes are accidentally started with the same machineId. What happens and how do you prevent it?",
+        answer: "The constructor only checks the range from 0 to maxMachineId, so both nodes build valid generators. When both produce an id in the same millisecond with the same sequence, the ids collide and nothing detects it. The seam is the constructor argument. Take it from a coordination service that leases ids with a heartbeat, or from a registry that refuses duplicates. The cost is a startup dependency, and a lease that expires must stop the generator.",
+        level: "staff",
+      },
+      {
+        question: "The sequence hits 4096 in one millisecond. Who pays?",
+        answer: "When the 12 bit sequence wraps to 0, nextId calls waitNextMillis, which spins on the clock until the time moves past lastTimestamp, all while holding the lock. That caps one node at about 4096 ids per millisecond, and during the spin every other thread waits. The spin burns a CPU for under a millisecond, which is acceptable. If you need more, give the node more machine id bits or run several generators with distinct ids.",
+        level: "staff",
+      },
+      {
+        question: "Throughput is not enough with the ReentrantLock. How would you change it?",
+        answer: "Pack the last timestamp and the sequence into one long held in an AtomicLong, and run a compareAndSet loop that computes the next pair, so threads no longer queue on a lock. The sequence wrap and the backward clock handling must move into that loop, and the Thread.sleep must come out, because sleeping inside a retry loop is wrong. The cost is harder code to reason about, so only do it after measuring the lock as the bottleneck.",
+        level: "staff",
+      },
+      {
+        question: "Why Strategy for UUID versus Snowflake, and what do callers lose?",
+        answer: "IdGenerationStrategy.nextId hides the algorithm, so a caller can swap UUIDGenerationStrategy for SnowflakeIdStrategy with no change, and a ULID class is one more implementation. What callers lose is anything specific to the algorithm. UUID values are random with no time order and take 36 characters, while Snowflake ids are sortable by time and fit in 64 bits. A caller that relies on ordering for a database index must know which strategy it holds.",
+        level: "senior",
+      },
+      {
+        question: "Does the id format run out, and what is the failure mode?",
+        answer: "The timestamp field is 41 bits of milliseconds after the 2021 epoch, which lasts about 69 years, so around 2090. After that the shifted value overflows into the sign bit and ids turn negative or collide. A machine clock set before the epoch gives a negative timestamp difference and a corrupt id. Guard the constructor or nextId with a check that the elapsed time fits in 41 bits and fail early, and plan an epoch change.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Distributed ID Generator",
   order: 30,
   sections: [
@@ -369,15 +417,15 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Resilient Generation Strategies (Strategy Pattern)</strong>: Support switching algorithms (Snowflake vs UUID) based on storage and sortability needs.</li>
               <li><strong>64-Bit k-Sortable Snowflake Layouts</strong>: Bitwise layout structuring timestamp (41 bits), machineId (10 bits), and millisecond sequences (12 bits).</li>
-              <li><strong>Clock Skew Safety (Clock Providers)</strong>: Decouple system clocks behind mockable providers, implementing active backoff sleeps.</li>
+              <li><strong>Clock Skew Safety (Clock Providers)</strong>: Decouple system clocks behind mockable providers. A small backward drift triggers a sleep and recheck, and a larger one throws.</li>
               <li><strong>Zero Inter-Node Coordination</strong>: Generate unique, collision-free numbers without database sequences.</li>
             </ul>
           </section>
           <section>
             <h3>Explicit Boundaries (Out-of-Scope)</h3>
             <ul>
-              <li><strong>No Automatic NTP Server Sync Sync</strong>: Out-of-scope to sync local server clocks using active NTP daemons.</li>
-              <li><strong>No Human-Friendly String Obfuscation</strong>: Generates strict binary BigInt numbers; does not compile readable short hashes.</li>
+              <li><strong>No Automatic NTP Server Sync</strong>: Out-of-scope to sync local server clocks using active NTP daemons.</li>
+              <li><strong>No Human-Friendly String Obfuscation</strong>: Generates plain 64-bit numbers as strings and does not build readable short hashes.</li>
             </ul>
           </section>
         </div>
@@ -459,11 +507,11 @@ Distributed ID Generator  ·  UML Class Diagram
             <li><strong>Strategy Design Pattern (ID generation)</strong>:
               Decoupling ID generation models under an execution interface allows the system to swap algorithms depending on storage requirements with zero impact.
             </li>
-            <li><strong>Provider Pattern (Clock Abstractions)</strong>:
-              Decoupling millisecond timers behind Clock interfaces prevents dependency coupling (DIP), allowing mock times to be injected simply during testing.
+            <li><strong>Dependency Inversion (Clock Abstraction)</strong>:
+              <code>SnowflakeIdStrategy</code> depends on the <code>ClockProvider</code> interface rather than the system clock, so a mock clock can be injected in tests.
             </li>
-            <li><strong>Bitwise Builder Encapsulation</strong>:
-              Using direct bitwise shifts ensures maximum speed and memory performance, keeping generator throughput extremely high.
+            <li><strong>Encapsulated bit layout</strong>:
+              The shifts and masks that pack timestamp, machine id and sequence live only inside <code>SnowflakeIdStrategy</code>, so callers see an opaque string id. This is encapsulation rather than a Builder.
             </li>
           </ul>
         </div>
@@ -498,12 +546,12 @@ Distributed ID Generator  ·  UML Class Diagram
         <div className="stack-md">
           <h3>ID Generation Lifecycle</h3>
           <ol>
-            <li>Caller requests unique sequence ID: <code>generateId()</code>.</li>
-            <li>Read baseline millisecond timestamp: <code>System.currentTimeMillis()</code>.</li>
+            <li>Caller requests a unique id: <code>nextId()</code>.</li>
+            <li>Read the current millisecond from the injected clock: <code>clockProvider.currentTimeMillis()</code>.</li>
             <li>If current time is less than last timestamp, calculate drift:
               <ol type="a">
-                <li>If brief drift, execute graceful sleep backoff.</li>
-                <li>Otherwise, fail-fast and throw skew exception.</li>
+                <li>If the drift is under 10 ms, sleep for the drift and read the clock again.</li>
+                <li>If the clock is still behind, fail fast and throw a skew exception.</li>
               </ol>
             </li>
             <li>If current time matches last timestamp:
@@ -525,11 +573,13 @@ Distributed ID Generator  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Distributed servers request millions of sequential IDs concurrently:
+            Many threads on one node request ids at the same time, and two of them must never read the same timestamp and sequence pair.
           </p>
           <ul>
-            <li><strong>Synchronized Mutex Blocks</strong>: Synchronize generations per JVM node to protect timestamp registers and sequence increments.</li>
-            <li><strong>Volatile Clock Registers</strong>: Keep time variables <code>volatile</code> or synchronized to prevent caching issues.</li>
+            <li><strong>One lock per generator</strong>: In Java, <code>SnowflakeIdStrategy.nextId()</code> holds a <code>ReentrantLock</code> around the whole read, compare, sequence update and bit-pack. Because <code>lastTimestamp</code> and <code>sequence</code> are only touched under that lock, they need no <code>volatile</code>. Python does the same with <code>threading.Lock</code>.</li>
+            <li><strong>No cross-node coordination</strong>: Uniqueness between nodes comes from the machine id bits, so only the per-node lock is needed.</li>
+            <li><strong>Stateless UUID strategy</strong>: <code>UUIDGenerationStrategy</code> keeps no shared state and needs no lock.</li>
+            <li><strong>Known limitations</strong>: The skew sleep and the spin-wait run while the lock is held, so other callers wait. The TypeScript blueprint is single-threaded and needs no lock.</li>
           </ul>
         </div>
       ),

@@ -3,7 +3,7 @@ export const architectureAscii = `
 │                                         CLIENTS                                             │
 │  Browser / Mobile / Desktop                                                                 │
 │  500M docs | 50M DAU | 10M active or open docs | 20M WebSocket connections                  │
-│  500K ops/sec global | up to 200 editors per actively coedited document | remote < 200ms    │
+│  500K ops/sec peak | up to 200 editors per actively coedited document | remote < 200ms      │
 │                                                                                             │
 │  ┌─────────────────────────────────────────────────────────────────────────────────────┐    │
 │  │ Local Document Model                                                                │    │
@@ -11,7 +11,7 @@ export const architectureAscii = `
 │  │ • OT buffer or CRDT state                                                           │    │
 │  │ • CRDT causal metadata / version vectors                                            │    │
 │  │ • Offline queue in IndexedDB / SQLite                                               │    │
-│  │ • Retry dedup key: (doc_id, client_id, client_seq)                                  │    │
+│  │ • Retry dedup: highest client_seq per client_id                                     │    │
 │  └───────────────────────────────────────────────┬─────────────────────────────────────┘    │
 │                                                  │ WebSocket                                │
 └──────────────────────────────────────────────────│──────────────────────────────────────────┘
@@ -23,8 +23,8 @@ export const architectureAscii = `
 │                      │                    WebSocket Gateway                │                │
 │                      │ • Authenticate user and authorize document access   │                │
 │                      │ • Connection management + heartbeat                 │                │
-│                      │ • Cached doc → server routing                       │                │
-│                      │ • Sticky reconnect while assignment lease is valid  │                │
+│                      │ • Route by hash(doc_id) to the shard owner          │                │
+│                      │ • Reconnect with backoff to the same shard owner    │                │
 │                      │ • Nearest gateway relays users to home region       │                │
 │                      └───────────────────────────┬─────────────────────────┘                │
 │                                                  │                                          │
@@ -38,7 +38,7 @@ export const architectureAscii = `
 │       │                                                                              │      │
 │       │  ┌────────────────────────────────────────────────────────────────────────┐  │      │
 │       │  │                         OT / CRDT ENGINE                               │  │      │
-│       │  │ • Check editor permission and dedup (doc_id, client_id, client_seq)    │  │      │
+│       │  │ • Check editor permission, dedup by client_seq per client_id           │  │      │
 │       │  │ • OT: transform against canonical server state and base sequence       │  │      │
 │       │  │ • CRDT: merge using unique IDs + causal metadata / version vectors     │  │      │
 │       │  │ • OT uses server_seq, whereas CRDT does not require a global sequence  │  │      │
@@ -68,8 +68,8 @@ export const architectureAscii = `
 │                                       │                          │                          │
 │                              ┌────────▼────────┐        ┌────────▼────────┐                 │
 │                              │ Operation Log   │        │ Snapshot Writer │                 │
-│                              │ Writer          │        │ every 100 ops   │                 │
-│                              │ • durable quorum│        │ or every 30 sec │                 │
+│                              │ Writer          │        │ every 1,000 ops │                 │
+│                              │ • durable quorum│        │ or every 5 min  │                 │
 │                              │ • per doc order │        │ • recovery point│                 │
 │                              └────────┬────────┘        └────────┬────────┘                 │
 └───────────────────────────────────────│──────────────────────────│──────────────────────────┘
@@ -80,17 +80,17 @@ export const architectureAscii = `
 │        ┌──────────────────────────────▼──────┐  ┌────────────────▼────────────────┐         │
 │        │ Cassandra / ScyllaDB                │  │ PostgreSQL                      │         │
 │        │ Operation Log                       │  │ Document Snapshots              │         │
-│        │ • Partition: (doc_id, seq_bucket)   │  │ • content_snapshot              │         │
+│        │ • Partition: (doc_id, seq_bucket)   │  │ • latest content_snapshot       │         │
 │        │ • seq_num ASC within bucket         │  │ • snapshot_seq                  │         │
-│        │ • client_id + client_seq            │  │ • title / owner / flags         │         │
-│        │ • RF=3 quorum durability            │  │ • sharing metadata              │         │
-│        │ • 90 day op retention               │  │ • comments / suggestion metadata│         │
+│        │ • client_id, client_seq, epoch      │  │ • client_seq_marks (dedupe)     │         │
+│        │ • RF=3 LOCAL_QUORUM, 3 zones        │  │ • title / owner / home_region   │         │
+│        │ • 30 day op retention               │  │ • sharing / comment metadata    │         │
 │        └─────────────────────────────────────┘  └─────────────────────────────────┘         │
 │                                                                                             │
 │        ┌─────────────────────────────────────┐  ┌─────────────────────────────────┐         │
 │        │ Redis                               │  │ Blob Storage (S3 / GCS)         │         │
 │        │ • Active session metadata           │  │ • Images / embedded files       │         │
-│        │ • Document → server mapping         │  │ • Export artifacts              │         │
+│        │ • Shard → server map (cache)        │  │ • Export artifacts              │         │
 │        │ • Permission cache, TTL 5 min       │  │                                 │         │
 │        │ • Invalidate on sharing changes     │  │                                 │         │
 │        └─────────────────────────────────────┘  └─────────────────────────────────┘         │
@@ -99,17 +99,17 @@ export const architectureAscii = `
                                   CONTROL PLANE
 ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
 │ ZooKeeper                                                                                   │
-│ • Owns one collaboration server assignment lease per actively coedited document             │
-│ • Detects failed servers and assigns a replacement                                          │
-│ • Gateway uses the cached assignment while the lease is valid                               │
+│ • Owns the shard to server map (4,096 shards) and a fencing epoch per shard                 │
+│ • Detects failed servers (about 3 s session timeout) and reassigns shards                   │
+│ • Gateways route by hash and cache the map                                                  │
 └──────────────────────────────────────────────┬──────────────────────────────────────────────┘
                                                │ failover / reassignment
                                                ▼
                               ┌───────────────────────────────────────┐
                               │ New Collaboration Server              │
                               │ • Load latest PostgreSQL snapshot     │
-                              │ • Replay durable Cassandra operations │
-                              │ • Accept reconnect and pending ops    │
+                              │ • Replay durable Cassandra ops (at most 1,000) │
+                              │ • Discard older-epoch rows, accept pending ops    │
                               │ • Recovery target < 5 seconds         │
                               └───────────────────────────────────────┘
 
@@ -117,6 +117,6 @@ export const architectureAscii = `
 ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
 │ • Each document has a home region, and collaboration state stays in that region             │
 │ • Nearest WebSocket gateway relays users to the document home region                        │
-│ • Cross region adds about 50ms, so it misses a sub 100ms cursor budget                      │
+│ • Cross region adds an inter-region round trip, so it misses a sub 100ms cursor budget      │
 └─────────────────────────────────────────────────────────────────────────────────────────────┘
 `;

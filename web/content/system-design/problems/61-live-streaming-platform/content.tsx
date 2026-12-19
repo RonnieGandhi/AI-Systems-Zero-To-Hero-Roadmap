@@ -91,13 +91,13 @@ export const content: ProblemContent = {
       { "question": "Walk through ingest to viewer playback.", "answer": "OBS sends RTMP to ingest (stream key auth via Redis). Ingest validates bitrate and keyframe interval, then forwards to the transcode cluster. Transcoding produces a 360p to 1080p ladder and 2s segments. Segments push to the CDN origin. Viewer players poll m3u8 playlists and download .ts or .m4s segments, with ABR switching on buffer health. Chat runs a parallel WebSocket path and never blocks video.", "level": "senior" },
       { "question": "How do you handle a viral channel (200K viewers, 50K msgs/sec)?", "answer": "Video: origin shield + CDN handles scale naturally (same segment served to 200K viewers = 99.9% cache hit). Chat: dedicated WS cluster, message sampling (display 20 msgs/sec max per viewer), 100ms batching via Flink, slow mode (1 msg per 5s per user). Streamer sees priority/moderated messages only.", "level": "senior" },
       { "question": "Standard HLS vs LL-HLS trade-off?", "answer": "Standard: 6s segments, 3-segment buffer = ~18s minimum latency, simple CDN caching. LL-HLS: 1s partial segments, blocking playlist updates, and the CDN must support the LL-HLS spec, yielding ~2s latency. Cost: LL-HLS doubles the origin request rate due to more frequent playlist polls. Use LL-HLS only for interactive streams and standard HLS for 99% of viewers.", "level": "staff" },
-      { "question": "How does DVR work for a 4-hour stream?", "answer": "While live, segments also write to an S3 DVR bucket with a rolling 2-hour window, deleting older files via lifecycle policies. Viewer rewind requests segments from the DVR path instead of the live edge. Both use the same transcode output via dual writes. Storage: 4 hr x 2 GB/hr x 100K streams maximum theoretical, though most streams are tiny; capacity is planned on P99 concurrent per streamer.", "level": "staff" },
+      { "question": "How does DVR work for a 4-hour stream?", "answer": "While live, segments also write to an S3 DVR bucket with a rolling 2-hour window, deleting older files via lifecycle policies. Viewer rewind requests segments from the DVR path instead of the live edge. Both use the same transcode output via dual writes. Storage: 4 hr x 2 GB/hr x 100K streams maximum theoretical, though most streams are tiny. Capacity is planned on P99 concurrent per streamer.", "level": "staff" },
       { "question": "What breaks when an ingest server crashes?", "answer": "OBS disconnects. Auto-reconnect to backup ingest POP in 2-5s. Transcoder hot standby resumes. Viewer player buffers 3-5s (absorbs the blip without freeze). If the streamer doesn't reconnect in 30s, mark the stream offline and trigger VOD packaging.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1: Single-region RTMP and HLS", "description": "One ingest cluster, FFmpeg transcode, single CDN. Chat on one Redis pub/sub.", "components": ["RTMP ingest", "FFmpeg ladder", "CDN", "Basic WebSocket chat"], "trigger": "10K concurrent streams; chat melts Redis at 5K msg/sec" },
+      { "phase": "Phase 1: Single-region RTMP and HLS", "description": "One ingest cluster, FFmpeg transcode, single CDN. Chat on one Redis pub/sub.", "components": ["RTMP ingest", "FFmpeg ladder", "CDN", "Basic WebSocket chat"], "trigger": "10K concurrent streams. Chat melts Redis at 5K msg/sec" },
       { "phase": "Phase 2: Sharded chat and multi-CDN", "description": "Kafka chat pipeline, channel sharding, multi-CDN egress. VOD auto-save to S3.", "components": ["Kafka chat", "Multi-CDN", "S3 VOD", "Stream discovery service"], "trigger": "50M viewers; 200 Tbps egress quote; 50K msg/sec top channel" },
-      { "phase": "Phase 3: LL-HLS and global ingest", "description": "Regional ingest POPs, LL-HLS mode, DVR buffer, raid/host redirect, subscriber emotes CDN.", "components": ["Regional ingest", "LL-HLS", "DVR S3 window", "Raid redirect service"], "trigger": "<2s latency product requirement; global streamer base" }
+      { "phase": "Phase 3: LL-HLS and global ingest", "description": "Regional ingest POPs, LL-HLS mode, DVR buffer, raid/host redirect, subscriber emotes CDN.", "components": ["Regional ingest", "LL-HLS", "DVR S3 window", "Raid redirect service"], "trigger": "<2s latency product requirement. Global streamer base" }
     ],
     "operational": {
       "slos": [
@@ -107,9 +107,9 @@ export const content: ProblemContent = {
         { "metric": "Chat message delivery latency", "target": "< 200ms p95", "rationale": "Reaction sync with stream events" }
       ],
       "incidents": [
-        { "scenario": "Primary CDN provider outage", "detection": "Edge 5xx spike; origin fetch surge", "mitigation": "Multi-CDN DNS switch (route 100% to secondary within 30s); origin shield absorbs load" },
-        { "scenario": "Chat gateway connection surge", "detection": "WebSocket handshake latency > 2s", "mitigation": "Enable aggressive message sampling; shed non-subscriber connections; autoscale WS pods" },
-        { "scenario": "Transcoder GPU node failure", "detection": "Missing segments in HLS playlist; health probe", "mitigation": "Hot standby transcoder takes over (< 1s); player buffer hides the gap" }
+        { "scenario": "Primary CDN provider outage", "detection": "Edge 5xx spike. Origin fetch surge", "mitigation": "Multi-CDN DNS switch (route 100% to secondary within 30s). Origin shield absorbs load" },
+        { "scenario": "Chat gateway connection surge", "detection": "WebSocket handshake latency > 2s", "mitigation": "Enable aggressive message sampling. Shed non-subscriber connections. Autoscale WS pods" },
+        { "scenario": "Transcoder GPU node failure", "detection": "Missing segments in HLS playlist. Health probe", "mitigation": "Hot standby transcoder takes over (< 1s). Player buffer hides the gap" }
       ],
       "costDrivers": [
         "Egress bandwidth: 200 Tbps via multi-CDN (dominant cost)",
@@ -152,11 +152,11 @@ export const content: ProblemContent = {
           <p>Your interviewer will probe whether you understand that egress bandwidth, rather than ingest, is the primary scaling challenge. Call out the 200 Tbps viewer-side number early, as it justifies CDN-first delivery and why chat must run on a completely separate real-time path from video segments.</p>
           <ul>
             <li><strong>Ultra-Low Latency</strong>: 2-5 seconds glass-to-glass (streamer camera to viewer screen)</li>
-            <li><strong>High Availability</strong>: 99.99% for video playback; stream MUST NOT drop during failover</li>
+            <li><strong>High Availability</strong>: 99.99% for video playback. Stream MUST NOT drop during failover</li>
             <li><strong>Massive Scalability</strong>: 100K concurrent streams, 50M concurrent viewers</li>
-            <li><strong>Cost Efficient</strong>: Video bandwidth is the primary cost center; optimize CDN usage</li>
-            <li><strong>Smooth Playback</strong>: Zero buffering; ABR smoothly adapts to viewer's network</li>
-            <li><strong>Chat Consistency</strong>: Chat messages in chronological order; rate-limited per user</li>
+            <li><strong>Cost Efficient</strong>: Video bandwidth is the primary cost center. Optimize CDN usage</li>
+            <li><strong>Smooth Playback</strong>: Zero buffering, with ABR smoothly adapts to viewer's network</li>
+            <li><strong>Chat Consistency</strong>: Chat messages in chronological order. Rate-limited per user</li>
           </ul>
         </>
       ),
@@ -459,11 +459,11 @@ Bucket: clips (permanent)
             rows={[
               { concern: "Ingest server crash", solution: "Streamer's software auto-reconnects to backup ingest server, leaving a 2-5 sec gap" },
               { concern: "Transcoder crash", solution: "Hot standby transcoder per stream, with failover in < 1 second" },
-              { concern: "CDN edge failure", solution: "CDN auto-routes to next nearest PoP; viewer sees brief rebuffer" },
+              { concern: "CDN edge failure", solution: "CDN auto-routes to next nearest PoP. Viewer sees brief rebuffer" },
               { concern: "Origin storage failure", solution: "S3 11 nines durability, plus an origin shield with multiple backends" },
               { concern: "Chat server crash", solution: "The client reconnects over WS to a new server, and message history is replayed from Kafka" },
               { concern: "Viewer count drift", solution: "Periodic reconciliation: count actual WS connections per stream" },
-              { concern: "Stream key leaked", solution: "Streamer can regenerate stream key instantly; invalidate old key" },
+              { concern: "Stream key leaked", solution: "Streamer can regenerate stream key instantly. Invalidate old key" },
             ]}
           />
           <section>
@@ -519,7 +519,7 @@ Bucket: clips (permanent)
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Live delivery trades latency against scale; these are the protocol and CDN choices your interviewer will ask you to justify.</p>
+          <p>Live delivery trades latency against scale. These are the protocol and CDN choices your interviewer will ask you to justify.</p>
           <section>
             <h3>HLS vs DASH vs WebRTC for Live Delivery</h3>
             <ContentTable

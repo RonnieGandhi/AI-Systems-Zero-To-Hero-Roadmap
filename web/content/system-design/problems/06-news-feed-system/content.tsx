@@ -877,7 +877,7 @@ Max Cap: 500 entries per user (trimmed via ZREMRANGEBYRANK)`} />
                 },
                 {
                   approach: "Fan-Out on Read (Pull)",
-                  how: "Posts are stored only in author timelines; feeds query all followed creators and merge posts at read time",
+                  how: "Posts are stored only in author timelines, so feeds query all followed creators and merge posts at read time",
                   pros: "Zero write amplification and zero wasted storage for inactive users",
                   cons: "Higher read latency caused by querying hundreds of creator timelines simultaneously",
                 },

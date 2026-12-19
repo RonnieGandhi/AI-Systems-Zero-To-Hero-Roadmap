@@ -348,6 +348,9 @@ class Spreadsheet {
 
         dfsTopologicalSort(start, visited, order);
 
+        // reversed post-order: every cell lands before all of its consumers
+        Collections.reverse(order);
+
         return order;
     }
 
@@ -358,8 +361,6 @@ class Spreadsheet {
     ) {
 
         visited.add(curr);
-
-        order.add(curr); // pre-order: add BEFORE visiting dependents
 
         Cell cell = cells.get(curr);
 
@@ -377,6 +378,8 @@ class Spreadsheet {
                 }
             }
         }
+
+        order.add(curr); // post-order: add AFTER all dependents
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -787,15 +790,12 @@ export class Spreadsheet {
     const order: string[] = [];
     const visited = new Set<string>();
     this.dfsTopologicalSort(start, visited, order);
-    return order;
+    // reversed post-order: every cell lands before all of its consumers
+    return order.reverse();
   }
-
-  // ─── FIX: changed from post-order to pre-order so changed cell evaluates ──
-  // ─── first, then cascades to dependents in correct dependency sequence ─────
 
   private dfsTopologicalSort(curr: string, visited: Set<string>, order: string[]): void {
     visited.add(curr);
-    order.push(curr); // pre-order: push BEFORE visiting dependents
     const cell = this.cells.get(curr);
     if (cell) {
       for (const dep of cell.dependents) {
@@ -804,6 +804,7 @@ export class Spreadsheet {
         }
       }
     }
+    order.push(curr); // post-order: push AFTER all dependents
   }
 
   private evaluateCell(cell: Cell): void {
@@ -851,7 +852,12 @@ export class Spreadsheet {
             }
             sum += val;
           } else {
-            sum += parseFloat(part);
+            const num = parseFloat(part);
+            if (isNaN(num)) {
+              cell.computedValue = "#REF!";
+              return;
+            }
+            sum += num;
           }
         }
         cell.computedValue = sum;
@@ -1022,19 +1028,18 @@ class Spreadsheet:
         order = []
         visited = set()
         self._dfs_topological_sort(start, visited, order)
+        # reversed post-order: every cell lands before all of its consumers
+        order.reverse()
         return order
-
-    # ─── FIX: changed from post-order to pre-order so the changed cell ────────
-    # ─── evaluates first, then cascades to dependents in correct sequence ──────
 
     def _dfs_topological_sort(self, curr: str, visited: set, order: list):
         visited.add(curr)
-        order.append(curr)  # pre-order: append BEFORE visiting dependents
         cell = self.cells.get(curr)
         if cell:
             for dep in cell.dependents:
                 if dep not in visited:
                     self._dfs_topological_sort(dep, visited, order)
+        order.append(curr)  # post-order: append AFTER all dependents
 
     def _evaluate_cell(self, cell: Cell):
         input_str = cell.raw_input
@@ -1108,15 +1113,54 @@ export const content: ProblemContent = {
       "Cell",
     ],
     patterns: [
-      { pattern: "Interpreter", where: "Parses `A1` references and `A1:B3` ranges, then evaluates `=` formulas such as `SUM`." },
-      { pattern: "Observer", where: "A cell notifies its `dependents` when its computed value changes." },
+      { pattern: "Interpreter", where: "`evaluateCell()` parses `A1` references, `A1:B3` ranges and `+` terms from the formula text and evaluates `=` formulas such as `SUM`." },
+      { pattern: "Observer", where: "A `Cell`'s `dependents` set is its subscriber list, and `recalculate()` walks it to refresh every consumer." },
     ],
-    keyIdea: "Each `Cell` keeps two edge sets, `dependencies` for its inputs and `dependents` for its consumers. Cycle checks walk dependencies. Recalculation walks only the edited cell's dependents, so untouched regions are never recomputed. Errors travel as values.",
-    hazard: "A formula that creates a cycle. `setCell()` installs the new dependencies as a trial set, runs stack-colored DFS, and on a back edge restores the old set and rejects. Writes take the write lock and reads share the read lock.",
+    keyIdea: "Each `Cell` keeps two edge sets, `dependencies` for its inputs and `dependents` for its consumers. Cycle checks walk dependencies. Recalculation walks only the edited cell's dependents in reversed post-order, so each cell follows its inputs. Errors travel as values.",
+    hazard: "A formula that creates a cycle. `setCell()` installs the new dependencies as a trial set, runs stack-colored DFS, and on a back edge restores the old set and rejects. In Java writes take the write lock and reads share the read lock.",
     extensions: [
-      "Order recalculation by reversed post-order DFS so diamond dependencies see every input updated first.",
+      "Recalculate only cells whose inputs actually changed value, so an edit that leaves a result unchanged stops the cascade early.",
       "Add `AVERAGE`, `MIN` and `MAX` beside `SUM`, reusing the same expanded range cells.",
       "Lock per topological path instead of one `rwLock` so very large sheets accept parallel edits.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "How do you add a new function like AVERAGE or MAX without turning evaluateCell into a long if chain?",
+        answer: "Today evaluateCell checks formula.startsWith(\"SUM(\") and otherwise splits on plus. The dependency side needs no change because parseDependencies already expands any A1:B3 range into cells. Only evaluation changes. I would pull the SUM branch into a small map from function name to a reducer over the expanded range values, and keep the error short circuit in one place. The cost is a second parsing step for the function name. The failure mode is AVERAGE over an empty or error range, which must return an error value, not divide by zero.",
+        level: "senior",
+      },
+      {
+        question: "Why does setCell install the new dependencies before running hasCycle, and what happens if the check fails halfway?",
+        answer: "hasCycle walks the dependencies edges, so the new edges must exist for the walk to see a loop. setCell copies oldDeps, clears and refills cell.getDependencies(), then runs dfsCheck from the edited cell. On a back edge it restores oldDeps and throws before touching dependents or rawInput. So a rejected edit leaves the sheet unchanged. One small leak is that getOrCreateCell may already have created empty cells while parsing, but those hold no edges and read as 0.0.",
+        level: "senior",
+      },
+      {
+        question: "Two threads call setCell on different cells at the same time, and a third calls getCellValue. What does each see?",
+        answer: "In Java the setCell calls queue on the write lock, so each trial install, relink and recalculate runs alone. The reader takes the read lock, so it waits until the current edit finishes and never sees a half recomputed cone. Inside the edit, evaluateCell calls getCellValue, which re-takes the read lock while the writer holds the write lock. ReentrantReadWriteLock allows that. The miss is public getOrCreateCell, which is unlocked and would corrupt the HashMap if an outside thread called it.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the cascade and the cycle rejection deterministically?",
+        answer: "There is no clock or randomness here, so tests are plain. Set A1 to 10, C1 to =A1+B1 and D1 to =SUM(A1:C1), then change A1 and assert C1 and D1 in one call, which proves reversed post order. For the cycle, set C1 to =D1+10 and expect IllegalArgumentException, then assert C1 still returns its old value and D1 still sums correctly. Also test a diamond where one cell feeds two cells that feed a third, because a wrong order shows up as a stale value there.",
+        level: "senior",
+      },
+      {
+        question: "A 100000 cell sheet where one edit fans out to 50000 dependents is slow. Where does the design break and what do you change?",
+        answer: "Everything runs under one write lock, so a long recalculate blocks every reader and every other edit. The recursive dfsTopologicalSort can also overflow the stack on a long dependency chain. First I would make the sort iterative. Then I would stop the cascade early when a recomputed computedValue equals the old one, which is the first extension on the card. Past that, I would split locks by connected component of the graph, at the cost of needing a way to merge components when a new formula links two of them.",
+        level: "staff",
+      },
+      {
+        question: "Why is the evaluator a string interpreter and not a parsed expression tree, and when does that stop working?",
+        answer: "For SUM and plus only, splitting on plus and matching [A-Z]+[0-9]+ is the smallest thing that works. It breaks as soon as you add minus, multiply, parentheses or nested calls like SUM(A1:A3)+B1. Then evaluateCell would mis-split and silently return #REF!. The fix is to parse once in setCell into an expression tree, store it on Cell, and make parseDependencies walk that tree. That removes the regex that strips ranges, and evaluation stops re-parsing text on every cascade. The cost is a real tokenizer and a parse error path.",
+        level: "staff",
+      },
+      {
+        question: "The sheet becomes a shared service with many processes editing it. What no longer holds, and what would you build?",
+        answer: "The rwLock and the in memory cells map only protect one JVM. With many processes, two edits can each pass hasCycle against their own view and together create a loop, such as A1 set to =B1 on one node and B1 set to =A1 on another. You need one owner per sheet, so route all edits for a sheet to a single writer by sheet id, or use versioned writes with a compare and swap on the dependency graph. Readers can then use replicas, accepting a short stale window after each edit.",
+        level: "staff",
+      },
     ],
   },
   title: "Excel / Spreadsheet Engine",
@@ -1135,7 +1179,7 @@ export const content: ProblemContent = {
               <li><strong>Cell Reference Ranges</strong>: Expanding rectangular grid bounding coordinates like <code>A1:B3</code> to discrete coordinate sequences during dependency evaluation.</li>
               <li><strong>Strict Circular Reference Blocking</strong>: Intercepting circular loops via DFS checking before allowing any formula insertion.</li>
               <li><strong>Sub-Graph Incremental Recalculation</strong>: Minimizing overhead by only re-evaluating cells downstream from modified dependencies.</li>
-              <li><strong>Error Cascade Propagation</strong>: Instantly bubbling standard spreadsheet error conditions like <code>#CIRC!</code> or <code>#REF!</code> to all dependent downstream cell configurations.</li>
+              <li><strong>Error Cascade Propagation</strong>: Instantly bubbling standard spreadsheet error conditions like <code>#VAL!</code> or <code>#REF!</code> to all dependent downstream cell configurations.</li>
             </ul>
           </section>
           <section>
@@ -1179,7 +1223,7 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
   ├──────────────────────────────┤          │     ComputedValue     │
   │ - name: String               │          ├───────────────────────┤
   │ - rawInput: String           │          │ Double                │
-  │ - computedValue: Object      │          │ #VAL!  #REF!  #CIRC!  │
+  │ - computedValue: Object      │          │ #VAL!  #REF!          │
   │ - dependencies: Set<String>  │          └───────────────────────┘
   │ - dependents: Set<String>    │
   └──────────────────────────────┘
@@ -1188,8 +1232,8 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
   Cell ── propagates ──▶ Cell (dependents: consumers, drive cascading recalc)
 
   AHA: an edit installs a TRIAL dependency set, then stack-colored DFS rejects back edges and rolls
-  back untouched. Recalc walks ONLY the dependents cone so inputs precede consumers; an error value
-  short-circuits downstream, tainting exactly its cone and nothing else.
+  back untouched. Recalc walks ONLY the dependents cone in reversed post-order so inputs precede
+  consumers, and an error value short-circuits downstream, tainting exactly its cone and nothing else.
 
   Legend:   ──▶ owns/evaluates    references=inputs    propagates=consumers
 `} />
@@ -1207,10 +1251,11 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <p>The engine is small, so both patterns appear in a lightweight form rather than as separate classes.</p>
           <ul>
-            <li><strong>Interpreter Pattern</strong>: Resolves, evaluates, and parses standard cell coordinate expressions or arithmetic configurations dynamically.</li>
-            <li><strong>Observer Pattern</strong>: Cells act as publishers notifying their dependents whenever their local computed state resolves to a new value.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples topological order computation from individual cell parser and math expression evaluators.</li>
+            <li><strong>Interpreter Pattern</strong>: <code>evaluateCell()</code> interprets the formula text directly. It recognizes cell references, <code>A1:B3</code> ranges, <code>+</code> terms and <code>SUM</code> with string matching instead of an expression tree.</li>
+            <li><strong>Observer Pattern</strong>: A cell&apos;s <code>dependents</code> set is its subscriber list. The <code>Spreadsheet</code> performs the notification by walking that set during <code>recalculate()</code>, so cells never call each other directly.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>Cell</code> only holds data and edges. Parsing, cycle checks, ordering and evaluation all live in <code>Spreadsheet</code> as separate private methods, which is a method-level split rather than a class-level one.</li>
           </ul>
         </div>
       ),
@@ -1230,7 +1275,7 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
           <p>An error such as a non-numeric input or a bad reference is treated as a first-class value. When an evaluated cell yields an error string, any dependent that consumes it short-circuits to the same error, so a single bad cell visibly taints exactly its downstream cone and nothing else.</p>
           <ol>
             <li>Parse references and install them as a trial dependency set.</li>
-            <li>Run stack-colored DFS; on a back edge, roll back and reject.</li>
+            <li>Run stack-colored DFS, and on a back edge roll back and reject.</li>
             <li>Order the edited cell and its dependents so inputs precede consumers.</li>
             <li>Evaluate in order, short-circuiting errors to downstream cells.</li>
           </ol>
@@ -1247,9 +1292,9 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
           <ol>
             <li>A user assigns a value or formula string to cell <code>X</code>.</li>
             <li>The formula is inspected to identify references.</li>
-            <li>A cycle-detection traversal (DFS) verifies whether adding <code>X &rarr; Y</code> creates a graph loop.</li>
+            <li>A cycle-detection traversal (DFS) verifies whether making <code>X</code> depend on the referenced cells creates a graph loop.</li>
             <li>If clean, old dependency references are unlinked, new references are saved, and <code>X</code>&apos;s raw input is written.</li>
-            <li>An incremental sub-graph topological sort (pre-order DFS) is calculated containing <code>X</code> and all recursive dependents.</li>
+            <li>An incremental sub-graph topological sort (reversed post-order DFS) is calculated containing <code>X</code> and all recursive dependents.</li>
             <li>The evaluator executes each node in dependency-sorted order, propagating calculations and cascading errors downstream.</li>
           </ol>
         </div>
@@ -1262,11 +1307,13 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Ensuring correctness under concurrent multi-user cell inputs:
+            A single edit rewrites edge sets on several cells and then recomputes a whole sub-graph, so readers must never see it half done.
           </p>
           <ul>
-            <li><strong>Read-Write Lock Separation</strong>: Read-write locks ensure thread safety by allowing multiple threads to query cell values concurrently while serializing write operations during formula adjustments.</li>
-            <li><strong>Sub-Graph Thread Locking</strong>: For very large sheets, locks can be acquired dynamically per topological path rather than blocking the entire spreadsheet map.</li>
+            <li><strong>Read-Write Lock Separation (Java)</strong>: <code>setCell()</code> holds the write lock for the full trial-install, cycle check, relink and recalculation, while <code>getCellValue()</code> shares the read lock. The evaluator calls <code>getCellValue()</code> while the write lock is held, which works because <code>ReentrantReadWriteLock</code> lets the writer take the read lock.</li>
+            <li><strong>Python</strong>: A single <code>RLock</code> guards every public method, so reads are exclusive too and re-entry from the evaluator is safe.</li>
+            <li><strong>TypeScript</strong>: There is no lock because the runtime is single threaded and <code>setCell()</code> never awaits, so each edit runs to completion.</li>
+            <li><strong>Known limitation</strong>: <code>getOrCreateCell()</code> in Java is public and unlocked, so it should only be called by the engine itself. A per-path lock for very large sheets is listed as an extension.</li>
           </ul>
         </div>
       ),
@@ -1277,7 +1324,7 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating pre-order topological evaluation and cycle blocking in Java, TypeScript, and Python.</p>
+          <p>Clean reference designs demonstrating reversed post-order topological evaluation and cycle blocking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
             typescript={typescriptCode}

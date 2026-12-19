@@ -671,6 +671,50 @@ export const content: ProblemContent = {
       "Redo support: keep a second stack and push each popped `Move` onto it during `undo()`.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "How would you add checkmate detection without cloning the board?",
+        answer: "Add a method on ChessGame such as hasAnyLegalMove(color). It walks every piece of that color, tries every target square, and runs the same path as playMove: isValidMove, Move.execute, Board.isKingInCheck, then Move.undo. Checkmate is check plus no legal move. The cost is up to 64 squares times 16 pieces, each with a full board scan, which is fine for one game. The failure mode is forgetting undo on an early return, which corrupts the live board, so use try and finally around every simulation.",
+        level: "senior",
+      },
+      {
+        question: "Pawns need promotion and a first double step. Where does that go?",
+        answer: "Add a Pawn subclass of Piece with its own isValidMove, so ChessGame does not change. It needs a hasMoved flag and a direction by Color. The problem is that Move.execute only swaps squares. Promotion replaces the moved piece with a Queen, so Move needs a promotedPiece field and undo must put the Pawn back. Without that change, undo would leave a Queen on the board after a rolled back promotion.",
+        level: "senior",
+      },
+      {
+        question: "Two threads call playMove for white at the same time. What happens?",
+        answer: "gameLock is a ReentrantLock held for the whole of playMove and undo, so the calls run one after another. The first thread moves the piece and flips activeTurn. The second thread then sees a wrong color or an empty source square and returns false. Because the make test unmake step happens inside the lock, no thread ever reads the temporary board where the king is exposed. The cost is that all reads of the board must also take the lock, since getBoard hands out the live Board without it.",
+        level: "senior",
+      },
+      {
+        question: "Castling and en passant need history. Does Move support that?",
+        answer: "Not as written. Move stores one moved piece and one captured piece, and it assumes the captured piece sits on the end square. En passant captures a piece on a different square, and castling moves two pieces. I would turn Move into a small list of square changes, or add a CompositeMove holding child Moves, and keep execute and undo on the same interface. Castling also needs to know whether the King or Rook ever moved, which can be a hasMoved flag on Piece restored by undo.",
+        level: "staff",
+      },
+      {
+        question: "How do you test that an illegal self check move leaves the board untouched?",
+        answer: "Build a position directly, for example a white King at (7,4), a white Bishop at (7,3) and a black Rook at (7,0), so the Bishop is pinned along the rank. Call playMove to move the Bishop off the rank and assert false. Then assert that the Bishop is back on its square, that Board.getPiece shows the same grid, that activeTurn is still white, and that history is empty. This checks that Move.undo restores both squares and the captured piece exactly.",
+        level: "senior",
+      },
+      {
+        question: "Why does isKingInCheck reuse isValidMove, and where could that go wrong?",
+        answer: "It gives one source of truth for geometry, so a new piece is automatically part of check detection. The catch is that isValidMove also encodes capture rules and, for a Pawn, a Pawn attacks diagonally but moves straight. Asking a Pawn whether it can move to the king square would give the wrong answer. For Pawn I would split the contract into canMoveTo and attacksSquare, and have Board.isKingInCheck call attacksSquare. The cost is one more abstract method on Piece.",
+        level: "staff",
+      },
+      {
+        question: "Moves arrive from a websocket server running on several machines. What breaks?",
+        answer: "gameLock only protects one JVM, so two servers holding the same game would both accept a move. Keep each game owned by exactly one server, by routing on game id, and make that owner the only writer. Persist the history list of Moves as plain coordinates and rebuild the Board by replaying them after a crash. The failure mode is two owners during a failover, so add a version number to the stored game and reject a write with a stale version.",
+        level: "staff",
+      },
+      {
+        question: "Why not a Strategy object per piece instead of subclasses?",
+        answer: "A Strategy would help if one piece changed its rule at runtime. In chess a Rook is always a Rook, so subclassing Piece and overriding isValidMove is simpler and keeps position and color next to the rule. Promotion is the one case that looks like a rule change, but it is handled by replacing the piece object in Move, not by swapping a rule. A Strategy would add an object per piece, plus a call hop, with no benefit here.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Chess Game",
   order: 14,
   sections: [

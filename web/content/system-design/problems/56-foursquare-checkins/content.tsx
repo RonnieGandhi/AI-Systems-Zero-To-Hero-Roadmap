@@ -150,11 +150,11 @@ export const content: ProblemContent = {
         },
         {
           "question": "Real-time or async for mayorship and feed updates?",
-          "why": "Sync path must be < 200ms; gamification can lag seconds via Kafka consumers."
+          "why": "Sync path must be < 200ms, while gamification can lag seconds via Kafka consumers."
         },
         {
           "question": "How do recommendations balance exploration vs exploitation?",
-          "why": "Pure CF creates filter bubbles; geo + context signals need ε-greedy exploration."
+          "why": "Pure CF creates filter bubbles, so geo + context signals need ε-greedy exploration."
         }
       ],
       "inScope": [
@@ -173,7 +173,7 @@ export const content: ProblemContent = {
       "assumptions": [
         "100M venues, 15M DAU, 10M check-ins/day (~115/sec)",
         "10K venue search QPS peak",
-        "Check-in sync path < 200ms; async side effects < 5s"
+        "Check-in sync path < 200ms and async side effects < 5s"
       ]
     },
     "probes": [
@@ -194,7 +194,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How do you prevent GPS spoofing?",
-        "answer": "The platform enforces a layered defense: first, a Haversine distance threshold verifies the device is within 200 meters of the venue; second, a velocity check rejects consecutive check-ins implying speeds over 500 km/h; third, an hourly rate limit caps accounts at 20 check-ins; fourth, mobile device attestation via Play Integrity validates operating system integrity; and fifth, machine learning anomaly detection identifies impossible transit patterns such as consecutive check-ins in distant cities within minutes. False positives are handled through manual appeals backed by photo metadata.",
+        "answer": "The platform enforces a layered defense: first, a Haversine distance threshold verifies the device is within 200 meters of the venue, second, a velocity check rejects consecutive check-ins implying speeds over 500 km/h, third, an hourly rate limit caps accounts at 20 check-ins, fourth, mobile device attestation via Play Integrity validates operating system integrity, and fifth, machine learning anomaly detection identifies impossible transit patterns such as consecutive check-ins in distant cities within minutes. False positives are handled through manual appeals backed by photo metadata.",
         "level": "staff"
       },
       {
@@ -224,7 +224,7 @@ export const content: ProblemContent = {
           "Kafka",
           "Redis"
         ],
-        "trigger": "10K search QPS; mayorship races under concurrent check-ins"
+        "trigger": "10K search QPS and mayorship races under concurrent check-ins"
       },
       {
         "phase": "Phase 3: Machine learning recommendations and sharding",
@@ -235,7 +235,7 @@ export const content: ProblemContent = {
           "Dedup ML pipeline",
           "Trending shards"
         ],
-        "trigger": "Recommendation p99 > 500ms; filter bubble complaints"
+        "trigger": "Recommendation p99 > 500ms and filter bubble complaints"
       }
     ],
     "operational": {
@@ -259,13 +259,13 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "Elasticsearch cluster health turns yellow with degraded search",
-          "detection": "ES health API yellow; search p99 > 1s; error rate spike",
-          "mitigation": "Fallback to PostGIS with rate limit; scale ES data nodes; check Debezium CDC lag"
+          "detection": "ES health API yellow, search p99 > 1s, and error rate spike",
+          "mitigation": "Fallback to PostGIS with rate limit, scale ES data nodes, and check Debezium CDC lag"
         },
         {
           "scenario": "Trending venue creates a hot key bottleneck in Redis",
-          "detection": "Single Redis shard CPU > 90%; trending:{city} key latency spike",
-          "mitigation": "Shard by geohash prefix; local cache at API layer; sliding window decay"
+          "detection": "Single Redis shard CPU > 90% and trending:{city} key latency spike",
+          "mitigation": "Shard by geohash prefix, add a local cache at the API layer, and use sliding window decay"
         }
       ],
       "costDrivers": [
@@ -273,7 +273,7 @@ export const content: ProblemContent = {
         "Postgres: 10M check-ins/day x 365 x 500B = ~1.8 TB/year",
         "ML embedding compute: nightly Spark on 15M users x 128-dim"
       ],
-      "multiRegion": "Venues are global; check-ins stored in user's home region. Search uses geo-routed ES cluster per continent. Trending is per-city (no cross-region consistency needed)."
+      "multiRegion": "Venues are global and check-ins are stored in user's home region. Search uses geo-routed ES cluster per continent. Trending is per-city (no cross-region consistency needed)."
     }
   },
   title: "Design Foursquare (Check-ins and Recommendations)",
@@ -315,7 +315,7 @@ export const content: ProblemContent = {
             <li><strong>Low Latency</strong>: Nearby venue search in &lt; 200 ms; recommendations in &lt; 500 ms</li>
             <li><strong>Location Accuracy</strong>: Relevant to user's exact location</li>
             <li><strong>Scalability</strong>: 100M+ venues, 50M+ MAU, 10M+ check-ins/day</li>
-            <li><strong>Freshness</strong>: New venues appear in minutes; counts update in real-time</li>
+            <li><strong>Freshness</strong>: New venues appear in minutes and counts update in real-time</li>
             <li><strong>Personalization</strong>: Recommendations improve with history</li>
             <li><strong>Availability</strong>: 99.99%</li>
             <li><strong>Privacy</strong>: Users control check-in visibility</li>
@@ -466,7 +466,7 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
           rows={[
             { concern: "Check-in location fraud", solution: "Haversine distance + velocity check + rate limiting" },
             { concern: "Elasticsearch down", solution: "Fallback to PostGIS for search (degraded but functional)" },
-            { concern: "Recommendation service down", solution: "Serve cached recs; fallback to popularity-based" },
+            { concern: "Recommendation service down", solution: "Serve cached recs and fall back to popularity-based" },
             { concern: "Mayorship race condition", solution: "Redis ZINCRBY is atomic" },
             { concern: "Venue data inconsistency", solution: "ES synced from PostgreSQL via CDC (Debezium)" },
           ]}
@@ -483,7 +483,7 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
             <h3>Venue Deduplication &amp; Ranking</h3>
             <p>
               User-generated venues duplicate quickly (&quot;Starbucks&quot;, &quot;Starbucks Coffee&quot; 40m apart).
-              Offline ML dedup merges candidates before they pollute search ranking; mayorship and trending keys must
+              Offline ML dedup merges candidates before they pollute search ranking, and mayorship and trending keys must
               point at canonical <code>venue_id</code> or counts split across duplicates.
             </p>
             <CodeBlock language="text" code={`Dedup pipeline:
@@ -553,7 +553,7 @@ Scale path: read replicas for analytics, ES for search, Redis for hot counts.`} 
           <section>
             <h3>Elasticsearch vs PostGIS for Venue Search</h3>
             <p><strong>PostGIS</strong>: accurate spatial queries, complex polygon filters, but ~100 QPS per shard without tuning. Good for admin/backfill.</p>
-            <p><strong>Elasticsearch geo_query</strong>: an inverted index plus a geo hash grid delivers 10K+ QPS with filters (category, rating, price). Slight staleness (CDC lag ~1s) acceptable for search. Recommendation: ES for user-facing; PostGIS as source of truth synced via Debezium CDC.</p>
+            <p><strong>Elasticsearch geo_query</strong>: an inverted index plus a geo hash grid delivers 10K+ QPS with filters (category, rating, price). Slight staleness (CDC lag ~1s) is acceptable for search. Recommendation: ES for user-facing search, with PostGIS as source of truth synced via Debezium CDC.</p>
           </section>
         </div>
       ),

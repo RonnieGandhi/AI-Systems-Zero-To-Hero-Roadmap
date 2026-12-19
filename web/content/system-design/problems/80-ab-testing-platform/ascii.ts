@@ -1,73 +1,56 @@
 export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
-│                    ASSIGNMENT PATH (< 5 ms)                            │
+│  ASSIGNMENT PATH (< 5 ms, no Kafka)                                    │
 │                                                                        │
-│  Client / Server ──> Experiment SDK (embedded library)                 │
-│                          │                                             │
-│                   ┌──────▼──────┐                                      │
-│                   │ Assignment  │                                      │
-│                   │ Engine      │                                      │
-│                   │ (in-process │                                      │
-│                   │  hash-based │                                      │
-│                   │  assignment)│                                      │
-│                   └──────┬──────┘                                      │
-│                          │                                             │
-│               ┌──────────┴──────────┐                                  │
-│               │                     │                                  │
-│        ┌──────▼──────┐       ┌──────▼───────┐                          │
-│        │ Local Cache │       │ Redis        │                          │
-│        │ (experiment │       │ (experiment  │                          │
-│        │  configs,   │       │  configs,    │                          │
-│        │  refreshed  │       │  layer       │                          │
-│        │  every 60s) │       │  assignments)│                          │
-│        └─────────────┘       └──────┬───────┘                          │
-│                                     │                                  │
-│                              ┌──────▼──────┐                           │
-│                              │ PostgreSQL  │                           │
-│                              │ (experiment │                           │
-│                              │  definitions│                           │
-│                              │  variants,  │                           │
-│                              │  layers,    │                           │
-│                              │  lifecycle) │                           │
-│                              └─────────────┘                           │
+│  Server app + SDK (in-process)            Thin client (web, mobile)    │
+│        │                                        │                      │
+│ ┌──────▼────────────┐                  ┌────────▼─────────────┐        │
+│ │ Assignment Engine │                  │ Assignment Service   │        │
+│ │ (layer hash +     │                  │ (stateless, bulk     │        │
+│ │  variant hash,    │                  │  assignments per     │        │
+│ │  cached snapshot) │                  │  user, same hash)    │        │
+│ └──────▲────────────┘                  └────────▲─────────────┘        │
+│        │  refresh every 60 s (poll or SSE)      │                      │
+│        └──────────────────┬─────────────────────┘                      │
+│                    ┌──────┴───────┐                                    │
+│                    │ Regional     │                                    │
+│                    │ Config Relay │                                    │
+│                    └──────▲───────┘                                    │
+│                           │ versioned snapshot                         │
+│                    ┌──────┴───────┐      ┌─────────────────────┐       │
+│                    │ Redis        │◄─────│ PostgreSQL          │       │
+│                    │ (snapshot)   │      │ (experiments,       │       │
+│                    └──────────────┘      │  layers, ranges)    │       │
+│                                          └─────────────────────┘       │
 └────────────────────────────────────────────────────────────────────────┘
 
 ┌────────────────────────────────────────────────────────────────────────┐
-│                    EVENT PIPELINE                                      │
+│  EVENT PIPELINE                                                        │
 │                                                                        │
-│  SDK (client/server) ──> event { experiment_id, variant, user_id,      │
-│                                  event_type, value, timestamp }        │
-│          │                                                             │
-│   ┌──────▼───────┐                                                     │
-│   │    Kafka     │  (experiment-events topic,                          │
-│   │              │   partitioned by experiment_id)                     │
-│   └──────┬───────┘                                                     │
-│          │                                                             │
-│   ┌──────▼─────────────────────────────────────────────────────┐       │
-│   │                 Flink Pipeline                             │       │
-│   │                                                            │       │
-│   │  1. Real-time metric aggregation per (experiment, variant) │       │
-│   │     - impressions, conversions, revenue (tumbling 1-min)   │       │
-│   │  2. Guardrail metric monitoring                            │       │
-│   │     - crash_rate, p99_latency, error_rate per variant      │       │
-│   │     - If degradation > 2 stddev -> auto-pause experiment   │       │
-│   │  3. Sample Ratio Mismatch (SRM) detection                  │       │
-│   │     - Expected: 50/50 split. Actual: 48/52 -> alert        │       │
-│   │     - Chi-squared test on assignment counts                │       │
-│   └──────┬─────────────────────────────────────────────────────┘       │
-│          │                                                             │
-│   ┌──────▼───────┐     ┌───────────────────┐     ┌─────────────────┐   │
-│   │ ClickHouse   │     │ Statistics Engine │     │ Experiment      │   │
-│   │ (raw events, │────>│ (batch, hourly)   │────>│ Dashboard       │   │
-│   │  aggregated  │     │                   │     │ (React UI)      │   │
-│   │  metrics per │     │ - p-value         │     │                 │   │
-│   │  experiment/ │     │ - confidence      │     │ - lift per      │   │
-│   │  variant/    │     │   interval        │     │   variant       │   │
-│   │  day)        │     │ - power analysis  │     │ - significance  │   │
-│   │              │     │ - Bayesian        │     │ - guardrails    │   │
-│   │              │     │   posterior       │     │ - SRM warnings  │   │
-│   └──────────────┘     │ - sequential      │     │ - recommended   │   │
-│                        │   testing bounds  │     │   action        │   │
-│                        └───────────────────┘     └─────────────────┘   │
+│  SDK batches { event_id, user_id, experiment_id, variant, event_type } │
+│        │                                                               │
+│ ┌──────▼───────────┐                                                   │
+│ │ Event Collector  │ (stateless HTTP, idempotent producer)             │
+│ └──────┬───────────┘                                                   │
+│ ┌──────▼───────────────────────────────────────────────┐               │
+│ │ Kafka experiment-events (64 partitions, key user_id) │               │
+│ └──────┬───────────────────────────────────────────────┘               │
+│ ┌──────▼──────────────────────────────────────────────────────────┐    │
+│ │ Flink                                                           │    │
+│ │ 1. Dedupe on event_id, keep first exposure per user+experiment  │    │
+│ │ 2. Per-user daily totals, upserted every minute                 │    │
+│ │ 3. Guardrails: crash_rate, p99_latency, error_rate per variant  │    │
+│ │    sustained one-sided z > 3 for 15 min -> auto-pause           │    │
+│ │ 4. SRM check: chi-squared on assignment counts, alert p < 0.001 │    │
+│ └──────┬──────────────────────────────────────────────────────────┘    │
+│        │                                                               │
+│ ┌──────▼───────┐   ┌────────────────┐   ┌────────────────────┐         │
+│ │ ClickHouse   │──>│ Statistics     │──>│ Experiment         │         │
+│ │ (per-user    │   │ Engine (hourly)│   │ Dashboard          │         │
+│ │  rollups,    │   │ - z-test, CI   │   │ - lift, p-value    │         │
+│ │  ~30 GB/day) │   │ - mSPRT early  │   │ - guardrails, SRM  │         │
+│ └──────────────┘   │ - correction   │   └────────────────────┘         │
+│                    └────────────────┘   Flink also archives raw events │
+│                                         to object storage (5 TB/day)   │
 └────────────────────────────────────────────────────────────────────────┘
 `;

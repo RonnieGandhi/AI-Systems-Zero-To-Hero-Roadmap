@@ -15,8 +15,8 @@ const tableHardwareLimits = [
   },
   {
     "metric": "SSD Sequential Read",
-    "value": "~500 MB/s",
-    "use": "Disk I/O budget for log replay, SSTable scans, cold storage reads"
+    "value": "~500 MB/s (SATA SSD)",
+    "use": "Disk I/O budget for log replay, SSTable scans, cold storage reads. NVMe drives reach several GB/s"
   },
   {
     "metric": "Same-Datacenter RTT",
@@ -191,7 +191,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk the diagram left to right as interview steps you narrate out loud. <strong>Step 1 (gather inputs):</strong> state DAU, actions per user per day, and average payload size. <strong>Step 2 (average QPS):</strong> divide daily volume by 86,400 and round aggressively. <strong>Step 3 (peak QPS):</strong> multiply by your peak factor of 3 to 10x and say both the average and the peak. <strong>Step 4 (size the app tier):</strong> divide peak QPS by roughly 1,000 QPS per server. <strong>Step 5 (storage and bandwidth):</strong> multiply peak QPS by bytes per request, then convert Gbps to GB/s before comparing to disk or NIC limits. <strong>Step 6 (add headroom):</strong> layer 30 to 50% buffer on top and call out the first component that breaks.</p>
+          <p className="text-sm">Walk the diagram left to right as interview steps you narrate out loud. <strong>Step 1 (gather inputs):</strong> state DAU, actions per user per day, and average payload size. <strong>Step 2 (average QPS):</strong> divide daily volume by 86,400 and round aggressively. <strong>Step 3 (peak QPS):</strong> multiply by your peak factor of 3 to 10x and say both the average and the peak. <strong>Step 4 (size the app tier):</strong> divide peak QPS by roughly 1,000 QPS per server. <strong>Step 5 (storage and bandwidth):</strong> multiply daily write volume by bytes per record (and by the replication factor) for storage, and multiply peak QPS by bytes per response for egress bandwidth, then convert Gbps to GB/s before comparing to disk or NIC limits. <strong>Step 6 (add headroom):</strong> layer 30 to 50% buffer on top and call out the first component that breaks.</p>
           <AsciiDiagram diagram={diagram1} />
 
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">

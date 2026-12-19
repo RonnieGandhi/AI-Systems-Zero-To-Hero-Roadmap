@@ -200,17 +200,18 @@ class CircuitBreaker {
     }
 
     public <T> T execute(Supplier<T> supplier, Supplier<T> fallback) {
-        if (!state.allowCall(this)) {
-            System.out.println("[CB Exec] Call blocked by CircuitBreaker (State: " + state.getName() + "). Executing fallback.");
+        CircuitBreakerState current = state; // one snapshot per call, so the outcome lands on the state that admitted it
+        if (!current.allowCall(this)) {
+            System.out.println("[CB Exec] Call blocked by CircuitBreaker (State: " + current.getName() + "). Executing fallback.");
             return fallback.get();
         }
 
         try {
             T result = supplier.get();
-            state.recordSuccess(this);
+            current.recordSuccess(this);
             return result;
         } catch (Exception e) {
-            state.recordFailure(this);
+            current.recordFailure(this);
             System.out.println("[CB Exec] Call raised error: " + e.getMessage() + ". Logged failure. Delegating to fallback.");
             return fallback.get();
         }
@@ -430,17 +431,18 @@ export class CircuitBreaker {
   }
 
   public execute<T>(supplier: () => T, fallback: () => T): T {
-    if (!this.state.allowCall(this)) {
-      console.log(\`[CB Exec] Call blocked by CircuitBreaker (State: \${this.state.getName()}). Running fallback.\`);
+    const current = this.state; // one snapshot per call, so the outcome lands on the state that admitted it
+    if (!current.allowCall(this)) {
+      console.log(\`[CB Exec] Call blocked by CircuitBreaker (State: \${current.getName()}). Running fallback.\`);
       return fallback();
     }
 
     try {
       const result = supplier();
-      this.state.recordSuccess(this);
+      current.recordSuccess(this);
       return result;
     } catch (e: any) {
-      this.state.recordFailure(this);
+      current.recordFailure(this);
       console.log(\`[CB Exec] Call raised error: \${e.message}. Executing fallback.\`);
       return fallback();
     }
@@ -643,10 +645,10 @@ class CircuitBreaker:
 
         try:
             result = supplier()
-            self.state.record_success(self)
+            current_state.record_success(self)
             return result
         except Exception as e:
-            self.state.record_failure(self)
+            current_state.record_failure(self)
             print(f"[CB Exec] Call raised error: {str(e)}. Running fallback.")
             return fallback()
 
@@ -711,14 +713,53 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "State", where: "Each state class answers `allowCall`, `recordSuccess` and `recordFailure`, so `CircuitBreaker` holds no branching." },
-      { pattern: "Proxy", where: "The breaker stands in front of the remote call and runs the fallback `Supplier` while the circuit is open." },
+      { pattern: "Strategy", where: "The caller injects the remote call and the fallback as `Supplier` functions, and the breaker runs the one the state allows." },
     ],
     keyIdea: "Trip on the failure rate over the last K outcomes in a `SlidingWindowCounter`, not on N consecutive failures, and only after `minCallsForEvaluation` calls. Old outcomes age out, so a recovered service stops tripping without a manual reset.",
-    hazard: "Many threads share one breaker. `changeState()` swaps the `volatile` state under a `ReentrantLock`, window methods are `synchronized` and half-open counts probe successes in an `AtomicInteger`. Any probe failure goes straight back to OPEN.",
+    hazard: "Many threads share one breaker. `changeState()` swaps the `volatile` state under a `ReentrantLock`, and each `execute()` snapshots the state once so a late call is not counted against the new state.",
     extensions: [
       "Cap concurrent half-open probes so only a trickle reaches the recovering service.",
       "Treat calls slower than a latency threshold as failures in the window.",
       "Keep a registry of named breakers, one per dependency, each with its own `CircuitBreakerConfig`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does execute snapshot state once into current?",
+        answer: "A call is admitted by one state object and must report back to the same one. If execute re-read the volatile state field after the supplier returned, a slow call admitted while CLOSED could land in a new HalfOpenState and count as a probe success. Using current.recordSuccess keeps the outcome with the state that admitted it. The cost is that a late result may be written into an old ClosedState whose counter nobody reads anymore, which is harmless.",
+        level: "senior",
+      },
+      {
+        question: "The wait time expires and 50 threads hit an OPEN breaker together. What happens?",
+        answer: "Each thread calls OpenState.allowCall, sees elapsed at or above waitDurationMs, creates its own new HalfOpenState through changeState and returns true. So all 50 calls reach the recovering service, and each swap replaces the previous probe counter. That defeats the idea of a trickle of probes. The fix is a compareAndSet on the state so only the winner moves to HALF_OPEN, plus a permit limit in HalfOpenState.allowCall. The other threads would get the fallback.",
+        level: "staff",
+      },
+      {
+        question: "How do you make the OPEN to HALF_OPEN transition testable without Thread.sleep?",
+        answer: "OpenState reads System.currentTimeMillis in its constructor and in allowCall, so a test has to sleep. I would inject a Clock or a LongSupplier into CircuitBreaker and pass it to OpenState. A test trips the breaker with failedCall, advances a fake clock past waitDurationMs, and asserts that the next execute runs the supplier and getStateName is HALF_OPEN. Then two successes assert CLOSED, and one failure asserts OPEN again.",
+        level: "senior",
+      },
+      {
+        question: "Why a sliding window of outcomes and not N consecutive failures?",
+        answer: "SlidingWindowCounter keeps the last slidingWindowSize outcomes and ClosedState trips only when the failure rate reaches the threshold after minCallsForEvaluation calls. A consecutive counter resets on one lucky success, so a service failing 70 percent of the time might never trip. The window pays with a linear scan in getFailureRate and a synchronized lock on every call. At high traffic I would keep running failure and success counts in a ring buffer and update them incrementally.",
+        level: "senior",
+      },
+      {
+        question: "Product wants slow calls to count as failures. Which class do you change?",
+        answer: "The change belongs in CircuitBreaker.execute, which is the only place that sees the call duration. Measure elapsed time around supplier.get and, if it exceeds a new slowCallThresholdMs in CircuitBreakerConfig, call recordFailure even though no exception happened. ClosedState and SlidingWindowCounter need no change. The catch is that you still return the real result to the caller, since the call finished. A test uses a fake clock to make a supplier look slow.",
+        level: "senior",
+      },
+      {
+        question: "Is the lock in changeState actually protecting anything?",
+        answer: "Mostly no. The lock wraps a single assignment to a volatile field, which is already atomic and visible. The real race is between the evaluate check in ClosedState and the swap, where two threads can both trip the circuit, and the later swap wins. That is harmless because each new OpenState starts its own cooldown. If exactly once transitions matter, for example to emit one alert event, use an AtomicReference with compareAndSet from the expected state.",
+        level: "staff",
+      },
+      {
+        question: "We run many service instances. Should the breaker state be shared?",
+        answer: "Usually not. Each instance holds its own CircuitBreaker, so each learns from its own traffic and trips independently. That avoids a shared store on the hot path and a new failure point. The cost is that instances trip at different times and a low traffic instance may take longer to gather minCallsForEvaluation outcomes. If you need a fleet decision, publish state changes as events and keep a per dependency registry of breakers, each with its own CircuitBreakerConfig.",
+        level: "staff",
+      },
     ],
   },
   title: "Circuit Breaker",
@@ -830,13 +871,11 @@ Circuit Breaker  ·  UML Class Diagram
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <p>The breaker is a small State pattern with one injected behavior, and each choice maps to a concrete class in the blueprint.</p>
           <ul>
-            <li><strong>State Pattern (Breaker States)</strong>:
-              Encapsulating behaviors within discrete states (CLOSED, OPEN, HALF_OPEN) isolates state transition logic from downstream request execution, satisfying Open-Closed Principle.
-            </li>
-            <li><strong>Liskov Substitution Principle (LSP)</strong>:
-              Replacing remote client calls with fallback suppliers when the circuit is open ensures that callers receive expected interface structures even during failures.
-            </li>
+            <li><strong>State Pattern</strong>: <code>ClosedState</code>, <code>OpenState</code> and <code>HalfOpenState</code> each implement <code>CircuitBreakerState</code>. <code>CircuitBreaker</code> forwards to the current one and the states replace themselves through <code>changeState</code>, so adding a state does not touch the existing ones (Open-Closed Principle).</li>
+            <li><strong>Strategy for the call and the fallback</strong>: <code>execute</code> receives the remote call and the fallback as <code>Supplier</code> arguments, so the breaker never knows what it protects.</li>
+            <li><strong>Single Responsibility</strong>: <code>SlidingWindowCounter</code> only keeps outcomes, <code>CircuitBreakerConfig</code> only holds thresholds, and the state classes only decide transitions.</li>
           </ul>
         </div>
       ),
@@ -849,17 +888,17 @@ Circuit Breaker  ·  UML Class Diagram
         <div className="stack-md">
           <p>A circuit breaker is a textbook finite state machine with three states, and its intelligence lives in two places: when to trip open, and how to probe for recovery. Modelling each state as its own class keeps that logic clean.</p>
           <h3>Closed, Open, Half-Open</h3>
-          <p>In the closed state calls flow freely and every outcome is recorded. In the open state calls are short-circuited straight to the fallback, protecting the struggling dependency. In the half-open state a limited number of probe calls are allowed through to test the waters. The aha moment is giving each state its own class that answers the same three questions, so the breaker itself holds no branching logic; it just forwards to whichever state object is current, and states swap themselves out by calling changeState.</p>
+          <p>In the closed state calls flow freely and every outcome is recorded. In the open state calls are short-circuited straight to the fallback, protecting the struggling dependency. In the half-open state calls are allowed through as probes, and the first failure or the configured number of successes ends the probation. The aha moment is giving each state its own class that answers the same three questions, so the breaker itself holds no branching logic. It just forwards to whichever state object is current, and states swap themselves out by calling changeState.</p>
           <h3>Tripping On A Sliding Window, Not A Raw Count</h3>
           <p>A naive breaker trips after N consecutive failures, which is fragile. This design instead tracks the last K outcomes in a bounded deque and computes a failure rate. It only evaluates once a minimum number of calls has accumulated, so a single early failure cannot trip it, and it trips when the rate crosses the configured percentage. The sliding window means old outcomes age out, so a service that recovers naturally stops tripping without any manual reset.</p>
           <h3>Timed Recovery</h3>
           <ol>
-            <li>Closed records each outcome; crossing the failure-rate threshold moves it to open.</li>
-            <li>Open rejects calls until the cooldown elapses, then flips to half-open and lets one probe through.</li>
-            <li>Half-open closes the circuit after enough consecutive probe successes.</li>
+            <li>Closed records each outcome, and crossing the failure-rate threshold moves it to open.</li>
+            <li>Open rejects calls until the cooldown elapses, then the first caller to ask flips it to half-open and goes through as a probe.</li>
+            <li>Half-open closes the circuit after <code>halfOpenMaxSuccesses</code> probe successes, because any failure sends it back to open before the count can grow.</li>
             <li>A single failure in half-open trips straight back to open, restarting the cooldown.</li>
           </ol>
-          <p>This half-open gate is what prevents a thundering herd: instead of dumping full traffic onto a service the instant the timer expires, only a trickle of probes decides whether to fully reopen.</p>
+          <p>Half-open is a probation period, and the first failure ends it. This blueprint does not cap how many callers are admitted while half-open, so a real deployment would add a probe limit to avoid a thundering herd (listed under extensions).</p>
         </div>
       ),
     },
@@ -871,10 +910,10 @@ Circuit Breaker  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Execution & Recovery Sequence</h3>
           <ol>
-            <li>Caller requests downstream operation: <code>execute(supplier)</code>.</li>
+            <li>Caller requests a downstream operation with <code>execute(supplier, fallback)</code>, and the breaker snapshots the current state once.</li>
             <li>Check current circuit state: <code>allowCall()</code>:
               <ol type="a">
-                <li>If the state is OPEN and the wait duration has passed, transition to HALF_OPEN atomicly.</li>
+                <li>If the state is OPEN and the wait duration has passed, transition to HALF_OPEN and let this call through as a probe.</li>
                 <li>If the state is OPEN and the wait duration has NOT passed, execute fallback handler immediately.</li>
               </ol>
             </li>
@@ -888,7 +927,7 @@ Circuit Breaker  ·  UML Class Diagram
               <ol type="a">
                 <li>If CLOSED and the sliding error rate threshold is breached, transition to OPEN.</li>
                 <li>If HALF_OPEN and any request fails, transition back to OPEN.</li>
-                <li>If HALF_OPEN and all probe requests succeed, transition back to CLOSED.</li>
+                <li>If HALF_OPEN and <code>halfOpenMaxSuccesses</code> probes have succeeded, transition to CLOSED with a fresh window.</li>
               </ol>
             </li>
           </ol>
@@ -901,12 +940,12 @@ Circuit Breaker  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            When thousands of threads route remote requests concurrently through the same circuit:
-          </p>
+          <p>Many threads route remote calls through the same breaker, so the shared state has to stay consistent without serialising the calls themselves.</p>
           <ul>
-            <li><strong>State Synchronization Locks</strong>: Protect state transitions using locks or atomic references to avoid parallel evaluation corruption.</li>
-            <li><strong>Volatile Time Registers</strong>: Maintain time offsets in volatile variables to ensure they are visible across threads immediately.</li>
+            <li><strong>State reference</strong>: In Java the current state is a <code>volatile</code> field, and <code>changeState</code> assigns it under a <code>ReentrantLock</code>. The lock guards only a single assignment, so it mainly documents intent. TypeScript is single threaded and Python guards the reference with a <code>threading.Lock</code>.</li>
+            <li><strong>One snapshot per call</strong>: <code>execute</code> reads the state once and reports the outcome to that same object. A slow call that was admitted while CLOSED therefore cannot be counted as a half-open probe after the circuit has moved on.</li>
+            <li><strong>Window and probe counters</strong>: <code>SlidingWindowCounter</code> methods are <code>synchronized</code> (a lock in Python), and half-open counts successes in an <code>AtomicInteger</code> (a lock in Python).</li>
+            <li><strong>Known limitation</strong>: The check of the window and the swap to a new state are separate steps. Two threads can both trip the circuit or both leave OPEN, and the later swap wins. Both outcomes are harmless here because each new state starts a fresh cooldown or probe count, but a compare-and-set on the state would make the transition exactly once.</li>
           </ul>
         </div>
       ),
@@ -942,7 +981,7 @@ Circuit Breaker  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models closed, open, and half-open as swappable behaviors.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/proxy" className="content-internal-link">Proxy</Link> frames the breaker as a protective stand-in for the real call.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> lets the caller inject the remote call and the fallback.</li>
           </ul>
         </div>
       ),

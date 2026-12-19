@@ -405,6 +405,50 @@ export const content: ProblemContent = {
       "Load a `SurgeRuleConfig` per city or time of day so caps are tuned without a deploy.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants different caps and thresholds per city. What do you touch?",
+        answer: "SurgeRuleConfig is built once with final fields, and SurgeCalculator holds exactly one of them. I would keep the config class as it is and give SurgeCache a lookup from zone to calculator, or pass the config into calculateMultiplier. SurgeCalculator stays stateless, so one instance per city is cheap. The cost is that SurgeCache now needs a zone to city mapping, and a missing mapping must fall back to a default config instead of throwing during updateSnapshot.",
+        level: "senior",
+      },
+      {
+        question: "How would you let a city choose a step, log or exponential curve?",
+        answer: "Extract an interface for the ratio to target step inside SurgeCalculator.calculateMultiplier and make the linear formula one implementation. The asymmetric ramp-down block and the final Math.max with 1.0 stay in the calculator, so every curve inherits the same price stability rule. The max clamp must also stay outside the curve, otherwise an exponential curve could forget it. The cost is one more constructor argument, and the risk is a curve that returns a value below base, which the final floor still absorbs.",
+        level: "senior",
+      },
+      {
+        question: "Two threads call updateSnapshot for the same zone at once. What goes wrong in the current code?",
+        answer: "updateSnapshot does getOrDefault, then calculateMultiplier, then put as three separate steps. ConcurrentHashMap makes each step safe but not the sequence. A surge update and a zero demand update can both read 1.0 and the later put erases a real 4.5x surge. Two ramp-down updates can both read 4.5 and both write 4.3, losing a step. I would run the whole recompute inside zoneMultipliers.compute for that key, and fold the snapshot into the same entry so a reader never sees a torn pair.",
+        level: "staff",
+      },
+      {
+        question: "A zone stops sending snapshots because its feed died. What does the rider see?",
+        answer: "The last multiplier stays in SurgeCache forever, because it only changes inside updateSnapshot. A zone frozen at 4.5x keeps quoting 4.5x long after demand ended. SupplyDemandSnapshot already stores a timestamp but nothing reads it. I would add a periodic sweep that finds zones whose snapshot is older than a staleness limit and feeds them a zero demand reading, so the normal ramp-down brings them back to 1.0 in steps. The cost is one more scheduled thread and a tuned limit.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the ramp-down rule deterministically?",
+        answer: "SurgeCalculator is pure, so the test calls calculateMultiplier directly with a SupplyDemandSnapshot and a chosen previous multiplier. Feed 4.5 and a zero demand snapshot, and expect 4.3 then 4.1, with the floor holding at 1.0. No sleeping is needed. For the concurrency path, subclass the calculator to pause between the read and the write inside updateSnapshot, then release eight threads and assert the zone ends at 2.9. The weak spot is the snapshot timestamp, which comes from System.currentTimeMillis, so any time based test needs an injected clock first.",
+        level: "senior",
+      },
+      {
+        question: "The ramp-down limit is 0.2 per interval, but a burst of snapshots arrives in one second. What breaks?",
+        answer: "The limit is applied once per call to updateSnapshot, not once per unit of time. Ten zero demand snapshots in a second drop the price by 2.0, which defeats the smoothing. To fix it, store the last update time beside the multiplier and scale the allowed drop by elapsed time over the interval, using the event time from the feed and not the arrival time. SurgeCalculator would then receive the elapsed time as an argument. The cost is that the stored value becomes a small immutable pair, and out of order events must be dropped.",
+        level: "staff",
+      },
+      {
+        question: "Traffic grows tenfold and the service runs on many nodes. What breaks first?",
+        answer: "Each node owns a private SurgeCache, so two nodes can quote different prices for the same zone, and the compute atomicity only holds inside one process. I would partition the snapshot stream by zoneId so exactly one consumer owns each zone and applies its updates in order, and publish the resulting multiplier to a shared store that every PriceEstimator reads. Reads stay a single lookup. The cost is a network hop on the quote path or a short lived local copy, which means quotes can lag by that copy lifetime.",
+        level: "staff",
+      },
+      {
+        question: "Why precompute the multiplier on write instead of calculating it inside estimateFare?",
+        answer: "Reads far outnumber writes, so computing in updateSnapshot keeps estimateFare to one map lookup and a multiply. There is also a correctness reason. The ramp-down rule needs the previous multiplier, so a lazy compute on read would make the price depend on how often riders happen to ask. The cost of precomputing is that a zone with no traffic never recomputes, which is the stale feed problem, and a changed config does not apply until the next snapshot arrives.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Surge Pricing Engine",
   order: 91,
   sections: [
@@ -518,10 +562,10 @@ Surge Pricing Engine  ·  UML Class Diagram
           <h3>Asymmetric Ramp-Down</h3>
           <p>Prices rise instantly but fall slowly. When the new target is above the current multiplier the engine jumps straight to it, because scarcity is real and immediate. When the target is below the current multiplier the engine only steps down by a bounded amount per interval, so a brief dip in demand cannot crash the price and then re-spike. This asymmetry is what makes the curve feel stable to riders while still protecting driver incentives.</p>
           <h3>Cache And Serve</h3>
-          <p>Each recomputed multiplier is written to a per-zone cache so the fare path is a single map lookup times the base fare. Writes happen on snapshot updates; reads during booking never recompute, which keeps quoting fast under load.</p>
+          <p>Each recomputed multiplier is written to a per-zone cache so the fare path is a single map lookup times the base fare. Writes happen on snapshot updates, and reads during booking never recompute, which keeps quoting fast under load.</p>
           <ol>
             <li>Compute the demand over supply ratio, handling zero supply explicitly.</li>
-            <li>Below threshold stay at base; above it climb by the coefficient and clamp to the cap.</li>
+            <li>Below the threshold the price stays at base. Above it, the price climbs by the coefficient and clamps to the cap.</li>
             <li>Jump up instantly, but step down by at most the ramp-down limit per interval.</li>
             <li>Cache the multiplier per zone so fare estimation is one lookup.</li>
           </ol>

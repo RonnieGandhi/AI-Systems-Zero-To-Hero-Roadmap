@@ -29,7 +29,7 @@ const tableDataAlgos = [
   {
     "algorithm": "Power of Two Choices",
     "mechanic": "Pick two random servers, then route to the one with fewer active connections.",
-    "pros": "Near-optimal load spread with O(1) state, used in Envoy and Google frontends.",
+    "pros": "Near-optimal load spread with O(1) state, and available in Envoy as its least-request policy.",
     "cons": "Slightly more randomness than global least-connections, and needs connection counters."
   },
   {
@@ -119,7 +119,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Candidates draw an LB circle and stop. Say which layer (L4 vs L7), which algorithm, and whether you need sticky sessions. If WebSockets or stateful gateways are involved, consistent hashing or IP hash beats blind round-robin.</p>
+            <p className="text-sm mt-1">Candidates draw an LB circle and stop. Say which layer (L4 vs L7), which algorithm, and whether you need sticky sessions. If WebSockets are involved, least-connections beats blind round-robin, and if connections must return to the same backend, use consistent hashing or a sticky cookie.</p>
           </div>
         </div>
       )
@@ -225,9 +225,9 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm mb-2">These scenarios map to specific LB algorithms and layers:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>AWS ALB (L7)</strong>: Leveraged to route HTTP path queries dynamically, where `/api/v1/checkout` routes to payment fleets and `/static/logo.png` routes directly to S3 cache buckets.</li>
+            <li><strong>AWS ALB (L7)</strong>: Leveraged to route HTTP path queries dynamically, where `/api/v1/checkout` routes to payment fleets and `/static/logo.png` routes to a separate static-asset service (an ALB cannot target S3 directly, so static files usually go through a CDN instead).</li>
             <li><strong>NGINX Proxy (L7)</strong>: Deployed as a high-concurrency gateway handling TLS decryption, rate limiting, and sticky session cookies for downstream monolith pools.</li>
-            <li><strong>HAProxy (L4/L7)</strong>: Configured at L4 to forward high-concurrency database queries directly across read replicas with sub-microsecond overheads.</li>
+            <li><strong>HAProxy (L4/L7)</strong>: Configured at L4 to forward high-concurrency database queries directly across read replicas with very low per-connection overhead.</li>
           </ul>
         </div>
       )
@@ -266,12 +266,12 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
-          <h3>DNS Anycast Edge Steering</h3>
+          <h3>BGP Anycast Edge Steering</h3>
           <p className="text-sm">For massive global web entries, systems bypass local L7 load balancers at the entry-level by deploying **Anycast Routing** combined with **ECMP (Equal-Cost Multi-Path)** at the BGP edge routers layer:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li>Multiple load balancer gateways in different datacenters advertise the exact same IP address to global routers using BGP.</li>
             <li>When a client sends TCP packets, global internet routers steer them geographically to the closest physical load balancer announcing that IP.</li>
-            <li>If datacenter A goes offline, global routers automatically re-converge BGP routes to steer traffic to datacenter B, guaranteeing near-zero entryway downtime.</li>
+            <li>If datacenter A goes offline, global routers automatically re-converge BGP routes to steer traffic to datacenter B, which keeps entryway downtime short, though BGP convergence is not instant.</li>
           </ol>
         </div>
       )

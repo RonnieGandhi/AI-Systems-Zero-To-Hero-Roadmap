@@ -16,9 +16,9 @@ const tableIndexTypes = [
   },
   {
     "type": "**Hash** (Point lookup)",
-    "lookup": "O(1)",
+    "lookup": "O(1) average",
     "range": "None (unordered keys)",
-    "use_case": "Redis, exact match filters in SQL databases"
+    "use_case": "Equality-only lookups, such as in-memory hash tables and PostgreSQL or MySQL MEMORY hash indexes"
   },
   {
     "type": "**Covering** (Index-only)",
@@ -30,11 +30,11 @@ const tableIndexTypes = [
     "type": "**Inverted** (Full-text)",
     "lookup": "Token-based",
     "range": "N/A",
-    "use_case": "Search engines like Elasticsearch, PostgreSQL GIN/GiST"
+    "use_case": "Search engines like Elasticsearch (Lucene) and PostgreSQL GIN"
   },
   {
-    "type": "**Geospatial** (R-Tree / S2)",
-    "lookup": "O(log N)",
+    "type": "**Geospatial** (R-Tree, GiST, or S2/Geohash cells)",
+    "lookup": "Roughly O(log N)",
     "range": "Proximity",
     "use_case": "Location queries near coords (PostGIS, Uber, MongoDB)"
   }
@@ -98,7 +98,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Accelerating read query speeds by replacing slow full table disk scans with binary tree traversals.</p>
+              <p className="text-sm mt-1">Accelerating read query speeds by replacing slow full table disk scans with tree traversals. A B+Tree is wide, with hundreds of keys per node, so it is usually only a few levels deep even for hundreds of millions of rows.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -179,11 +179,11 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm mb-2">These index types and optimizer behaviors are what we cite when sizing read vs write cost:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Clustered Index</strong>: Organizes the raw table rows on disk physically sorted by the primary key (maximum one per table).</li>
+            <li><strong>Clustered Index</strong>: Stores the table rows inside the primary key B+Tree itself, so rows are kept in key order (maximum one per table, as in InnoDB or SQL Server). PostgreSQL has no clustered index, since its tables are heaps.</li>
             <li><strong>Non-Clustered Index</strong>: A separate tree storing secondary keys pointing to primary key addresses.</li>
             <li><strong>Partial Index</strong>: Indexes only rows matching a predicate (e.g. <code>WHERE status = 'ACTIVE'</code>), which stays smaller and faster for filtered hot paths.</li>
             <li><strong>Covering Index</strong>: Includes all columns in the <code>SELECT</code> clause so the engine never touches the heap, which enables index-only scans.</li>
-            <li><strong>Leftmost Prefix Rule</strong>: A composite index on <code>(A, B, C)</code> only helps queries that filter on column <code>A</code> first.</li>
+            <li><strong>Leftmost Prefix Rule</strong>: A composite index on <code>(A, B, C)</code> helps queries that filter on <code>A</code>, or on <code>A, B</code>, and so on. A query on <code>B</code> alone usually cannot use it efficiently (a few engines have skip-scan, but do not count on it).</li>
             <li><strong>Index type matrix</strong>, matching structure to query pattern:</li>
           </ul>
           <ContentTable headers={["Type", "Lookup", "Range", "Use Case"]} rows={tableIndexTypes} />
@@ -216,19 +216,19 @@ export const content: ConceptContent = {
           <div className="stack-md">
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🚫 Leftmost Prefix Rule Violation</span>
-              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A developer builds a composite index on <code>(first_name, last_name)</code> but queries with <code>WHERE last_name = 'Smith'</code>. The database optimizer ignores the index and falls back to a slow full table scan.</p>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A developer builds a composite index on <code>(first_name, last_name)</code> but queries with <code>WHERE last_name = 'Smith'</code>. The optimizer usually cannot seek on that index and falls back to a full scan.</p>
               <p className="text-xs"><strong>Mitigation:</strong> Ensure query patterns align from left to right with indexed columns, or add separate indexes tailored to individual filters.</p>
             </div>
 
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🐢 OFFSET Pagination Bottleneck</span>
               <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Standard pagination query <code>LIMIT 20 OFFSET 50000</code> gets progressively slower. The database must traverse and discard 50,000 index entries to read the target 20.</p>
-              <p className="text-xs"><strong>Mitigation:</strong> Switch to cursor-based pagination (keyset pagination): <code>WHERE id &gt; :last_seen_id ORDER BY id LIMIT 20</code> to jump directly to the starting offset.</p>
+              <p className="text-xs"><strong>Mitigation:</strong> Switch to cursor-based pagination (keyset pagination): <code>WHERE id &gt; :last_seen_id ORDER BY id LIMIT 20</code> to seek straight to the starting key (sort on a unique column, or add one as a tie-breaker).</p>
             </div>
 
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">❌ Wrapping Columns in Functions</span>
-              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Querying <code>WHERE LOWER(email) = 'user@example.com'</code> on an indexed <code>email</code> column bypasses the index entirely because database runtime calculations modify keys during search.</p>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Querying <code>WHERE LOWER(email) = 'user@example.com'</code> on an indexed <code>email</code> column usually cannot use a plain index on <code>email</code>, because the index stores the raw values rather than the function output.</p>
               <p className="text-xs"><strong>Mitigation:</strong> Query with exact casing matching the index, or construct a specialized functional index: <code>CREATE INDEX ... ON users (LOWER(email))</code>.</p>
             </div>
           </div>
@@ -259,7 +259,7 @@ export const content: ConceptContent = {
               <li>Slow queries show high <code>rows_examined</code> in comparison to <code>rows_sent</code>.</li>
               <li>Your database reads far outnumber mutations (e.g. system read-heavy metadata lookup).</li>
               <li>A high volume of queries perform filters, aggregations, or strict sorting.</li>
-              <li>You face relational joins (foreign keys must always be indexed to prevent slow join scans).</li>
+              <li>You face relational joins (foreign key columns usually need an index to avoid slow join scans, and PostgreSQL does not create one automatically).</li>
               <li>You must guarantee domain integrity (e.g. enforcing email uniqueness).</li>
             </ul>
           </div>
@@ -288,7 +288,7 @@ export const content: ConceptContent = {
           <p className="text-sm">In clustered indexes (e.g., MySQL's InnoDB primary key), leaf nodes store the actual physical data row on disk. In secondary non-clustered indexes, the leaf nodes store the secondary search key and the primary key as a row pointer. To retrieve non-indexed columns, the database must traverse the secondary index tree, find the primary key, and then traverse the primary clustered index tree (double lookup or <strong>key lookup</strong>).</p>
 
           <h3>Composite Index Rule Mathematics</h3>
-          <p className="text-sm">When planning multi-column composite indexes, you must adhere to the <strong>Equality-first, Sort-next, Range-last</strong> optimization math:</p>
+          <p className="text-sm">When planning multi-column composite indexes, use the <strong>equality columns first, then the sort or range column</strong> rule of thumb (MongoDB documents a similar Equality, Sort, Range guideline):</p>
           <CodeBlock language="sql" code={`-- For Query: 
 WHERE status = 'ACTIVE' AND user_id = 100 AND created_at > '2024-01-01' 
 ORDER BY created_at DESC;
@@ -297,12 +297,12 @@ ORDER BY created_at DESC;
 (user_id, status, created_at)`} />
           <ul className="list-disc pl-4 space-y-1 text-xs">
             <li>Columns filtered with exact match (<code>=</code>) must come first.</li>
-            <li>Columns utilized in sorting (<code>ORDER BY</code>) come second.</li>
-            <li>Columns queried with range comparisons (<code>&gt;, &lt;, BETWEEN</code>) must come last. Range columns break B+Tree index traversal chain for subsequent columns.</li>
+            <li>Equality columns can usually be ordered by selectivity or by which other queries share the prefix. The column used for <code>ORDER BY</code> comes next, so rows come out already sorted.</li>
+            <li>Columns queried with range comparisons (<code>&gt;, &lt;, BETWEEN</code>) must come after the equality columns, because columns after a range column cannot narrow the seek. In the example above, <code>created_at</code> serves both the range and the sort, which is why it sits last.</li>
           </ul>
 
           <h3>Covering Indexes & Index-Only Scans</h3>
-          <p className="text-sm">A covering index contains all columns requested in the query. For example, if you index <code>(user_id, status)</code> and query: <code>SELECT status FROM users WHERE user_id = 10</code>, the database reads the index leaf node directly and returns the response. It completely skips accessing raw table data on disk, reducing I/O operations to near zero.</p>
+          <p className="text-sm">A covering index contains all columns requested in the query. For example, if you index <code>(user_id, status)</code> and query: <code>SELECT status FROM users WHERE user_id = 10</code>, the database reads the index leaf node directly and returns the response. It skips the heap fetch for each row, which removes most of the random I/O (PostgreSQL may still check the visibility map).</p>
 
           <h3>Query Execution Analysis (EXPLAIN)</h3>
           <p className="text-sm">To verify database optimizer decisions, prefix queries with <code>EXPLAIN</code> or <code>EXPLAIN ANALYZE</code>. High-performing queries will list: </p>
@@ -310,7 +310,7 @@ ORDER BY created_at DESC;
             <li><code>type: ref</code> or <code>eq_ref</code> (using index lookup).</li>
             <li><code>Extra: Using index</code> (confirming covering index).</li>
             <li>Low <code>rows</code> scanned ratio (ideally close to returned count).</li>
-            <li>Avoid <code>Extra: Using filesort</code> or <code>Extra: Using temporary</code> (indicates slow non-indexed in-memory sorting).</li>
+            <li>Avoid <code>Extra: Using filesort</code> or <code>Extra: Using temporary</code> (an explicit sort step that may spill to disk when the sort is large). These field names are MySQL's. PostgreSQL shows <code>Index Scan</code>, <code>Index Only Scan</code> and <code>Seq Scan</code> nodes instead.</li>
           </ul>
 
           <h3>LSM-Tree Write Path (Cassandra, RocksDB, LevelDB)</h3>

@@ -151,7 +151,7 @@ export const content: ProblemContent = {
         },
         {
           "question": "Is this for matching (many drivers to one pickup) or passenger display?",
-          "why": "Matching needs reverse Dijkstra and H3 ETA matrix at O(1); display needs full route + traffic."
+          "why": "Matching needs reverse Dijkstra and H3 ETA matrix at O(1), while display needs full route + traffic."
         },
         {
           "question": "How fresh must traffic data be?",
@@ -173,7 +173,7 @@ export const content: ProblemContent = {
       ],
       "assumptions": [
         "500K ETA requests/sec peak, single ETA < 100ms, batch of 20 < 500ms",
-        "Traffic reflected within 60 seconds; ETA accuracy ±10%",
+        "Traffic reflected within 60 seconds and ETA accuracy ±10%",
         "50M active road segments globally, 300 GB in-memory graph per region"
       ]
     },
@@ -219,7 +219,7 @@ export const content: ProblemContent = {
           "Redis eta_cache",
           "Monolith ETA Service"
         ],
-        "trigger": "ETA error > 20% during rush hour; 500K req/sec on matching overloads service"
+        "trigger": "ETA error > 20% during rush hour and 500K req/sec on matching overloads service"
       },
       {
         "phase": "Phase 2: Live traffic and batch APIs",
@@ -230,7 +230,7 @@ export const content: ProblemContent = {
           "Batch ETA API",
           "H3 matrix precompute job"
         ],
-        "trigger": "Matching latency SLO breach; traffic staleness > 2 min in incidents"
+        "trigger": "Matching latency SLO breach and traffic staleness > 2 min in incidents"
       },
       {
         "phase": "Phase 3: Machine learning correction and global scale",
@@ -241,7 +241,7 @@ export const content: ProblemContent = {
           "WebSocket ETA push",
           "Regional routing clusters"
         ],
-        "trigger": "±10% accuracy SLO not met with physics-only; expansion to 50+ cities"
+        "trigger": "±10% accuracy SLO not met with physics-only and expansion to 50+ cities"
       }
     ],
     "operational": {
@@ -249,7 +249,7 @@ export const content: ProblemContent = {
         {
           "metric": "Single ETA p99 latency",
           "target": "< 100 ms",
-          "rationale": "Matching and UI spinner budget; CH query is < 1ms, ML + cache lookup fill the rest"
+          "rationale": "Matching and UI spinner budget, where the CH query is < 1ms and ML + cache lookup fill the rest"
         },
         {
           "metric": "Batch ETA (20 pairs) p99",
@@ -259,7 +259,7 @@ export const content: ProblemContent = {
         {
           "metric": "ETA accuracy",
           "target": "Within ±10% of actual duration",
-          "rationale": "Riders cancel if ETA is wrong by 15+ minutes; drivers get penalized"
+          "rationale": "Riders cancel if ETA is wrong by 15+ minutes and drivers get penalized"
         },
         {
           "metric": "Traffic data freshness",
@@ -270,18 +270,18 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "Flink lag during highway closure",
-          "detection": "Consumer lag > 120s; ETA error rate spikes on affected corridor",
-          "mitigation": "Manual edge closure injection; fall back to historical speeds; push route_changed to active sessions"
+          "detection": "Consumer lag > 120s and ETA error rate spikes on affected corridor",
+          "mitigation": "Manual edge closure injection, fall back to historical speeds, and push route_changed to active sessions"
         },
         {
           "scenario": "ML model regression after deploy",
-          "detection": "A/B test shows avg ETA error +3% on treatment; watch time on rides drops",
-          "mitigation": "Auto-rollback model version; serve physics-only ETA until fix ships"
+          "detection": "A/B test shows avg ETA error +3% on treatment, and watch time on rides drops",
+          "mitigation": "Auto-rollback model version and serve physics-only ETA until fix ships"
         },
         {
           "scenario": "CH graph load failure on regional cluster",
-          "detection": "Health check fails; 503 on all ETAs in one metro",
-          "mitigation": "Failover to standby graph snapshot; serve H3 matrix coarse ETAs until recovery"
+          "detection": "Health check fails and 503 on all ETAs in one metro",
+          "mitigation": "Failover to standby graph snapshot and serve H3 matrix coarse ETAs until recovery"
         }
       ],
       "costDrivers": [
@@ -324,7 +324,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>ETA returned in under 500ms; traffic freshness under 60 seconds for ride-hail use cases.</p>
+          <p>ETA returned in under 500ms, with traffic freshness under 60 seconds for ride-hail use cases.</p>
           <ul>
             <li><strong>Accuracy</strong>: ETA within ±10% of actual travel time</li>
             <li><strong>Low Latency</strong>: Single ETA in &lt; 100 ms; batch of 20 in &lt; 500 ms</li>
@@ -483,9 +483,9 @@ hist_speed:{segment_id}:{dow}:{hour} → FLOAT (no TTL, updated weekly)`} />
           rows={[
             { concern: "Traffic service down", solution: "Fall back to historical speed patterns" },
             { concern: "ML model error", solution: "Circuit breaker: bypass ML if latency > 50ms or error > 5%" },
-            { concern: "Route engine crash", solution: "Multiple replicas; fallback to pre-computed ETA matrix" },
-            { concern: "Stale traffic data", solution: "TTL on Redis keys; use historical + confidence=LOW flag" },
-            { concern: "GPS data pipeline lag", solution: "Flink checkpointing; if lag > 5 min, switch to historical" },
+            { concern: "Route engine crash", solution: "Multiple replicas and fallback to pre-computed ETA matrix" },
+            { concern: "Stale traffic data", solution: "TTL on Redis keys and use historical + confidence=LOW flag" },
+            { concern: "GPS data pipeline lag", solution: "Flink checkpointing, and if lag > 5 min, switch to historical" },
             { concern: "ETA cache thundering herd", solution: "Singleflight: only compute once for concurrent identical requests" },
           ]}
         />

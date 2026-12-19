@@ -76,7 +76,7 @@ export const architectureAscii = `
 │  still show applied: 3 until it arrives                               │
 │                                                                       │
 │  Timing: heartbeat 50 to 100ms, election timeout 150 to 300ms         │
-│  Failover: ~500ms worst case for detection and election,              │
+│  Failover: ~0.5 to 2s to detect and elect (0.5s tuned, 1 to 2s etcd)  │
 │  < 30s SLO for client-visible recovery (find leader, retry)           │
 │                                                                       │
 └───────────────────────────────────────────────────────────────────────┘

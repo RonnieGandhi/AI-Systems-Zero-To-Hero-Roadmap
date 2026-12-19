@@ -66,6 +66,12 @@ class ThumbnailJob {
     public List<Resolution> getResolutions() { return resolutions; }
     public synchronized JobStatus getStatus() { return status; }
     public synchronized void setStatus(JobStatus status) { this.status = status; }
+    // Atomic compare-and-set: exactly one caller can move the job from expected to next
+    public synchronized boolean compareAndSetStatus(JobStatus expected, JobStatus next) {
+        if (status != expected) return false;
+        status = next;
+        return true;
+    }
     public synchronized int getRetries() { return retries; }
     public synchronized void incrementRetries() { this.retries++; }
     public int getMaxRetries() { return maxRetries; }
@@ -126,18 +132,24 @@ class ThumbnailService {
         ThumbnailJob newJob = new ThumbnailJob(jobId, imageId, resolutions, defaultMaxRetries);
         ThumbnailJob existing = jobs.putIfAbsent(jobId, newJob);
         if (existing != null) {
-            if (existing.getStatus() == JobStatus.FAILED) {
-                // Retry/reset failed job
-                existing.setStatus(JobStatus.PENDING);
-                existing.setErrorMessage(null);
-                jobQueue.offer(jobId);
-            }
+            resubmitFailed(jobId);
             return jobId;
         }
 
         jobQueue.offer(jobId);
 
         return jobId;
+    }
+
+    // Only the one caller that wins the FAILED to PENDING compare-and-set enqueues the job
+    public boolean resubmitFailed(String jobId) {
+        ThumbnailJob job = jobs.get(jobId);
+        if (job == null || !job.compareAndSetStatus(JobStatus.FAILED, JobStatus.PENDING)) {
+            return false;
+        }
+        job.setErrorMessage(null);
+        jobQueue.offer(jobId);
+        return true;
     }
 
     public ThumbnailJob getJobStatus(String jobId) {
@@ -262,6 +274,32 @@ public class Main {
         System.out.println("Duplicate request Job ID: " + duplicateJobId + " (Matches original: " + duplicateJobId.equals(jobId) + ")");
 
         service.shutdown();
+
+        // Two simultaneous resubmits of the same failed job must enqueue it only once
+        ThumbnailService failing = new ThumbnailService(1, (img, res) -> { throw new RuntimeException("Always fails."); });
+        String failedId = failing.submitJob("broken_image", Arrays.asList(new Resolution(64, 64)), null);
+        long deadline = System.currentTimeMillis() + 5000;
+        while (failing.getJobStatus(failedId).getStatus() != JobStatus.FAILED && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
+        }
+        System.out.println("Broken job status: " + failing.getJobStatus(failedId).getStatus());
+
+        CountDownLatch startGate = new CountDownLatch(1);
+        AtomicInteger winners = new AtomicInteger();
+        Thread[] resubmitters = new Thread[2];
+        for (int i = 0; i < resubmitters.length; i++) {
+            resubmitters[i] = new Thread(() -> {
+                try {
+                    startGate.await();
+                    if (failing.resubmitFailed(failedId)) winners.incrementAndGet();
+                } catch (InterruptedException ignored) { }
+            });
+            resubmitters[i].start();
+        }
+        startGate.countDown();
+        for (Thread t : resubmitters) t.join();
+        System.out.println("Simultaneous resubmits that enqueued the failed job: " + winners.get() + " (expected 1)");
+        failing.shutdown();
         System.out.println("=== END OF DEMO ===");
     }
 }`;
@@ -296,6 +334,13 @@ export class ThumbnailJob {
     this.resolutions = [...resolutions];
     this.maxRetries = maxRetries;
     this.createdAtMs = Date.now();
+  }
+
+  // Compare-and-set: only the caller that sees the expected status can change it
+  public compareAndSetStatus(expected: JobStatus, next: JobStatus): boolean {
+    if (this.status !== expected) return false;
+    this.status = next;
+    return true;
   }
 }
 
@@ -342,13 +387,8 @@ export class ThumbnailService {
       this.callbacks.get(jobId)!.push(callbackUrl);
     }
 
-    const existing = this.jobs.get(jobId);
-    if (existing) {
-      if (existing.status === JobStatus.FAILED) {
-        existing.status = JobStatus.PENDING;
-        existing.errorMessage = null;
-        this.enqueue(jobId);
-      }
+    if (this.jobs.has(jobId)) {
+      this.resubmitFailed(jobId);
       return jobId;
     }
 
@@ -357,6 +397,17 @@ export class ThumbnailService {
     this.enqueue(jobId);
 
     return jobId;
+  }
+
+  // Check and flip happen in one synchronous step, so only one caller enqueues the failed job
+  public resubmitFailed(jobId: string): boolean {
+    const job = this.jobs.get(jobId);
+    if (!job || !job.compareAndSetStatus(JobStatus.FAILED, JobStatus.PENDING)) {
+      return false;
+    }
+    job.errorMessage = null;
+    this.enqueue(jobId);
+    return true;
   }
 
   public getJob(jobId: string): ThumbnailJob | null {
@@ -459,6 +510,18 @@ async function runDemo() {
   console.log(\`Paths: \${JSON.stringify(Array.from(job?.generatedPaths.entries() || []))}\`);
 
   service.shutdown();
+
+  // Two resubmits of the same failed job must enqueue it only once
+  const failing = new ThumbnailService({ process: async () => { throw new Error("Always fails."); } }, 1);
+  const failedId = failing.submitJob("broken_image", [{ width: 64, height: 64 }]);
+  const deadline = Date.now() + 5000;
+  while (failing.getJob(failedId)!.status !== JobStatus.FAILED && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  console.log(\`Broken job status: \${failing.getJob(failedId)!.status}\`);
+  const winners = [failing.resubmitFailed(failedId), failing.resubmitFailed(failedId)].filter(Boolean).length;
+  console.log(\`Resubmits that enqueued the failed job: \${winners} (expected 1)\`);
+  failing.shutdown();
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();
@@ -545,11 +608,7 @@ class ThumbnailService:
                 self.callbacks[job_id].append(callback_url)
 
             if job_id in self.jobs:
-                existing = self.jobs[job_id]
-                if existing.status == JobStatus.FAILED:
-                    existing.status = JobStatus.PENDING
-                    existing.error_message = None
-                    self.job_queue.put(job_id)
+                self.resubmit_failed(job_id)
                 return job_id
 
             new_job = ThumbnailJob(job_id, image_id, resolutions, self.max_retries)
@@ -557,6 +616,18 @@ class ThumbnailService:
             self.job_queue.put(job_id)
 
             return job_id
+
+    def resubmit_failed(self, job_id: str) -> bool:
+        # The status check and the flip to PENDING happen under one lock, so only one
+        # of several simultaneous callers enqueues the failed job.
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if job is None or job.status != JobStatus.FAILED:
+                return False
+            job.status = JobStatus.PENDING
+            job.error_message = None
+            self.job_queue.put(job_id)
+            return True
 
     def get_job(self, job_id: str) -> Optional[ThumbnailJob]:
         with self.lock:
@@ -640,6 +711,31 @@ if __name__ == '__main__':
     print(f"Generated resolutions: {job.generated_paths}")
 
     service.shutdown()
+
+    # Two simultaneous resubmits of the same failed job must enqueue it only once
+    class AlwaysFailingProcessor(ImageProcessor):
+        def process(self, image_id: str, res: Resolution) -> str:
+            raise RuntimeError("Always fails.")
+
+    failing = ThumbnailService(AlwaysFailingProcessor(), worker_count=1)
+    failed_id = failing.submit_job("broken_image", [Resolution(64, 64)])
+    deadline = time.time() + 5
+    while failing.get_job(failed_id).status != JobStatus.FAILED and time.time() < deadline:
+        time.sleep(0.05)
+    print(f"Broken job status: {failing.get_job(failed_id).status.value}")
+
+    gate = threading.Barrier(2)
+    results = []
+    def resubmit():
+        gate.wait()
+        results.append(failing.resubmit_failed(failed_id))
+    threads = [threading.Thread(target=resubmit) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    print(f"Simultaneous resubmits that enqueued the failed job: {sum(results)} (expected 1)")
+    failing.shutdown()
     print("=== END OF PYTHON DEMO ===")
 `;
 
@@ -661,11 +757,50 @@ export const content: ProblemContent = {
       { pattern: "Idempotent Consumer", where: "A job id built from the image and sorted resolutions collapses duplicate requests onto one job." },
     ],
     keyIdea: "Derive the job id from content, not time. Hash the image id plus the sorted resolution list so identical requests share one job, and re-queue transient failures after a growing delay instead of retrying hot.",
-    hazard: "A flaky transcoder hammered by tight retries, or a bad image cycling forever. `processJob()` reschedules after `2^retries * baseline` and past the max retry count marks the job `FAILED` and fires callbacks once.",
+    hazard: "Tight retries on a flaky transcoder, or two resubmits of one failed job. Retries back off by `2^retries * baseline` until `FAILED`, and `resubmitFailed()` is a compare-and-set so only one resubmit enqueues.",
     extensions: [
-      "Make the failed job reset in `submitJob()` atomic so two simultaneous resubmits enqueue the job only once.",
+      "Persist job state so a restart can resume PENDING jobs instead of losing the in-memory queue.",
       "Swap the `LinkedBlockingQueue` for a `PriorityBlockingQueue` so small requests are not stuck behind large batches.",
       "Replace the console log in `triggerCallbacks()` with signed webhook delivery that has its own retry.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two clients ask for the same image, one with 150 and 300 pixels and one with 150, 300 and 600. What does the job id do here?",
+        answer: "calculateIdempotencyKey hashes the image id plus the whole sorted resolution list, so these are two different jobs and the 150 and 300 variants are rendered twice. Sorting only protects against order, not against overlap. To share work I would key each variant as image id plus Resolution and let a job be a group of variant tasks. The cost is more map entries and a join step before the callback fires.",
+        level: "senior",
+      },
+      {
+        question: "A caller submits an image that is already DONE and passes a new callback URL. Does it get notified?",
+        answer: "No. submitJob adds the URL to the callbacks map and returns the existing id, but triggerCallbacks only runs at the end of processJob, which already happened. The caller waits for a call that never comes. The fix is in the existing branch of submitJob. After registering the URL, check getStatus and if the job is DONE or FAILED, notify that one URL right away. Race risk is a job finishing between the check and the add, so notify after adding.",
+        level: "senior",
+      },
+      {
+        question: "resubmitFailed wins the FAILED to PENDING flip. Will the job get its full three retries again?",
+        answer: "No, and this is a gap. resubmitFailed clears the error message but does not reset retries, which ended above maxRetries. The next failure runs incrementRetries, sees retries greater than maxRetries and goes straight back to FAILED with one attempt only. I would reset the counter inside the winning branch of resubmitFailed, after the compare and set, and add a test that fails twice, resubmits, and expects the backoff chain again.",
+        level: "senior",
+      },
+      {
+        question: "You replace the console log in triggerCallbacks with a real webhook call that can throw. What goes wrong?",
+        answer: "processJob calls triggerCallbacks inside the same try block that renders the images. After setStatus(DONE), a thrown delivery error lands in the catch, which increments retries, sets the job back to PENDING and renders everything again. A finished job is redone because a webhook failed. I would move triggerCallbacks outside the try and give delivery its own retry, so rendering state and notification state are independent.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the backoff and the FAILED path without random failures or real sleeping?",
+        answer: "HighQualityImageProcessor fails by Math.random, so I would not use it in tests. ImageProcessor is a single method, so a test passes a small fake that throws the first N calls and then returns a path. For timing, retryScheduler is created inside ThumbnailService, so I would inject it and use a manual scheduler. Then I assert delays of 200, 400 and 800 milliseconds from 2 to the power retries times 100, and the FAILED status after the fourth failure.",
+        level: "senior",
+      },
+      {
+        question: "A flood of uploads arrives. The queue is unbounded. How do you add back-pressure without breaking submitJob?",
+        answer: "Swap jobQueue for a bounded LinkedBlockingQueue and use offer with its boolean result. But submitJob has already stored the job with putIfAbsent, so a rejected offer would leave a PENDING job that no worker will ever see. On rejection I would remove the job from jobs and callbacks and throw a busy error that the API maps to a retry later response. Retries from retryScheduler also use offer, so a full queue must push them back with another delay instead of dropping them.",
+        level: "staff",
+      },
+      {
+        question: "You run five service instances reading one shared upload stream. What must change for jobs to stay correct?",
+        answer: "jobs, jobQueue and callbacks are all local, so each instance would hold different truth. Store jobs in a table keyed by the content hash, so putIfAbsent becomes insert if absent. Use a durable queue. Workers must claim a job with a conditional update from PENDING to PROCESSING, because processJob today uses a plain setStatus and two instances would both render. Delivery becomes at least once, which is safe only because the output path is deterministic from image id and resolution and a second write overwrites the same file.",
+        level: "staff",
+      },
     ],
   },
   title: "Thumbnail Service",
@@ -806,6 +941,7 @@ Thumbnail Service  ·  UML Class Diagram
                 <li>Receive image uploading events containing required target output dimensions.</li>
                 <li>Compute a SHA-256 hash of the image metadata. If the hash exists and matches an active job, link the callback to the existing job and return.</li>
                 <li>Otherwise, create a new pending job, insert it into the tracking index, and push the ID into the processing queue.</li>
+                <li>If the existing job is FAILED, call <code>resubmitFailed()</code>, which atomically flips FAILED to PENDING and enqueues the job only for the one caller that wins the flip.</li>
               </ol>
             </li>
             <li><strong>Exponential Back-off Rescheduling</strong>:
@@ -830,6 +966,7 @@ Thumbnail Service  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Concurrent Collections</strong>: Stores active job metadata and callbacks in concurrent hash maps to prevent race conditions during updates. The Java <code>submitJob</code> registers a job with <code>putIfAbsent</code>, so two callers that send the same request at once still create one job. The Python blueprint holds its lock around the same check, and TypeScript runs it as one synchronous step.</li>
+            <li><strong>Atomic Failed-Job Resubmit</strong>: Resubmitting a failed job must enqueue it once even when two callers arrive together. In Java, <code>resubmitFailed()</code> calls <code>ThumbnailJob.compareAndSetStatus(FAILED, PENDING)</code>, a synchronized check and flip, and only the caller that wins it clears the error and offers the id to the queue. Python does the status check, the flip and the enqueue under its service lock, and TypeScript does them in one synchronous step. The driver releases two threads at once on a job that always fails and prints that exactly one resubmit enqueued it.</li>
             <li><strong>Blocking Queue Hand-Off</strong>: The service is a <Link prefetch={false} href="/machine-coding/design-patterns/blockingqueue" className="content-internal-link">Producer-Consumer and Blocking Queue</Link> design. In Java, <code>submitJob</code> offers job ids to a <code>LinkedBlockingQueue</code> and each worker blocks on <code>take()</code>. Python uses an unbounded <code>queue.Queue</code> read with <code>get(timeout=0.2)</code>, and TypeScript re-checks an array every 50 ms. Nothing bounds the queue, so a flood of submissions is never slowed.</li>
             <li><strong>Fixed Worker Pool</strong>: In the style of the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>, the Java service starts <code>threadCount</code> workers from <code>Executors.newFixedThreadPool</code> and each one loops on the queue. Retries are re-queued by a separate single thread scheduler, and <code>shutdown</code> calls <code>shutdownNow</code> on both so workers blocked in <code>take()</code> are interrupted and exit.</li>
           </ul>

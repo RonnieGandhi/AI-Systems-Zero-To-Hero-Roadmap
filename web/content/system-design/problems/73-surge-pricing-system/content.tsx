@@ -6,12 +6,19 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 
 const capacityRows = [
-  { metric: "Geographic zones (H3 res 7)", calculation: "Given", value: "~10M globally" },
-  { metric: "Active zones (with activity)", calculation: "Given", value: "~500K" },
-  { metric: "Recalculation frequency", calculation: "Given (assumption documented in value)", value: "Every 60 seconds" },
-  { metric: "Ride requests / sec", calculation: "From Ride requests / day ÷ 86400 (+ peak factor in value)", value: "100K" },
-  { metric: "Driver location updates / sec", calculation: "From Driver location updates / day ÷ 86400 (+ peak factor in value)", value: "2M" },
-  { metric: "Surge lookups / sec", calculation: "From Surge lookups / day ÷ 86400 (+ peak factor in value)", value: "100K" },
+  { metric: "H3 resolution 7 cells worldwide", calculation: "2 + 120 x 7^7 cells, each about 5.16 km2", value: "~98.8M" },
+  { metric: "Active zones (with activity)", calculation: "Given, a small fraction of the cells that exist", value: "~500K" },
+  { metric: "Recalculation frequency", calculation: "Given, the window slides every 60 s", value: "Every 60 s" },
+  { metric: "Driver location updates / sec", calculation: "Given, at one ping per driver every 4 s this implies 2M x 4 s = 8M drivers online", value: "2M" },
+  { metric: "Ingest bandwidth", calculation: "2M events/s x ~100 bytes", value: "~200 MB/s" },
+  { metric: "Ride requests / sec", calculation: "Given as a peak stress target, not a measurement", value: "100K" },
+  { metric: "Surge lookups / sec", calculation: "One quote per ride request at peak, and each lookup reads the zone key and the city cap key, so 200K Redis reads/s", value: "100K" },
+  { metric: "Redis writes / sec", calculation: "500K zone keys refreshed every 60 s = 500K ÷ 60", value: "~8.3K" },
+  { metric: "Redis quote writes / sec", calculation: "One quote:{quote_id} key per quote at the 100K peak", value: "~100K" },
+  { metric: "Redis memory, zone keys", calculation: "500K zone hashes x ~200 bytes, before overhead", value: "~100 MB" },
+  { metric: "Redis memory, locked quotes", calculation: "100K quotes/s x 120 s TTL = 12M live keys, x ~150 bytes, before overhead", value: "~1.8 GB" },
+  { metric: "ClickHouse history / day", calculation: "500K rows/min x 1,440 min = 720M rows, x ~30 bytes", value: "~22 GB raw" },
+  { metric: "Kafka retention for driver-locations", calculation: "200 MB/s x 6 h (21,600 s) at a sustained peak, before replication", value: "~4.3 TB" },
 ];
 
 const surgeApis = `GET /api/v1/surge?lat=37.7749&lng=-122.4194
@@ -19,6 +26,8 @@ Response: 200 OK
 {
   "zone_id": "872830926cfffff",
   "surge_multiplier": 2.3,
+  "quote_id": "q-8f3a",
+  "quote_expires_at": "2026-03-14T11:02:00Z",
   "estimated_fare": { "base": 15.00, "surged": 34.50 },
   "message": "Prices are 2.3x due to high demand",
   "updated_at": "2026-03-14T11:00:00Z"
@@ -28,43 +37,47 @@ GET /api/v1/surge/heatmap?ne_lat=37.82&ne_lng=-122.35&sw_lat=37.70&sw_lng=-122.5
 Response: 200 OK
 { "zones": [{ "zone_id": "...", "surge": 2.3, "center": [37.78, -122.41] }, ...] }`;
 
-const redisSurge = `surge:{zone_id}  --> Hash { multiplier: 2.3, demand: 45, supply: 20, updated_at: ts }
-TTL: 120 seconds (stale if not refreshed)
+const redisSurge = `surge:{zone_id}  --> Hash { multiplier: 2.3, demand: 45, supply: 20, city: "sf", updated_at: ts }
+TTL: 120 seconds (an expired key means the pipeline is stale, so the API returns 1.0x)
 
 surge_cap:{city}  --> FLOAT (admin override, e.g., 1.0 during emergency)
-No TTL (manually removed)`;
+No TTL (manually removed). The Surge API reads it on every lookup and returns min(multiplier, cap).
+
+quote:{quote_id}  --> Hash { zone_id, multiplier, rider_id }
+TTL: 120 seconds (the price the rider was shown stays valid for 2 minutes)`;
 
 const chSurge = `CREATE TABLE surge_history (
-    zone_id String, multiplier Float32, demand UInt32, supply UInt32,
+    zone_id String, raw_multiplier Float32, multiplier Float32, demand UInt32, supply UInt32,
     timestamp DateTime, date Date MATERIALIZED toDate(timestamp)
 ) ENGINE = MergeTree() PARTITION BY toYYYYMM(timestamp)
   ORDER BY (zone_id, timestamp);`;
 
 const ftRows = [
-  { concern: "Surge service down", solution: "Default to 1.0x: underprice rather than block rides" },
-  { concern: "Stale surge data", solution: "TTL 120s; if expired, use historical pattern or 1.0x" },
-  { concern: "Location data lag", solution: "Use last known positions; degrade gracefully" },
-  { concern: "Emergency events", solution: "Admin override: SET surge_cap:{city} 1.0: instant" },
-  { concern: "Oscillation", solution: "Exponential smoothing prevents wild swings" },
+  { concern: "Flink pipeline stalls or surge service down", solution: "Redis keys expire after the 120 s TTL and the API returns 1.0x, so it underprices rather than blocking rides" },
+  { concern: "Redis unreachable from the Surge API", solution: "The API gives up after a short timeout (under the 10 ms lookup budget) and returns 1.0x with a normal quote" },
+  { concern: "Driver location lag", solution: "Alert at 30 s of consumer lag, scale Flink, keep last known driver positions with a decaying weight and widen the zone search radius" },
+  { concern: "Emergency events", solution: "Ops run SET surge_cap:{city} 1.0 and the API applies it on the next lookup, so no pipeline run is needed" },
+  { concern: "Oscillation", solution: "Exponential smoothing plus ramp limits (up 0.5x and down 0.3x per minute) keep zones from flipping between 3x and 1x" },
+  { concern: "Hot downtown cell backs up one Flink task", solution: "Salt the hot cell by driver id or request id, then merge the partial counts in a second stage" },
 ];
 
 const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `Topic: driver-locations
   Partitions: 128
-  Partition key: h3_zone_prefix (co-locate zone demand/supply computation)
-  Retention: 24h
+  Partition key: res 7 zone id (so a zone's supply events share a Flink task)
+  Retention: 6h (enough to replay after a Flink restore)
 
 Topic: ride-requests
-  Partition key: h3_zone_prefix
+  Partition key: res 7 zone id (same key, so demand and supply meet in one task)
 
 Consumer: Flink surge-pipeline (single consumer group)
   - 5-min sliding window, 1-min slide
-  - Count requests + available drivers per H3 zone
-  - Piecewise surge function + exponential smoothing + neighbor blending
+  - Count requests and distinct available drivers per H3 zone
+  - Piecewise surge function, then smoothing, then neighbor blending
   - HSET surge:{zone} in Redis (TTL 120s)
 
-Sync path: GET /surge?lat=&lng= → H3 lookup → Redis GET < 10ms
+Sync path: GET /surge?lat=&lng= -> H3 lookup -> Redis GET, under 10ms
 Async path: GPS and ride requests never block surge reads
 Alert: surge > 5x for > 30 min or supply = 0 in zone`;
 
@@ -76,7 +89,7 @@ export const content: ProblemContent = {
     decisions: [
       { choice: "H3 resolution 7 hexagons with neighbor blending", why: "All 6 neighbors are equidistant, and `0.6 * zone + 0.4 * avg(neighbors)` stops one street crossing from jumping 1.0x to 3.0x." },
       { choice: "Flink sliding window, 5 minutes wide, 1 minute slide", why: "A tumbling window resets counters at the boundary, so surge would drop suddenly at 5:00." },
-      { choice: "Exponential smoothing with 0.7 old and 0.3 new", why: "Without it surge flips 3x, 1x, 3x as riders cancel and return, and drivers chase spikes that vanish." },
+      { choice: "Exponential smoothing with 0.7 old and 0.3 new", why: "Without it surge flips 3x, 1x, 3x as riders cancel and return." },
       { choice: "Multiplier in a Redis hash with a 120 second TTL", why: "Quotes read one key, and an expired entry falls back to 1.0x instead of serving a stale 5x." },
       { choice: "Fail open to 1.0x when the surge service is down", why: "Blocking rides costs more than lost margin, so underprice and keep rides flowing." },
     ],
@@ -88,8 +101,8 @@ export const content: ProblemContent = {
     ],
     failures: [
       { what: "Stale 5x multiplier after demand dropped", fix: "The 120s TTL forces expiry back to 1.0x. Fix the Flink lag, then reset the city cap by hand." },
-      { what: "Surge spikes during a natural disaster", fix: "Ops run `SET surge_cap:{city} 1.0`, which caps every zone at once and has no TTL until someone lifts it." },
-      { what: "GPS stream lag undercounts supply", fix: "Alert on Flink consumer lag over 30s, scale Flink, use last-known positions with staleness decay and widen the zone search radius." },
+      { what: "Surge spikes during a natural disaster", fix: "Ops run `SET surge_cap:{city} 1.0`. The API takes the lower of zone value and cap on every lookup, so it applies at once." },
+      { what: "GPS stream lag undercounts supply", fix: "Alert on Flink lag over 30s, scale Flink, use last-known positions with staleness decay and widen the search radius." },
     ],
     followUps: [
       "Downtown cells get most GPS events at rush hour. How do you stop one Flink partition backing up?",
@@ -103,164 +116,199 @@ export const content: ProblemContent = {
   apiErrorDomains: ["payment"],
   relatedConcepts: ["20-stream-processing-basics", "13-redis-patterns-for-interview-systems", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns"],
   seniorDepth: {
-    "slug": "73-surge-pricing-system",
-    "targetLevel": "senior",
-    "sheetGuidance": {
-      "arch25": "H3 hex zones, supply/demand counts from GPS stream, multiplier in Redis with 120s TTL. Default 1.0x on failure.",
-      "arch50": "Flink aggregates 2M driver location updates/sec into per-zone counts. Recalculate every 60s. Cap at 8x.",
-      "arch75": "Exponential smoothing, emergency city-wide cap, driver heatmap for supply rebalancing."
+    slug: "73-surge-pricing-system",
+    targetLevel: "senior",
+    sheetGuidance: {
+      arch25: "Frame surge as a feedback loop. H3 resolution 7 zones, a Flink job that turns driver pings and ride requests into a per-zone ratio, and a Redis hash with a 120 s TTL that every quote reads. Default to 1.0x on failure.",
+      arch50: "Add the numbers and the formula. 2M driver pings per second are reduced to about 500K zone keys refreshed every 60 s over a 5 minute sliding window, a piecewise ratio function capped at 8x, and smoothing with 0.7 old and 0.3 new.",
+      arch75: "Go to staff depth with neighbor blending and its cost, a quote lock so the rider pays the price shown, the city cap applied at read time, hot-cell salting for 10x, defenses against drivers gaming supply, and predictive surge as an incentive signal.",
     },
-    "preamble": {
-      "prompt": "Design a surge pricing system like Uber that adjusts ride fares in real time based on supply (available drivers) and demand (ride requests) per geographic zone.",
-      "clarifyingQuestions": [
+    preamble: {
+      prompt:
+        "Design the surge pricing system for a ride-hailing app. Every fare quote needs a multiplier for the rider's zone, derived from live supply (available drivers) and demand (ride requests). The system receives about 2M driver location updates per second and serves about 100K quotes per second.",
+      clarifyingQuestions: [
         {
-          "question": "What geographic granularity is appropriate, city-wide or hexagonal cells?",
-          "why": "H3 resolution 7 gives ~10M zones globally; 500K active. City-wide misses local hotspots."
+          question: "How fine should the zones be, a whole city or hexagonal cells?",
+          why: "A city-wide multiplier hides the airport that is short of cars while the suburbs are empty. H3 resolution 7 cells of about 5.16 km2 are local enough for that and large enough to hold a stable sample, which is why about 500K of the roughly 98.8M cells are active at once.",
         },
         {
-          "question": "How often should surge recalculate?",
-          "why": "Every 60s balances freshness vs oscillation. 2M GPS updates/sec need streaming aggregation."
+          question: "How fresh must the multiplier be, and how often does it change?",
+          why: "Recomputing every 60 s over a 5 minute window bounds the age of a multiplier at about 2 minutes. Faster updates would chase noise and make drivers drive toward spikes that vanish before they arrive.",
         },
         {
-          "question": "What happens when surge service is down?",
-          "why": "Default 1.0x (underprice) keeps rides flowing; blocking rides is worse than lost margin."
+          question: "What should happen to a quote when the surge system is down or stale?",
+          why: "Blocking quotes blocks every ride, which costs more than the lost margin. So an expired or unreachable multiplier returns 1.0x, and the design accepts underpricing as the safe failure.",
         },
         {
-          "question": "Maximum surge cap and emergency override?",
-          "why": "8x cap prevents backlash; admin SET surge_cap:{city} 1.0 during disasters."
-        }
+          question: "Is the price the rider saw guaranteed, and who can cap surge?",
+          why: "Showing 2.3x and charging 2.8x destroys trust, so a quote stays valid for 2 minutes. A per-city cap that ops can set to 1.0x applies at read time for emergencies, and regulation in some cities limits surge during declared emergencies.",
+        },
       ],
-      "inScope": [
-        "Real-time supply/demand tracking",
-        "Dynamic multiplier calculation",
-        "Zone-level pricing (H3)",
-        "Price smoothing",
-        "Passenger and driver communication"
+      inScope: [
+        "Per-zone supply and demand aggregation from the driver and rider event streams",
+        "The multiplier function, smoothing, ramp limits and neighbor blending",
+        "The Redis serving path for fare quotes and the driver heatmap",
+        "City caps, emergency overrides and the fail-open default",
+        "Quote locking so riders pay the price shown",
+        "Predictive surge as an extension that feeds driver incentives",
       ],
-      "outOfScope": [
+      outOfScope: [
         "Payment processing and driver payouts",
-        "Route optimization and ETA",
-        "Driver background checks"
+        "Dispatch, matching and ETA computation",
+        "How the base fare is calculated before the multiplier",
+        "Training infrastructure for the demand forecast model",
       ],
-      "assumptions": [
-        "500K active zones, 100K surge lookups/sec, 2M driver GPS updates/sec",
-        "Surge lookup p99 < 10ms; freshness within 2 minutes",
-        "99.99% availability because surge evaluation is on every ride request path"
-      ]
+      assumptions: [
+        "2M driver pings per second at one ping per driver every 4 s, which means about 8M drivers online",
+        "About 500K active H3 resolution 7 zones, and the 100K ride requests per second and 100K quotes per second are peak stress targets",
+        "Quote lookup p99 under 10 ms, and a multiplier no older than 120 s",
+        "Only the pipeline recomputes multipliers, and the Surge API stays a stateless reader of Redis",
+      ],
     },
-    "probes": [
+    probes: [
       {
-        "question": "How would you design real-time supply/demand ratio?",
-        "answer": "Flink consumes driver location stream (2M/sec): map lat/lng to H3 cell, maintain per-zone counts of idle drivers (status=available) and open ride requests. Supply = drivers in zone; demand = unfulfilled requests in last 5 min. Ratio = demand/supply. Update Redis surge:{zone_id} hash every 60s. GPS ping every 2 to 4 seconds per driver. At 10x traffic, partition Flink by H3 prefix to avoid single-task bottleneck.",
-        "level": "senior"
+        question: "How do you turn 2M driver pings per second into a supply and demand figure per zone?",
+        answer:
+          "Driver pings and ride requests go to Kafka keyed by the resolution 7 zone id, so one Flink task sees both sides of a zone. A 5 minute sliding window that slides every minute gives demand as the ride requests opened in the zone and supply as the number of distinct drivers whose latest ping says available. Distinct matters. A driver pings every 4 s, so counting pings would inflate supply by about 75x (300 s ÷ 4 s) and surge would never fire. A 10 second watermark tolerates late pings and anything later is dropped. The cost is that supply is a count of drivers seen in the window, so a driver who just accepted a ride still counts until their last available ping ages out.",
+        level: "senior",
       },
       {
-        "question": "How would you design the dynamic multiplier?",
-        "answer": "Base formula: multiplier = 1 + α x max(0, (demand/supply) - 1), capped at 8.0. α tuned per market (typically 0.5 to 1.0). Storing in Redis with a 120-second TTL ensures stale reads fall back to 1.0x. Admin override surge_cap:{city} forces max. Simpler fixed schedule (Friday night 2x) misses actual supply gaps and over-surges quiet Fridays.",
-        "level": "senior"
+        question: "What is the multiplier function and why not a straight line?",
+        answer:
+          "The ratio is requests divided by max(distinct drivers, 1), and zones with fewer than 5 requests in the window stay at 1.0x because small counts are noise. The function is piecewise linear and continuous. Up to ratio 1.0 the multiplier is 1.0. From 1.0 to 1.5 it rises at slope 0.5 to reach 1.25. From 1.5 to 3.0 it rises at slope 1.0 to reach 2.75. Above 3.0 it rises at slope 1.5 and is capped at 8.0, which is reached at ratio 6.5. So a ratio of 2.0 gives 1.75 and a ratio of 4.0 gives 4.25. The gentle slope near balance matters because a ratio of 1.2 on small counts should not charge riders a premium, while the steep top segment is what pulls drivers in during a real shortage. The slopes are tuned per market.",
+        level: "senior",
       },
       {
-        "question": "How would you design zone-level pricing?",
-        "answer": "H3 resolution 7 hex cells (~5.2 km²). Lookup converts lat/lng to an H3 index, then does a Redis GET surge:{zone_id}. 100K lookups/sec served from Redis cluster (< 1ms). Heatmap API returns surrounding cells for driver app. Zone boundaries prevent airport surge from bleeding into residential areas. Alternative (geohash squares) has boundary artifacts at cell edges.",
-        "level": "senior"
+        question: "Why H3 hexagons at resolution 7, and what does neighbor blending cost?",
+        answer:
+          "A resolution 7 cell is about 5.16 km2 with an edge near 1.41 km, large enough for a stable sample and small enough to separate an airport from nearby streets. Every hexagon has 6 equidistant neighbors (the 12 pentagon cells have 5), while square grid cells have corner neighbors that are farther away than edge neighbors, so a smoothing or ring search treats directions unequally. Without blending, crossing one street can change the price from 1.0x to 3.0x. Blending uses rider_surge = 0.6 x zone + 0.4 x average of the 6 neighbors. The cost is leakage. If an airport zone sits at 4.0x and everything around it at 1.0x, the airport quotes 0.6 x 4.0 + 0.4 x 1.0 = 2.8x and the zone next to it quotes 0.6 x 1.0 + 0.4 x 1.5 = 1.2x. For airports and stadiums I would use their own finer custom zones rather than weaken the blend.",
+        level: "senior",
       },
       {
-        "question": "How would you design price smoothing?",
-        "answer": "Raw multiplier oscillates when supply fluctuates by 1 driver. Apply exponential smoothing: new_mult = 0.7 x old_mult + 0.3 x raw_mult. Ramp up max 0.5x per minute, ramp down max 0.3x per minute. Prevents a passenger seeing 3.0x, then 1.0x, then 2.5x within 3 minutes. Log raw vs smoothed to ClickHouse for tuning.",
-        "level": "staff"
+        question: "Why smoothing on top of the window, and what does a rider actually see?",
+        answer:
+          "Without damping, a spike to 3x makes riders cancel, demand drops, surge falls to 1x, riders return and the cycle repeats every few minutes. The pipeline applies smoothed = 0.7 x previous + 0.3 x new, then limits the change to +0.5x per minute going up and -0.3x per minute going down. If the raw target jumps from 1.0x to 3.0x, the quoted multiplier goes 1.5, 1.95, 2.27 and 2.49 over four minutes, so about three quarters of the way there. The trade-off is that real shortages are priced late and drivers are pulled in a little later. The previous value lives in Flink keyed state, which is checkpointed, so a restart does not reset every zone to 1.0x. Raw and smoothed values both go to ClickHouse so the factors can be tuned against cancellations.",
+        level: "senior",
       },
       {
-        "question": "How would you design passenger communication?",
-        "answer": "Show multiplier and estimated fare before booking confirmation (required by policy). Message: 'Prices are 2.3x due to high demand.' Optional: notify when surge drops below threshold if user waited. Driver app shows heatmap of high-surge zones to attract supply. A/B test message wording, as transparent notification reduces cancellation compared to unexpected surprise at trip end.",
-        "level": "staff"
+        question: "What happens to quotes when the pipeline or Redis fails, and how does ops stop surge in an emergency?",
+        answer:
+          "The pipeline refreshes each zone key every 60 s with a 120 s TTL, so two missed refreshes make the key disappear and the Surge API returns 1.0x. If Redis itself is unreachable the API times out well inside its 10 ms budget and also returns 1.0x. Both failures underprice instead of blocking rides. For emergencies the cap is not applied inside the pipeline, because that would take up to a minute to propagate. Ops write surge_cap:{city} = 1.0 and the API reads it with the zone key on every lookup and returns the lower value, so the change is effective on the next quote. The cap has no TTL, so it stays until someone removes it. The cost is one more Redis read per quote, which doubles 100K lookups per second to 200K reads per second.",
+        level: "senior",
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10x?",
-        "answer": "Flink aggregation hot zones: downtown cells at rush hour receive disproportionate GPS updates. Single partition backs up. Fix: salt hot H3 cells across sub-partitions; pre-aggregate at driver level before zone rollup; increase recalculation interval for low-activity zones only.",
-        "level": "senior"
-      }
+        question: "A rider sees 2.3x, then taps confirm 90 seconds later when the zone is at 2.8x. What do they pay?",
+        answer:
+          "They pay 2.3x. The quote response carries a quote_id and a 2 minute expiry, and the multiplier shown is stored under quote:{quote_id} in Redis with a 120 s TTL. The booking request presents the quote_id and the system charges the stored multiplier. After the quote expires the app requests a fresh quote and shows the new price before confirming. The failure mode to name is a rider who refreshes until the price drops, which is accepted because each refresh is still a real current price. The cost is that during a fast rise the platform absorbs up to 2 minutes of underpricing, but the alternative of silently repricing at confirm time breaks the rule that the multiplier is shown before booking.",
+        level: "senior",
+      },
+      {
+        question: "Why does a sliding window cost more than a tumbling one, and how do you keep it affordable?",
+        answer:
+          "A tumbling 5 minute window would reset at the boundary and drop surge suddenly at 5:00, so we use a 5 minute window sliding every minute. In Flink every event belongs to 5 overlapping windows, so 2M pings per second become about 10M window updates per second. The fix is to aggregate each event into a 1 minute pane once and let each sliding result combine the last 5 panes, which keeps the work near 2M updates per second plus a cheap merge once a minute. For supply the pane must keep the set of driver ids, not a count, because distinct drivers do not add across panes. Flink checkpoints state every minute, and after a restart it replays up to a minute from Kafka. That is safe because the Redis write is an idempotent HSET that overwrites the zone, so replays cannot double count.",
+        level: "staff",
+      },
+      {
+        question: "What breaks first at 10x traffic, and how do you fix hot cells?",
+        answer:
+          "At 20M pings per second the first failure is skew. A downtown cell at rush hour gets far more than the 1/128 share per Kafka partition, so one partition and one Flink task fall behind while the rest idle. Consumer lag past 30 s makes supply look low and surge jumps. The fix is salting the hot cells. Supply is split by a hash of the driver id and demand by a hash of the request id, each salt is aggregated in a first stage, and a second stage sums the partials. Salting by driver id is what makes it correct, because a given driver always lands on the same salt and so the distinct counts simply add. A second step is pre-aggregating pings per driver at the Location Service so a stationary driver sends fewer events. I would not stretch the recompute interval for busy zones because that is where freshness matters most.",
+        level: "staff",
+      },
+      {
+        question: "Drivers can see the heatmap. How do you stop them from logging off together to cause a surge?",
+        answer:
+          "Supply is a number that drivers control, so a coordinated logoff makes the ratio spike without any change in demand. The defenses are layered. Smoothing and the +0.5x per minute ramp limit already cap how fast a manipulated zone can climb. On top of that I would watch for correlated exits, for example more than 30% of a zone's drivers going offline within 2 minutes while demand is flat, and hold that zone's multiplier at its previous value until it settles. That threshold is a starting assumption to tune against history in ClickHouse. The trade-off is a false hold during a real event such as a concert ending, so the hold applies only to rises driven by falling supply and never to rises driven by rising demand. Per-driver and per-device anomaly signals feed the same decision offline.",
+        level: "staff",
+      },
+      {
+        question: "How would you add predictive surge without losing the reactive loop?",
+        answer:
+          "A per-zone XGBoost model forecasts demand 15 to 30 minutes ahead from the same hour on past days and weeks, weather, event end times and the current trend. Its output feeds driver incentives and the heatmap, so supply is nudged toward the zone before the spike. It does not set the quoted price directly. The quoted multiplier stays a function of the live ratio, which keeps prices explainable and keeps the system working when the forecast service is down, since the incentive layer then simply stops. If the forecast is right, drivers arrive early, the live ratio never gets extreme and the rider pays a lower multiplier. If it is wrong, drivers wasted some time and the incentive budget is the loss, which is bounded and easy to cap.",
+        level: "staff",
+      },
     ],
-    "evolution": [
+    evolution: [
       {
-        "phase": "Phase 1: City-wide surge",
-        "description": "Single multiplier per city from coarse demand/supply API. Redis cache. Proves pricing integration with ride request flow.",
-        "components": [
-          "Demand/supply counters",
-          "Redis surge store",
-          "Ride pricing API"
-        ],
-        "trigger": "Drivers complain surge doesn't match local conditions"
+        phase: "Phase 1: City-wide surge",
+        description:
+          "One multiplier per city from a coarse requests-to-drivers counter, stored in Redis and read by the ride pricing API. This proves the integration with the quote flow and the fail-open default before any streaming job exists.",
+        components: ["Demand and supply counters", "Redis surge store", "Ride pricing API", "City cap"],
+        trigger: "Drivers and riders complain that surge does not match local conditions, for example an airport short of cars while the city average looks fine.",
       },
       {
-        "phase": "Phase 2: H3 zone-level with Flink",
-        "description": "Streaming GPS aggregation into 500K active zones. 60s recalculation. Smoothing and 8x cap.",
-        "components": [
-          "Flink location aggregator",
-          "H3 indexing",
-          "ClickHouse surge history",
-          "Driver heatmap API"
-        ],
-        "trigger": "Surge oscillation complaints or airport bleed-over"
+        phase: "Phase 2: H3 zones with a Flink pipeline",
+        description:
+          "Stream driver pings and ride requests through Kafka into a Flink job that aggregates 500K active zones over a 5 minute window sliding every minute. Add the piecewise function with an 8x cap, smoothing and ramp limits, neighbor blending, the quote lock and the ClickHouse history.",
+        components: ["Kafka driver-locations", "Flink aggregator", "H3 indexing", "Quote lock", "ClickHouse surge history", "Driver heatmap API"],
+        trigger: "Oscillation complaints, or airport demand bleeding into nearby residential zones that need finer treatment.",
       },
       {
-        "phase": "Phase 3: Predictive surge and ML",
-        "description": "Forecast demand from event calendar, weather, historical patterns. Pre-position driver incentives before spike. Emergency admin controls.",
-        "components": [
-          "ML demand forecast",
-          "Proactive driver push",
-          "Admin surge_cap overrides",
-          "Multi-city tuning dashboard"
-        ],
-        "trigger": "Reactive surge arrives too late when riders are already waiting over 15 minutes"
-      }
+        phase: "Phase 3: Predictive surge, hot-cell salting and controls",
+        description:
+          "Forecast demand 15 to 30 minutes ahead to drive driver incentives, salt hot cells for 10x traffic, add correlated-logoff detection and a per-market tuning dashboard on top of the ClickHouse history.",
+        components: ["Demand forecast model", "Driver incentive push", "Hot-cell salting", "Logoff anomaly hold", "Multi-city tuning dashboard"],
+        trigger: "Reactive surge arrives too late, with riders already waiting more than 15 minutes, or Flink consumer lag appears in dense cells.",
+      },
     ],
-    "operational": {
-      "slos": [
+    operational: {
+      slos: [
         {
-          "metric": "Surge lookup p99",
-          "target": "< 10ms",
-          "rationale": "100K lookups/sec on ride request critical path"
+          metric: "Surge lookup latency p99",
+          target: "< 10 ms",
+          rationale: "The lookup sits on every fare quote, and it is two Redis reads at 100K quotes per second, so the budget leaves room for the network hop and the H3 conversion.",
         },
         {
-          "metric": "Freshness",
-          "target": "< 2 minutes",
-          "rationale": "60s recalculation + 120s Redis TTL bound"
+          metric: "Multiplier age",
+          target: "< 120 s",
+          rationale: "The window slides every 60 s and the Redis TTL is 120 s, so a key that is two refreshes old expires and the API returns 1.0x instead of stale data.",
         },
         {
-          "metric": "Availability",
-          "target": "99.99%",
-          "rationale": "Fail-open to 1.0x; never block rides on surge outage"
+          metric: "Quote path availability",
+          target: "99.99%",
+          rationale: "Every ride request quotes a price, and fail-open to 1.0x means a surge outage degrades pricing without blocking rides.",
         },
         {
-          "metric": "Oscillation rate",
-          "target": "< 5% of zones change > 1.0x per minute",
-          "rationale": "Smoothing tuning metric; high oscillation drives cancellations"
-        }
+          metric: "Oscillation rate",
+          target: "< 5% of zones rise and fall by more than 0.5x within 5 minutes",
+          rationale: "This is the tuning signal for smoothing and the ramp limits, because strong oscillation drives cancellations.",
+        },
+        {
+          metric: "Flink consumer lag",
+          target: "< 30 s",
+          rationale: "Lag undercounts supply and inflates surge, so crossing 30 s pages the on-call.",
+        },
       ],
-      "incidents": [
+      incidents: [
         {
-          "scenario": "Surge service returns stale 5x multiplier after demand dropped",
-          "detection": "TTL expired but Redis key not refreshed; rider complaints",
-          "mitigation": "TTL 120s forces expiry to 1.0x; fix Flink lag; manual city cap reset"
+          scenario: "A stale 5x multiplier is served after demand dropped",
+          detection: "A zone's updated_at is older than 60 s while the key still exists, and riders complain about prices.",
+          mitigation: "The 120 s TTL expires the key and the API falls back to 1.0x. Fix the Flink lag, then reset the city cap by hand if it was raised.",
         },
         {
-          "scenario": "Emergency: surge spike during natural disaster",
-          "detection": "Ops alert; social media backlash",
-          "mitigation": "SET surge_cap:{city} 1.0 across all zones; disable surge until manual lift"
+          scenario: "Surge spikes during a natural disaster",
+          detection: "Ops alert or social media backlash, or the automatic rule fires when demand is over 10x normal and a news feed reports an emergency.",
+          mitigation: "SET surge_cap:{city} 1.0. The API takes the lower of the zone value and the cap on the next lookup, so all zones in the city drop at once. Keep the cap until ops lift it.",
         },
         {
-          "scenario": "GPS stream lag causes under-supply count",
-          "detection": "Flink consumer lag > 30s; surge stuck high while drivers idle nearby",
-          "mitigation": "Scale Flink; use last-known positions with staleness decay; expand zone search radius temporarily"
-        }
+          scenario: "GPS stream lag undercounts supply",
+          detection: "Flink consumer lag above 30 s, and surge stuck high while drivers sit idle nearby.",
+          mitigation: "Scale Flink, salt the hot cells, use last-known positions with staleness decay and widen the zone search radius temporarily.",
+        },
+        {
+          scenario: "A Redis shard fails",
+          detection: "Lookup errors and timeouts for the zones on that shard, with p99 climbing toward 10 ms.",
+          mitigation: "The API returns 1.0x for those zones. Fail over to the replica and let the next pipeline tick repopulate keys, which takes at most 60 s.",
+        },
       ],
-      "costDrivers": [
-        "Flink compute for 2M GPS events/sec",
-        "Redis memory for 500K active zone keys",
-        "ClickHouse storage for surge history analytics"
+      costDrivers: [
+        "Flink compute and checkpoint state for 2M pings per second, which is about 200 MB/s of ingest.",
+        "Kafka retention for driver-locations, about 4.3 TB at a sustained peak with 6 hours of retention.",
+        "Redis throughput for 200K reads and 100K quote writes per second, while memory is about 100 MB for 500K zone keys plus about 1.8 GB for 12M locked quotes.",
+        "ClickHouse history at about 22 GB per day raw, which is the lever for how long tuning data is kept.",
       ],
-      "multiRegion": "Each city or market runs an independent surge calculation without cross-region coupling. Redis cluster per region. Global dashboard aggregates ClickHouse for tuning. Driver heatmap served from regional Redis replica."
-    }
+      multiRegion:
+        "Each city or market runs its own independent surge pipeline with no cross-region coupling, because supply and demand in one city never affect another. Redis runs as one cluster per region and the Surge API reads only its local cluster. The ClickHouse history from every market is aggregated into a global dashboard for tuning. The driver heatmap is served from a regional Redis replica and accepts a few seconds of lag.",
+    },
   },
   title: "Design a Surge Pricing System like Uber or Lyft",
   order: 73,
@@ -271,16 +319,16 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by confirming geospatial granularity and recalculation frequency with your interviewer. Ask about surge caps, driver heatmaps, and whether predictive ML is in scope.</p>
+          <p>Start by confirming the zone granularity and how often the multiplier recalculates, then ask about surge caps, the driver heatmap and whether predictive ML is in scope.</p>
           <ul>
-            <li><strong>Dynamic pricing</strong>: Adjust ride prices based on real-time supply (drivers) / demand (ride requests)</li>
-            <li><strong>Geospatial granularity</strong>: Different surge multipliers per geographic zone (H3 hexagons)</li>
-            <li><strong>Real-time computation</strong>: Recalculate surge every 60 seconds</li>
-            <li><strong>Surge display</strong>: Show multiplier before booking confirmation</li>
-            <li><strong>Surge caps</strong>: Maximum 8x; emergency caps (1x during disasters)</li>
-            <li><strong>Driver incentives</strong>: Show high-surge zone heatmap to attract supply</li>
-            <li><strong>Predictive surge</strong>: Forecast upcoming demand spikes using ML</li>
-            <li><strong>Smooth transitions</strong>: Gradual ramp up/down to avoid oscillation</li>
+            <li><strong>Dynamic pricing</strong>: Adjust ride prices based on real-time supply (available drivers) and demand (ride requests)</li>
+            <li><strong>Geospatial granularity</strong>: A separate surge multiplier per geographic zone (H3 hexagons)</li>
+            <li><strong>Real-time computation</strong>: Recalculate every 60 seconds over a 5 minute window</li>
+            <li><strong>Surge display</strong>: Show the multiplier before booking confirmation and honor it for 2 minutes</li>
+            <li><strong>Surge caps</strong>: A maximum of 8x, plus a per-city emergency cap that ops can set to 1.0x</li>
+            <li><strong>Driver incentives</strong>: Show a heatmap of high-surge zones to attract supply</li>
+            <li><strong>Predictive surge</strong>: Forecast upcoming demand spikes with ML to position supply early</li>
+            <li><strong>Smooth transitions</strong>: Gradual ramp up and down to avoid oscillation</li>
           </ul>
         </>
       ),
@@ -291,12 +339,12 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about sub-10 ms surge lookups on every fare quote. Mention smoothing early because without it, surge oscillates and riders game the system.</p>
+          <p>Your interviewer will care most about sub-10 ms surge lookups on every fare quote. Mention smoothing early, because without it surge oscillates and riders game the system.</p>
           <ul>
-            <li><strong>Low Latency</strong>: Surge lookup per zone in &lt; 10 ms</li>
-            <li><strong>Freshness</strong>: Current conditions reflected within 2 minutes</li>
-            <li><strong>Scale</strong>: 500K active zones, 100K surge lookups/sec, 2M driver GPS/sec</li>
-            <li><strong>Availability</strong>: 99.99%: in critical path for every ride request</li>
+            <li><strong>Low latency</strong>: Surge lookup in &lt; 10 ms at p99</li>
+            <li><strong>Freshness</strong>: A multiplier no older than 120 seconds, which is the Redis TTL</li>
+            <li><strong>Scale</strong>: 500K active zones, 100K surge lookups per second and 2M driver GPS updates per second</li>
+            <li><strong>Availability</strong>: 99.99%, because every ride request needs a quote, and the system fails open to 1.0x</li>
           </ul>
         </>
       ),
@@ -307,8 +355,11 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math before you pick H3 resolution. Active zones and GPS events per second tell you Flink compute; surge lookup QPS drives Redis memory for zone keys.</p>
+          <p>Run this math before you pick the H3 resolution. The ping rate drives Flink and Kafka sizing, while the lookup rate drives Redis throughput. Memory is a minor constraint here.</p>
           <CapacityTable rows={capacityRows} />
+          <p>
+            The two inputs that look alike but behave differently are the 2M pings per second and the 100K lookups per second. One ping per driver every 4 s means about 8M drivers online. The pings dominate the cost, since Flink must absorb about 200 MB/s. The lookups read only 500K zone keys that total about 100 MB. The locked quotes are the larger store, because 100K quotes per second each living 120 s means about 12M keys and roughly 1.8 GB before overhead. Even so, Redis is limited by request rate (about 200K reads and 100K quote writes per second) rather than memory. The ride request and lookup rates are peak stress targets and not measurements of any real company.
+          </p>
         </>
       ),
     },
@@ -323,9 +374,12 @@ export const content: ProblemContent = {
           </div>
 
           <p>
-            Walk your interviewer through the compute vs read split. Surge multipliers are recomputed every 60 seconds per H3 zone from live demand and supply ratios. Flink sliding windows smooth the signal, while Redis caches the current multiplier so fare quotes read a single key at checkout. This architecture separates the asynchronous streaming compute lane from the synchronous lookup path. For related tracking and dispatching infrastructure, see <Link prefetch={false} href="/system-design/problems/58-realtime-vehicle-tracking" className="content-internal-link">Real-Time Vehicle Tracking</Link> and <Link prefetch={false} href="/system-design/problems/19-ride-hailing-uber" className="content-internal-link">Ride Hailing System (Uber)</Link>, alongside the core streaming principles in <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>.
+            Walk your interviewer through the split between compute and read. The Location Service and Ride Request Service tag each event with its H3 resolution 7 zone and publish it to Kafka. A Flink job keeps a 5 minute window sliding every minute, computes a multiplier per zone, smooths and blends it, and writes one Redis hash per zone with a 120 second TTL. A fare quote is then a lookup of that key and the city cap, never a calculation. The streaming lane is asynchronous and the lookup path is synchronous. For related tracking and dispatch infrastructure, see <Link prefetch={false} href="/system-design/problems/58-realtime-vehicle-tracking" className="content-internal-link">Real-Time Vehicle Tracking System</Link> and <Link prefetch={false} href="/system-design/problems/19-ride-hailing-uber" className="content-internal-link">Ride-Hailing Service (Uber)</Link>. The streaming principles are in <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
+          <p>
+            The smoothed multiplier and the previous value both live in Flink keyed state, so Flink never reads Redis. Redis only serves quotes and the heatmap. The Surge API applies the city cap at read time, which is why an emergency override takes effect on the next quote without waiting for a pipeline tick.
+          </p>
         </div>
       ),
     },
@@ -336,27 +390,34 @@ export const content: ProblemContent = {
       content: (
         <section>
           <h3>Surge Pricing Formula and Smoothing Functions</h3>
-          <p>Starting with the piecewise surge formula, map the demand to supply ratio to an explicit multiplier with exponential smoothing.</p>
-          <CodeBlock language="text" code={`For each zone (H3 cell, resolution 7 ~ 5.16 km^2), every 60 seconds:
+          <p>The pipeline turns the supply and demand counts of a zone into a ratio, maps the ratio to a multiplier with a continuous piecewise function, and then damps the result.</p>
+          <CodeBlock language="text" code={`For each zone (H3 cell, resolution 7, about 5.16 km^2), every 60 seconds:
 
-  demand = count(ride_requests in zone, last 5 minutes) / 5  (per-minute rate)
-  supply = count(available_drivers in zone, last 5 minutes) / 5
-  
+  demand = ride requests opened in the zone in the last 5 minutes
+  supply = DISTINCT drivers whose latest ping in the window says available
+           (count drivers, not pings: a driver pings every 4 s, so 75 pings per window)
+
+  if demand < 5: surge = 1.0 (small counts are noise)
   ratio = demand / max(supply, 1)
-  
-  surge = piecewise_function(ratio):
-    ratio <= 1.0:  1.0 (no surge)
-    ratio 1.0-1.5: 1.0 + (ratio - 1.0) * 0.5
-    ratio 1.5-3.0: 1.25 + (ratio - 1.5) * 1.0
-    ratio > 3.0:   min(ratio, 8.0)
+
+  raw = piecewise(ratio), continuous at every joint:
+    ratio <= 1.0:  1.0
+    ratio 1.0-1.5: 1.0 + (ratio - 1.0) * 0.5          (1.25 at 1.5)
+    ratio 1.5-3.0: 1.25 + (ratio - 1.5) * 1.0         (2.75 at 3.0)
+    ratio > 3.0:   min(2.75 + (ratio - 3.0) * 1.5, 8.0)   (8.0 at ratio 6.5)
 
   Smoothing (prevent oscillation):
-    smoothed = 0.7 * previous_surge + 0.3 * calculated_surge
-    
+    smoothed = 0.7 * previous + 0.3 * raw
+    then limit the change to +0.5x per minute up and -0.3x per minute down
+
     Without smoothing:
       T=0: high demand -> surge 3x -> riders cancel -> demand drops -> surge 1x
       T=1: riders see 1x -> rush back -> surge 3x -> cycle repeats
-    With smoothing: gradual change over 3-5 minutes. Stable UX.`} />
+    With smoothing: if raw jumps from 1.0 to 3.0 the quoted value goes
+      1.5, 1.95, 2.27, 2.49 over four minutes. Stable UX.`} />
+          <p>
+            The supply count is the subtle part. It counts distinct driver ids, so the Flink window keeps a set of ids per zone. Because distinct counts do not add across partial windows, the pipeline must merge sets and not numbers whenever it combines panes or salted partitions.
+          </p>
         </section>
       ),
     },
@@ -367,15 +428,21 @@ export const content: ProblemContent = {
       content: (
         <section>
           <h3>Geospatial Indexing: Uber H3 Hexagonal Grid</h3>
-          <p>H3 hexagons outperform square grids for geospatial pricing due to uniform neighbor adjacency. Boundary blending ensures crossing a single street boundary does not abruptly jump pricing from 1.0x to 3.0x.</p>
-          <CodeBlock language="text" code={`Grid squares: corner cells have different distances from center than edges.
-H3 hexagons: all 6 neighbors equidistant. Better circle approximation.
-  Resolution 7 (~5 km^2): surge zones
-  Resolution 9 (~0.1 km2, about 200 m edge): precise driver matching
+          <p>H3 hexagons suit geospatial pricing because every neighbor of a cell is the same distance away. Blending with the neighbors keeps one street crossing from moving the price from 1.0x to 3.0x. See <Link prefetch={false} href="/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2" className="content-internal-link">Geospatial Indexing: Geohash, Quadtree, S2 and H3</Link> for the resolution table.</p>
+          <CodeBlock language="text" code={`Grid squares: corner neighbors are farther away than edge neighbors.
+H3 hexagons: all 6 neighbors are equidistant (the 12 pentagon cells have 5).
+  Resolution 7 (about 5.2 km^2, about 1.41 km edge): surge zones
+  Resolution 9 (about 0.1 km^2, about 200 m edge): precise driver matching
 
-Boundary blending:
+Boundary blending (neighbors from H3 gridDisk(1), missing neighbors count as 1.0):
   rider_surge = 0.6 * zone_surge + 0.4 * avg(neighbor_surges)
-  Prevents hard surge boundaries (crossing one street changes price dramatically).`} />
+
+Example: an airport zone at 4.0x with all neighbors at 1.0x
+  airport quotes   0.6 * 4.0 + 0.4 * 1.0 = 2.8x
+  next-door zone   0.6 * 1.0 + 0.4 * ((4.0 + 5 * 1.0) / 6) = 1.2x`} />
+          <p>
+            Blending runs as a last Flink step per city and per minute. All 500K zone values fit in a few megabytes of memory, so one task per city can hold the full tick. The cost of blending is visible in the example above. It lowers the surge at the real hotspot and raises it next door, so airports and stadiums get their own finer custom zones instead.
+          </p>
         </section>
       ),
     },
@@ -386,13 +453,16 @@ Boundary blending:
       content: (
         <section>
           <h3>Predictive Demand Modeling and Supply Incentives</h3>
-          <p>Predictive surge is a staff-level extension that positions supply incentives ahead of demand spikes so multipliers stay manageable for riders.</p>
+          <p>Predictive surge is a staff-level extension. It positions driver incentives ahead of demand spikes so that the live multiplier stays manageable for riders.</p>
           <CodeBlock language="text" code={`Features: historical demand (same hour/day/week), weather, events (concert end time),
 real-time trend (demand increasing?), time of day.
 
-Model: XGBoost per-zone. Prediction horizon: 15-30 min.
-Use case: "Zone X will have 3x surge in 15 min" -> show drivers incentive to head there.
-Result: supply arrives BEFORE demand spike -> surge is lower -> better UX for everyone.`} />
+Model: XGBoost per zone. Prediction horizon: 15-30 min.
+Use case: "Zone X will have 3x surge in 15 min" -> show drivers an incentive to head there.
+Result: supply arrives BEFORE the demand spike -> the live ratio stays lower -> better UX.`} />
+          <p>
+            The forecast feeds incentives and the heatmap and never sets the quoted price directly. The multiplier stays a function of the live ratio, so prices stay explainable and the system keeps working when the forecast service is down.
+          </p>
         </section>
       ),
     },
@@ -403,7 +473,7 @@ Result: supply arrives BEFORE demand spike -> surge is lower -> better UX for ev
       content: (
         <section>
           <h3>Window Semantics: Sliding vs Tumbling Windows</h3>
-          <p>Tumbling vs sliding windows directly affect surge user experience, as counters resetting at fixed minute boundaries cause sudden price drops.</p>
+          <p>The window type decides what a rider sees at the boundary. Counters that reset at a fixed minute mark cause sudden price drops.</p>
           <CodeBlock language="text" code={`Tumbling window (5 min): counts reset every 5 min.
   At minute 4:59 -> high surge. At minute 5:00 -> counter resets to 0 -> surge drops to 1x.
   Sudden drops at window boundaries = bad UX.
@@ -413,9 +483,13 @@ Sliding window (5 min window, 1 min slide):
   Every 1 minute, Flink re-evaluates with updated counts.
   No sudden resets. Smooth, continuous surge updates.
 
-Implementation in Flink:
-  DataStream<RideRequest> requests = ...
-  requests
+Cost: every event belongs to 5 overlapping windows, so 2M pings/s would become
+about 10M window updates/s. Aggregate into 1-minute panes once, and combine the
+last 5 panes at each slide. Supply panes keep sets of driver ids.
+
+Implementation in Flink (requests and driver pings are unioned into one keyed stream):
+  DataStream<ZoneEvent> events = rideRequests.union(driverPings);
+  events
     .keyBy(event -> event.zoneId)
     .window(SlidingEventTimeWindows.of(
         Time.minutes(5), Time.minutes(1)))
@@ -425,7 +499,11 @@ Implementation in Flink:
 
 Watermark strategy:
   Allow 10-second out-of-orderness for late GPS events.
-  Events arriving > 10 seconds late are dropped (acceptable for surge accuracy).`} />
+  Events arriving > 10 seconds late are dropped (acceptable for surge accuracy).
+
+Recovery:
+  Checkpoint every minute. A restart replays up to a minute from Kafka.
+  The Redis write is an idempotent HSET, so a replay overwrites and never double counts.`} />
         </section>
       ),
     },
@@ -436,7 +514,7 @@ Watermark strategy:
       content: (
         <section>
           <h3>Surge Multiplier and Zone Heatmap APIs</h3>
-          <p>Surge evaluation exposes lightweight endpoints for real-time fare quoting and geospatial heatmaps consumed by driver client applications.</p>
+          <p>Two lightweight endpoints cover fare quoting and the driver heatmap. The quote response carries a quote_id and expiry so the booking charges the multiplier the rider was shown.</p>
           <CodeBlock language="http" code={surgeApis} />
         </section>
       ),
@@ -450,10 +528,13 @@ Watermark strategy:
           <section>
             <h3>Storage Schemas: Cache, Warehouse, and Message Queue</h3>
             <h4>Redis: Current Surge</h4>
+            <p>The serving store holds one small hash per active zone, the per-city cap and the locked quotes.</p>
             <CodeBlock language="text" code={redisSurge} />
             <h4>ClickHouse: Historical Surge</h4>
+            <p>The warehouse keeps raw and smoothed multipliers per zone and minute for tuning and for training the forecast model.</p>
             <CodeBlock language="sql" code={chSurge} />
             <h4>Event Bus Design (Kafka)</h4>
+            <p>Both input topics use the same zone key so demand and supply for a zone land in the same Flink task.</p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
           <section>
@@ -483,18 +564,18 @@ Watermark strategy:
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
                   <li>Surge as supply-demand feedback loop, not gouging (5 min)</li>
-                  <li>H3 hex zones (~5 km²) with neighbor blending (6 min)</li>
+                  <li>H3 hex zones (~5.2 km²) with neighbor blending (6 min)</li>
                   <li>Surge = f(demand/supply) with exponential smoothing (5 min)</li>
                   <li>Pipeline: requests and heartbeats go to Flink, which writes the Redis multiplier (5 min)</li>
                   <li>Show multiplier before booking with wait-and-save (4 min)</li>
                 </ul>
               </li>
               <li>Frame surge as a supply-demand feedback loop rather than price gouging, explaining how the multiplier attracts drivers and dampens rider demand.</li>
-              <li>Walk through H3 hex zones (resolution 7, ~5 km²) with neighbor blending to avoid cliff-edge pricing at zone boundaries.</li>
-              <li>Explain the ratio: surge = f(demand/supply) with exponential smoothing (α ≈ 0.3) to prevent ping-pong oscillation.</li>
+              <li>Walk through H3 hex zones (resolution 7, about 5.2 km²) with neighbor blending to avoid cliff-edge pricing at zone boundaries.</li>
+              <li>Explain the ratio: surge = f(demand/supply) with exponential smoothing (0.3 weight on the new value) to prevent ping-pong oscillation.</li>
               <li>Cover the real-time pipeline: ride requests and driver heartbeats feed Flink windowed aggregation, which then produces the current multiplier per zone in Redis.</li>
-              <li>Mention transparency: show multiplier before booking with a "wait and save" estimate when surge is decaying.</li>
-              <li>Discuss ethical guardrails: auto-cap at 1.0x during detected emergencies, manual ops override, regulatory caps (NYC 2.5x).</li>
+              <li>Mention transparency: show the multiplier before booking, honor it for 2 minutes, and offer a &quot;wait and save&quot; estimate when surge is decaying.</li>
+              <li>Discuss ethical guardrails: auto-cap at 1.0x during detected emergencies, manual ops override, and per-city caps because some places restrict surge during declared emergencies.</li>
               <li>Common pitfall: updating surge instantly on every request, because drivers chase a spike that vanishes before they arrive, causing supply whiplash.</li>
             </ul>
           </section>
@@ -509,14 +590,15 @@ Watermark strategy:
         <div className="stack-md">
           <section>
             <h3>Ethical Guardrails and Emergency Controls</h3>
-            <p>Surge pricing balances revenue optimization with rider trust, requiring strict caps, smoothing, and emergency exemptions during crises.</p>
+            <p>Surge pricing balances revenue optimization with rider trust, so it needs caps, smoothing and emergency exemptions during crises.</p>
             <CodeBlock language="text" code={`Surge during emergencies (hurricane, attack):
   Auto-detect: demand > 10x normal AND news API reports emergency -> cap at 1.0x
-  Manual override: ops can cap any city instantly
-  Regulatory: some cities mandate caps (NYC: 2.5x during emergencies)
+  Manual override: ops can cap any city instantly (the API applies the cap at read time)
+  Regulatory: some cities restrict surge during declared emergencies, so the cap is per city
 
 Transparency:
   Show surge BEFORE booking (rider chooses to accept or wait)
+  The shown multiplier is locked for 2 minutes through the quote_id
   "Wait and save" option: "Surge likely to decrease in ~10 minutes"
   Fare estimate with surge shown prominently (no surprise at end)
 
@@ -527,18 +609,18 @@ Why surge is necessary:
           </section>
           <section>
             <h3>Geospatial Resolution: Zone Size Trade-offs</h3>
-            <p>Choosing the appropriate H3 resolution balances spatial granularity against sample size statistical stability.</p>
-            <CodeBlock language="text" code={`Large zones (10 km^2):
-  ✓ More data points per zone -> more accurate demand/supply estimate
-  ✗ Masks hyperlocal demand (airport vs nearby residential)
+            <p>The H3 resolution balances how local the price is against how stable the sample is.</p>
+            <CodeBlock language="text" code={`Large zones (resolution 6, about 36 km^2):
+  + More data points per zone -> more accurate demand/supply estimate
+  - Masks hyperlocal demand (airport vs nearby residential)
 
-Small zones (0.5 km^2):
-  ✓ Precise surge reflecting local conditions
-  ✗ Fewer data points -> noisy, unreliable estimates
-  ✗ "Surge boundary" problem: crossing one street changes price
+Small zones (resolution 8, about 0.74 km^2):
+  + Precise surge reflecting local conditions
+  - Fewer data points -> noisy, unreliable estimates
+  - "Surge boundary" problem: crossing one street changes price
 
-Sweet spot: H3 resolution 7 (~5 km^2) with neighbor blending.
-For airports/stadiums: use resolution 8 (~1 km^2) custom zones.`} />
+Sweet spot: H3 resolution 7 (about 5.2 km^2) with neighbor blending.
+For airports and stadiums: use resolution 8 (about 0.74 km^2) custom zones.`} />
           </section>
           <section>
             <h3>Driver Supply Response and Dynamic Feedback Loops</h3>
@@ -550,22 +632,25 @@ For airports/stadiums: use resolution 8 (~1 km^2) custom zones.`} />
 
 Measurement: "supply elasticity to surge"
   How many extra drivers appear per 1x increase in surge?
-  Typical: 1.5x surge attracts 30% more drivers within 10 minutes
-  3.0x surge attracts 100% more drivers within 15 minutes
+  Measure it per market from the ClickHouse history and tune the incentive budget from it.
 
 Driver incentive push notification:
   When zone surge > 2.0x AND duration > 3 minutes:
     Push to drivers within 10 km:
     "High demand in Downtown! Earn 2.3x fares. Estimated $45 for next ride."
-    
+
   Only push if driver is online, not in a ride, and hasn't been pushed in last 15 min
   (prevent notification fatigue)
 
 Surge decay on supply arrival:
   As drivers arrive -> supply increases -> smoothed surge decreases
-  Important: decay must be gradual (smoothing factor 0.7)
+  Important: decay must be gradual (smoothing 0.7 old, down-ramp 0.3x per minute)
   If decay is too fast: drivers arrive, surge drops, drivers leave, surge rises again
-  (ping-pong effect)`} />
+  (ping-pong effect)
+
+Gaming guard:
+  If more than 30% of a zone's drivers go offline within 2 minutes while demand is flat,
+  hold the zone's previous multiplier (the threshold is an assumption to tune)`} />
           </section>
         </div>
       ),

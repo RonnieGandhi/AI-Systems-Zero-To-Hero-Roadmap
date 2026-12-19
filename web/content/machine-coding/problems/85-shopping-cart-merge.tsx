@@ -115,7 +115,8 @@ class CartMergeService {
     }
 
     public MergeResult merge(String sessionId, String userId, MergePolicy policy) {
-        Cart guestCart = guestCarts.get(sessionId);
+        // Claim the guest cart atomically so concurrent merges of one session cannot both apply it
+        Cart guestCart = guestCarts.remove(sessionId);
         Cart userCart = getUserCart(userId);
         List<String> notifications = new ArrayList<>();
 
@@ -123,7 +124,8 @@ class CartMergeService {
             return new MergeResult(userCart, notifications);
         }
 
-        // Apply merge logic
+        // Apply merge logic, serialized per user cart
+        synchronized (userCart) {
         for (CartItem guestItem : guestCart.getItems().values()) {
             String prodId = guestItem.getProductId();
             CartItem userItem = userCart.getItems().get(prodId);
@@ -168,12 +170,9 @@ class CartMergeService {
                 }
             }
         }
-
-        // Clean up Session Guest Cart
-        guestCarts.remove(sessionId);
+        }
 
         return new MergeResult(userCart, notifications);
-
     }
 }
 
@@ -298,7 +297,9 @@ export class CartMergeService {
   }
 
   public merge(sessionId: string, userId: string, policy: MergePolicy): MergeResult {
+    // Claim the guest cart up front so a repeated merge cannot apply it twice
     const guestCart = this.guestCarts.get(sessionId);
+    this.guestCarts.delete(sessionId);
     const userCart = this.getUserCart(userId);
     const notifications: string[] = [];
 
@@ -350,9 +351,6 @@ export class CartMergeService {
         }
       }
     }
-
-    // Clean up Session Guest Cart
-    this.guestCarts.delete(sessionId);
 
     return { mergedCart: userCart, notifications };
   }
@@ -469,7 +467,8 @@ class CartMergeService:
 
     def merge(self, session_id: str, user_id: str, policy: MergePolicy) -> Tuple[Cart, List[str]]:
         with self._lock:
-            guest_cart = self.guest_carts.get(session_id)
+            # Claim the guest cart up front so a repeated merge cannot apply it twice
+            guest_cart = self.guest_carts.pop(session_id, None)
             user_cart = self.get_user_cart(user_id)
             notifications = []
 
@@ -515,10 +514,6 @@ class CartMergeService:
                             user_item.quantity = target_qty
                         else:
                             user_cart.add_item(prod_id, target_qty, guest_item.unit_price)
-
-                # Cleanup guest session cart
-                if session_id in self.guest_carts:
-                    del self.guest_carts[session_id]
 
             return user_cart, notifications
 
@@ -595,16 +590,59 @@ export const content: ProblemContent = {
       "MergePolicy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`MergePolicy` picks KEEP_GUEST, KEEP_USER, SUM_QUANTITIES or PREFER_HIGHER_QTY only where a product sits in both carts." },
       { pattern: "Facade", where: "`CartMergeService.merge()` hides the stock check, quantity trim, notifications and guest cleanup behind one call." },
-      { pattern: "Dependency Inversion", where: "`CartMergeService` asks `InventoryService.getAvailableStock()` for stock, so the backing store can change freely." },
+      { pattern: "Dependency Injection", where: "`CartMergeService` receives its `InventoryService` through the constructor and only calls `getAvailableStock()`." },
     ],
     keyIdea: "Both carts are maps keyed by `productId`, so merge is one linear pass over guest items with no cross-join. The policy only settles the quantity of a duplicate, then live stock clamps every resolved quantity before the guest cart is dropped.",
-    hazard: "Logging in twice must not double-apply guest items. `merge()` discards the guest cart after reconciling, so it is a move and not a copy. The article adds pessimistic inventory locks so two concurrent merges cannot claim the same last units.",
+    hazard: "Logging in twice must not double-apply guest items. `merge()` removes the guest cart from the map first, so it is a move and only one concurrent merge can claim it. Stock is read but never reserved.",
     extensions: [
       "Add a `MergePolicy` that keeps the newer line by comparing `CartItem.addedAt`.",
       "Reserve stock during the merge instead of only reading availability, so a later checkout cannot lose the units.",
       "Expire abandoned guest carts with a sweeper keyed on `Cart.lastUpdated`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "With KEEP_USER and a sold out product that is already in the user's cart, what does merge do to it?",
+        answer: "It removes the user's own line. The stock check runs after the policy for every guest item, and when getAvailableStock is zero merge calls userCart.getItems().remove(prodId) and adds an Out of Stock notice, even though KEEP_USER means the user's side should win. So stock overrides policy by design. That is usually right, since a sold out line cannot be bought, but the notice should say that an existing line was removed so the shopper is not surprised.",
+        level: "senior",
+      },
+      {
+        question: "InventoryService starts throwing in the middle of merge. What state are the carts left in?",
+        answer: "Bad state. merge calls guestCarts.remove(sessionId) first, so the guest cart is gone from the map, while userCart has already been changed for the items processed before the failure. The remaining guest items are lost for good. I would resolve all lines into a plan first, using only reads, and apply it at the end. If anything throws before that, put the guest cart back with guestCarts.putIfAbsent so the shopper can log in again.",
+        level: "senior",
+      },
+      {
+        question: "The guest saw a laptop at 1200 and the user's cart line says 1100. Which price survives a merge?",
+        answer: "The user's. merge only copies guestItem.getUnitPrice when there is no user line, and for a duplicate it just calls setQuantity on the user's CartItem, whatever the policy says. Also Cart.addItem ignores a new price when the product already exists. CartItem stores a price captured at add time, so both numbers can be stale. The safer model keeps only productId and quantity in the cart and reads the live price at display and checkout.",
+        level: "senior",
+      },
+      {
+        question: "The user adds a keyboard from their phone while a login merge runs on the web. Is any update lost?",
+        answer: "It can be. synchronized (userCart) only wraps the loop in merge. Cart.addItem does not take that monitor, and CartItem.quantity is a plain int. Merge reads userItem.getQuantity(), computes targetQty, then calls setQuantity, so an addItem that lands between the read and the write is overwritten. The fix is to give Cart one lock that addItem, clear and merge all use, or to make the merge step a single update through the same monitor.",
+        level: "senior",
+      },
+      {
+        question: "Add a policy that keeps the newer line. What do you touch, and is the enum and switch still the right shape?",
+        answer: "Add NEWER_WINS to MergePolicy and a case in the switch in CartMergeService.merge. The catch is that addedAt is set once in the CartItem constructor, and addItem on an existing line keeps the old object, so it means first added, not last changed. I would add an updatedAt field. With four policies the switch is fine. Past six or so, a QuantityResolver interface per policy keeps merge closed to change, at the cost of more small classes.",
+        level: "staff",
+      },
+      {
+        question: "How do you test all policy and stock combinations without a real inventory?",
+        answer: "CartMergeService takes a concrete InventoryService, so I would extract an interface or just use setStock on a real in memory one. Then write a table with the four MergePolicy values against stock of zero, below the target, and equal to the target, for lines in both carts and in one cart only. Assert the final quantity and the exact notification text. A second test calls merge twice for one session and expects the second call to change nothing.",
+        level: "senior",
+      },
+      {
+        question: "Stock is read but never reserved. What is the smallest change that stops two shoppers from both getting the last unit?",
+        answer: "Reserving inside merge is not enough, because a reserved unit then sits in a cart that may never check out. The smallest correct step is an atomic tryReserve on InventoryService using ConcurrentHashMap.compute, called at checkout, so only one buyer decrements the last unit. Merge keeps only its advisory clamp and its notices. If product wants holds in the cart, add an expiry to each hold and release it when a line is removed or Cart.lastUpdated goes stale.",
+        level: "staff",
+      },
+      {
+        question: "Login requests now land on several servers. What happens to the guest claim, and what else must change?",
+        answer: "guestCarts.remove is atomic only inside one process, so two servers can both merge the same session and double count under SUM_QUANTITIES. Store carts in a shared database and claim the guest cart with a transaction that deletes it and returns its rows, or a conditional update on a version. Save the merge result under the session id so a retried login request returns the same MergeResult. Abandoned guest carts need a TTL sweeper using lastUpdated, which is stored but unused today.",
+        level: "staff",
+      },
     ],
   },
   title: "Shopping Cart (Guest Merge)",
@@ -619,10 +657,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Specifications (In-Scope)</h3>
             <ul>
-              <li><strong>Guest vs Logged-In Modes</strong>: Decouples anonymous session carts stored in-memory from user account carts stored in the user profile registry.</li>
-              <li><strong>Pluggable Conflict Resolution</strong>: Configurable merge policies (<code>KEEP_GUEST</code>, <code>KEEP_USER</code>, <code>SUM_QUANTITIES</code>, <code>PREFER_HIGHER_QTY</code>).</li>
-              <li><strong>Real-Time Inventory Validation</strong>: Verifies stock balances on merge, automatically downsizing or deleting out-of-stock items.</li>
-              <li><strong>User Alert Dispatcher</strong>: Captures stock discrepancy modifications to push notification alerts to logged-in users.</li>
+              <li><strong>Guest vs Logged-In Modes</strong>: Keeps anonymous session carts and user account carts in two separate maps owned by <code>CartMergeService</code>.</li>
+              <li><strong>Selectable Conflict Resolution</strong>: The caller picks one merge policy per call from <code>KEEP_GUEST</code>, <code>KEEP_USER</code>, <code>SUM_QUANTITIES</code> and <code>PREFER_HIGHER_QTY</code>.</li>
+              <li><strong>Real-Time Inventory Validation</strong>: Reads stock on merge, trimming quantities that exceed it and removing out-of-stock items.</li>
+              <li><strong>Adjustment Notices</strong>: Every stock removal or reduction is recorded as a message in the <code>MergeResult</code> so the caller can show it to the shopper.</li>
             </ul>
           </section>
           <section>
@@ -689,7 +727,7 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
 `} />
           <ul>
             <li><strong>Cart and CartItem</strong>: Model an item-keyed bin with quantity and unit price, shared by both guest and user sides.</li>
-            <li><strong>CartMergeService</strong>: Reconciles the two carts by policy, trims against stock, clears the guest session, and emits notifications.</li>
+            <li><strong>CartMergeService</strong>: Reconciles the two carts by policy, trims against stock, discards the guest session, and emits notifications.</li>
             <li><strong>InventoryService and MergeResult</strong>: Supply the live stock lookup and carry the merged cart plus any adjustment alerts back to the caller.</li>
           </ul>
         </div>
@@ -702,9 +740,9 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Encapsulates different conflict resolution merge strategies under a clean strategy policy selector.</li>
-            <li><strong>Facade Pattern</strong>: Exposes a single unified interface (<code>merge</code>) that encapsulates the complexity of inventory checking, quantity adjustments, notifications generating, and session clearing.</li>
-            <li><strong>Dependency Inversion Principle (DIP)</strong>: Ensures <code>CartMergeService</code> depends on abstract inventory validation lookups, decoupled from backend database details.</li>
+            <li><strong>Facade Pattern</strong>: Exposes a single unified entry point (<code>merge</code>) that hides inventory checking, quantity adjustments, notification building, and guest cart removal.</li>
+            <li><strong>Dependency Injection</strong>: <code>CartMergeService</code> receives its <code>InventoryService</code> through the constructor and only calls <code>getAvailableStock</code>, so a test or a different stock source can be supplied.</li>
+            <li><strong>Enum-Selected Policy</strong>: The conflict rule is a <code>MergePolicy</code> enum value handled by a switch inside <code>merge</code>. It is a lightweight stand-in for Strategy and not a set of strategy classes.</li>
           </ul>
         </div>
       ),
@@ -717,11 +755,11 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
         <div className="stack-md">
           <p>Merging two carts looks trivial until the same product appears in both and the real-world stock does not cover what the shopper wants. The algorithm resolves conflicts by policy, then clamps everything to what is actually available.</p>
           <h3>Key By Product, Resolve By Policy</h3>
-          <p>Both carts are maps keyed by product id, which turns merge into a single pass over the guest items. For a product that exists only on the guest side, it moves over unchanged. For a product in both carts, the chosen policy decides the quantity: keep the guest value, keep the user value, sum them, or take the higher of the two. The aha moment is that keying by product reduces an apparent cross-join to one linear scan, and the policy is just a small function swapped at the decision point.</p>
+          <p>Both carts are maps keyed by product id, which turns merge into a single pass over the guest items. For a product that exists only on the guest side, it moves over unchanged. For a product in both carts, the chosen policy decides the quantity: keep the guest value, keep the user value, sum them, or take the higher of the two. The aha moment is that keying by product reduces an apparent cross-join to one linear scan, and the policy is just a switch on the enum at the decision point.</p>
           <h3>Inventory Clamping And Notifications</h3>
-          <p>A resolved quantity is only a request; stock has the final say. After resolving each item, the service reads live availability and clamps: zero stock removes the line and records an out-of-stock notice, a shortfall trims the quantity to what remains and records a reduction notice, and sufficient stock passes through untouched. Every adjustment is reported so the shopper understands why their cart changed, rather than silently losing items.</p>
+          <p>A resolved quantity is only a request and stock has the final say. After resolving each item, the service reads live availability and clamps: zero stock removes the line and records an out-of-stock notice, a shortfall trims the quantity to what remains and records a reduction notice, and sufficient stock passes through untouched. Every adjustment is reported so the shopper understands why their cart changed, rather than silently losing items.</p>
           <h3>Idempotent Session Cleanup</h3>
-          <p>Once the merge succeeds the guest session cart is discarded, so logging in twice cannot double-apply the same guest items. The merge is effectively a move, not a copy, which keeps the result stable under retries.</p>
+          <p>The guest session cart is removed from the guest map before any item is processed, so logging in twice cannot double-apply the same guest items. The merge is effectively a move, not a copy, which keeps the result stable under retries.</p>
           <ol>
             <li>Iterate guest items against the product-keyed user cart.</li>
             <li>Resolve each conflict with the selected merge policy.</li>
@@ -748,14 +786,14 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
             <li><strong>Merge & Conflict Resolution</strong>:
               <ol type="a">
                 <li>For each product in guest cart: if it also exists in user cart, resolve quantities using policy (e.g., <code>max(GuestQty, UserQty)</code>).</li>
-                <li>If the product only exists in guest cart, add to target list.</li>
+                <li>If the product only exists in the guest cart, its guest quantity becomes the target.</li>
               </ol>
             </li>
             <li><strong>Real-time Stock Constraints</strong>:
               <ol type="a">
-                <li>Query available stock. If stock is 0, delete item from cart and push an alert: &ldquo;Removed item (Out of Stock)&rdquo;.</li>
-                <li>If stock is less than resolved quantity, downscale quantity to matches available stock and push warning alert.</li>
-                <li>Clean up session cart and save merged products to persistent user database.</li>
+                <li>Query available stock. If stock is 0, delete item from cart and add a notification: &ldquo;Removed item (Out of Stock)&rdquo;.</li>
+                <li>If stock is less than resolved quantity, reduce the quantity to the available stock and add a warning notification.</li>
+                <li>The guest cart has already been removed from the guest map, and the merged lines now live in the user cart.</li>
               </ol>
             </li>
           </ol>
@@ -769,11 +807,12 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing carts under heavy simultaneous merges (e.g. user logs in on both phone and browser at once):
+            The main race is a user logging in on a phone and a browser at the same moment, so two merges target the same guest session and the same user cart.
           </p>
           <ul>
-            <li><strong>Concurrent Hash Maps</strong>: Prevents deadlocks during asynchronous session lookups.</li>
-            <li><strong>Pessimistic Inventory Locking</strong>: Locks inventory records when checking stock balances to prevent double-allocating limited products during simultaneous checkouts.</li>
+            <li><strong>Atomic Guest Claim</strong>: The guest and user maps are <code>ConcurrentHashMap</code> instances in Java, and <code>merge</code> removes the guest cart with <code>remove</code> before doing any work. Only one concurrent merge receives it, so a <code>SUM_QUANTITIES</code> merge cannot count the same guest items twice.</li>
+            <li><strong>Per-Cart Serialization</strong>: Java wraps the reconcile loop in <code>synchronized (userCart)</code> so the read-then-set of each quantity is not interleaved. Python holds the service lock plus both cart locks for the whole merge. TypeScript runs on one event loop thread, so the merge never interleaves.</li>
+            <li><strong>Known Limitation</strong>: Stock is only read and never reserved, so two merges for different users can both see the same last units as available. A production system would reserve stock, which this blueprint leaves out on purpose.</li>
           </ul>
         </div>
       ),
@@ -814,8 +853,7 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the conflict-resolution merge policy.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/dependencyinversion" className="content-internal-link">Dependency Inversion</Link> decouples the merge service from the inventory source.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade</Link> hides the stock check, trim, notifications and cleanup behind <code>merge</code>.</li>
           </ul>
         </div>
       ),
@@ -843,8 +881,8 @@ function Simulator() {
     { productId: "keyboard", quantity: 1 }
   ]);
 
-  const [mergePolicy, setMergePolicy] = useState<MergePolicy>(MergePolicy.PREFER_HIGHER_QTY);
-  const [notifications, setNotifications] = useState<string[]>([]);
+  const [mergePolicy, setMergePolicy] = useState(MergePolicy.PREFER_HIGHER_QTY as MergePolicy);
+  const [notifications, setNotifications] = useState([] as string[]);
   const [isMerged, setIsMerged] = useState<boolean>(false);
 
   // Helper: Get product details

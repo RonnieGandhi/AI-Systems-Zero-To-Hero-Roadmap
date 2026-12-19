@@ -27,8 +27,14 @@ const tableRaidLevels = [
     "use": "Large analytical read-heavy clusters, corporate NAS volumes."
   },
   {
+    "level": "RAID 6 (Double Parity)",
+    "fault_tolerance": "2 Disks (capacity of N - 2 disks).",
+    "read_write": "Good Read, Poorer Write than RAID 5 (two parities to update, six I/Os per small write).",
+    "use": "Large arrays of big disks where a second failure during rebuild is a real risk."
+  },
+  {
     "level": "RAID 10 (1+0 Striped Mirrors)",
-    "fault_tolerance": "Up to N/2 Disks (1 disk per mirror pool).",
+    "fault_tolerance": "1 Disk guaranteed, up to N/2 Disks if each failure hits a different mirror pair (losing both disks of one pair loses the array).",
     "read_write": "Ultra-fast Read & Write (combines mirroring and striping).",
     "use": "High-throughput production database storage disks (SQL/NoSQL)."
   }
@@ -37,7 +43,7 @@ const tableRaidLevels = [
 const tableTradeoffs = [
   {
     "benefit": "**Server Uptime Protection** (survives hard drive hardware crashes without server reboots, maintaining SLAs)",
-    "cost": "**Storage Capacity Penalty** (mirroring and parity require 30-50% redundant capacity overheads)"
+    "cost": "**Storage Capacity Penalty** (mirroring costs 50% of raw capacity, while single parity costs 1/N, for example 25% with 4 disks)"
   },
   {
     "benefit": "**Enhanced IOPS Speed** (striping routes read/write queues across multiple spindles concurrently, bypassing single disk limits)",
@@ -85,11 +91,11 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📊 Striping (Performance)</p>
-              <p className="text-xs mt-1">RAID 0 splits data files across multiple disks sequentially. This doubles read/write concurrency, but guarantees data loss on single disk crash.</p>
+              <p className="text-xs mt-1">RAID 0 splits data files across multiple disks sequentially. With N disks this multiplies sequential throughput by up to about N, but guarantees data loss on single disk crash.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🪞 Mirroring (Redundancy)</p>
-              <p className="text-xs mt-1">RAID 1 duplicates the exact same bytes onto a secondary disk clone. Ideal for zero-latency data resilience.</p>
+              <p className="text-xs mt-1">RAID 1 duplicates the exact same bytes onto a secondary disk clone. Simple, fast-to-recover resilience at the cost of 2x raw capacity.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🧮 XOR Parity (Efficiency)</p>
@@ -146,7 +152,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm mb-2">Capacity overhead, read/write performance, and fault tolerance vary by level, comparing fault tolerance, the I/O profile, and typical use:</p>
           <ContentTable headers={["RAID Level", "Fault Tolerance Limit", "Read / Write Performance Impact", "Primary Use Case"]} rows={tableRaidLevels} />
-          <p className="text-sm mt-3"><strong>Erasure coding (cloud-scale durability):</strong> RAID parity protects one disk in one server. Object stores (S3, GCS) split each object into <em>k</em> data fragments plus <em>m</em> parity fragments (for example, 8+3 Reed-Solomon) distributed across separate racks and AZs. You can lose any 3 fragments and still reconstruct, which is roughly 1.375x storage overhead versus RAID 1&apos;s 2x. Glacier and cold tiers rely on erasure coding rather than RAID mirrors. In interviews, use RAID for on-prem DB hosts and erasure coding for distributed blob durability, which ties to <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Storage Types: Block, File, Object</Link> and the <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3)</Link> problem.</p>
+          <p className="text-sm mt-3"><strong>Erasure coding (cloud-scale durability):</strong> RAID parity protects one disk in one server. Object stores (S3, GCS) split each object into <em>k</em> data fragments plus <em>m</em> parity fragments (for example, an illustrative 8+3 Reed-Solomon layout) distributed across separate disks, racks, and AZs. With 8+3 you can lose any 3 fragments and still reconstruct, which is 11/8, or 1.375x, storage overhead versus RAID 1&apos;s 2x. Large object stores generally use erasure coding rather than RAID mirrors, though exact schemes are provider-specific. In interviews, use RAID for on-prem DB hosts and erasure coding for distributed blob durability, which ties to <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Storage Types: Block, File, Object</Link> and the <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3)</Link> problem.</p>
 
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
@@ -196,7 +202,7 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Database servers and NAS appliances cite RAID levels in HLD discussions:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Transactional Database Servers (RAID 10)</strong>: Enterprise database clusters combine mirroring safety and striped performance to maximize disk transaction speeds.</li>
-            <li><strong>Glacier Cold Object Storage (Erasure Coding)</strong>: Modern cloud stores bypass physical RAID limits entirely by using distributed Erasure Coding, splitting user data into N data chunks + M parity fragments distributed across separate datacenter regions.</li>
+            <li><strong>Large Object Stores (Erasure Coding)</strong>: Modern cloud stores bypass physical RAID limits entirely by using distributed Erasure Coding, splitting user data into N data chunks + M parity fragments distributed across separate disks, racks, and availability zones.</li>
           </ul>
         </div>
       )
@@ -241,7 +247,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>The XOR Math behind RAID 5</h3>
-          <p className="text-sm">To secure data with minimal storage overhead, RAID 5 leverages the logical **Exclusive OR (XOR)** operator:</p>
+          <p className="text-sm">To secure data with minimal storage overhead, RAID 5 leverages the logical <strong>Exclusive OR (XOR)</strong> operator, shown here with two data disks and one parity block:</p>
           <CodeBlock language="text" code={"Data Block 1 = 10101010\nData Block 2 = 11110000\nParity Block = Block 1 ⊕ Block 2\n             = 01011010"} />
           <p className="text-sm">If Disk A crashes (losing Data Block 1), the controller recomputes it dynamically by executing the XOR operation across the surviving drive and the parity block:</p>
           <CodeBlock language="text" code={"Block 1 = Block 2 ⊕ Parity Block\n        = 11110000 ⊕ 01011010\n        = 10101010  (Perfect recovery!)"} />

@@ -126,13 +126,13 @@ export const content: ProblemContent = {
     "targetLevel": "senior",
     "sheetGuidance": {
       "arch25": "Kafka on upload, FFmpeg frame extract, 5 candidates, WebP ladder, CDN immutable URLs.",
-      "arch50": "ML quality score picks default; sprite sheet plus WebVTT for seek preview.",
+      "arch50": "ML quality score picks default. Sprite sheet plus WebVTT for seek preview.",
       "arch75": "Staff: 1.8M thumbs/hr idempotency, separate video/image queues, 864 GB/day storage."
     },
     "preamble": {
       "prompt": "Design a thumbnail generation service: on video/image upload, produce default thumbs, candidate frames, sprite sheets, and animated previews for CDN-backed feeds.",
       "clarifyingQuestions": [
-        { "question": "Video vs image upload ratio?", "why": "50K videos/hr need FFmpeg extract; 500K images/hr need resize only." },
+        { "question": "Video vs image upload ratio?", "why": "50K videos/hr need FFmpeg extract, while 500K images/hr need resize only." },
         { "question": "Who selects default thumbnail?", "why": "ML auto-pick vs creator manual changes UX and APIs." },
         { "question": "Sprite sheet for seek scrubbing?", "why": "Extra FFmpeg pass + VTT per video." },
         { "question": "Re-processing on same content_id?", "why": "Idempotent S3 keys prevent duplicate CDN objects." }
@@ -161,11 +161,11 @@ export const content: ProblemContent = {
         { "metric": "CDN thumb p99", "target": "< 50 ms", "rationale": "Feed scroll loads many thumbs" }
       ],
       "incidents": [
-        { "scenario": "FFmpeg OOM on 4K", "detection": "Worker restart loop", "mitigation": "Probe resolution; downscale first" },
-        { "scenario": "Bad ML model", "detection": "Blurry defaults", "mitigation": "Rollback; middle frame fallback" }
+        { "scenario": "FFmpeg OOM on 4K", "detection": "Worker restart loop", "mitigation": "Probe resolution. Downscale first" },
+        { "scenario": "Bad ML model", "detection": "Blurry defaults", "mitigation": "Rollback. Middle frame fallback" }
       ],
       "costDrivers": ["500 workers/sec peak CPU", "864 GB/day S3", "100 Gbps CDN"],
-      "multiRegion": "Process in upload region; CDN global."
+      "multiRegion": "Process in upload region. The CDN is global."
     }
   },
   title: "Design a Thumbnail Generation Service",
@@ -339,10 +339,10 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
         <ContentTable
           headers={["Concern", "Solution"]}
           rows={[
-            { concern: "FFmpeg crash", solution: "Retry 3x with exponential backoff; DLQ" },
-            { concern: "Corrupt video frame", solution: "Skip corrupt segment; use adjacent frame" },
+            { concern: "FFmpeg crash", solution: "Retry 3x with exponential backoff, then dead-letter queue" },
+            { concern: "Corrupt video frame", solution: "Skip corrupt segment. Use adjacent frame" },
             { concern: "ML model failure", solution: "Fall back to rule-based scoring" },
-            { concern: "Missing thumbnail", solution: "CDN serves placeholder; queue regeneration" },
+            { concern: "Missing thumbnail", solution: "CDN serves placeholder. Queue regeneration" },
             { concern: "Worker pool exhaustion", solution: "Auto-scale based on Kafka consumer lag" },
           ]}
         />

@@ -40,6 +40,7 @@ class Seat {
     private final SeatCategory category;
     private SeatStatus status = SeatStatus.AVAILABLE;
     private long reservationTime = 0;
+    private String holderId = null; // id of the booking that currently owns the hold
     private final ReentrantLock lock = new ReentrantLock();
 
     public Seat(String id, SeatCategory category) {
@@ -55,30 +56,45 @@ class Seat {
         if (status == SeatStatus.RESERVED && (System.currentTimeMillis() - reservationTime > ttlMs)) {
             status = SeatStatus.AVAILABLE;
             reservationTime = 0;
+            holderId = null;
         }
         return status;
     }
 
-    public boolean reserve(long ttlMs) {
+    public boolean reserve(long ttlMs, String bookingId) {
         if (getStatus(ttlMs) == SeatStatus.AVAILABLE) {
             status = SeatStatus.RESERVED;
             reservationTime = System.currentTimeMillis();
+            holderId = bookingId;
             return true;
         }
         return false;
     }
 
-    public void book() {
-        if (status == SeatStatus.RESERVED) {
-            status = SeatStatus.BOOKED;
-            reservationTime = 0;
+    // Only the booking that owns the hold may book or release it. A stale booking whose hold
+    // lapsed and was re-reserved by someone else finds holderId changed and does nothing.
+    public void book(String bookingId) {
+        lock.lock();
+        try {
+            if (status == SeatStatus.RESERVED && bookingId.equals(holderId)) {
+                status = SeatStatus.BOOKED;
+                reservationTime = 0;
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
-    public void release() {
-        if (status == SeatStatus.RESERVED) {
-            status = SeatStatus.AVAILABLE;
-            reservationTime = 0;
+    public void release(String bookingId) {
+        lock.lock();
+        try {
+            if (status == SeatStatus.RESERVED && bookingId.equals(holderId)) {
+                status = SeatStatus.AVAILABLE;
+                reservationTime = 0;
+                holderId = null;
+            }
+        } finally {
+            lock.unlock();
         }
     }
 }
@@ -141,7 +157,7 @@ class Booking {
         if (state == BookingState.PENDING) {
             state = BookingState.CONFIRMED;
             for (Seat seat : seats) {
-                seat.book();
+                seat.book(id);
             }
         }
     }
@@ -150,7 +166,7 @@ class Booking {
         if (state == BookingState.PENDING) {
             state = reason;
             for (Seat seat : seats) {
-                seat.release();
+                seat.release(id);
             }
         }
     }
@@ -176,13 +192,14 @@ class BookingService {
         // Sorted by id so overlapping requests try the same seat first (seat locks never nest)
         targetSeats.sort(Comparator.comparing(Seat::getId));
 
+        String bookingId = "BKG-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         List<Seat> acquired = new ArrayList<>();
         boolean success = true;
 
         for (Seat seat : targetSeats) {
             seat.getLock().lock();
             try {
-                if (seat.reserve(ttlMs)) {
+                if (seat.reserve(ttlMs, bookingId)) {
                     acquired.add(seat);
                 } else {
                     success = false;
@@ -195,12 +212,7 @@ class BookingService {
 
         if (!success) {
             for (Seat seat : acquired) {
-                seat.getLock().lock();
-                try {
-                    seat.release();
-                } finally {
-                    seat.getLock().unlock();
-                }
+                seat.release(bookingId);
             }
             return null;
         }
@@ -210,7 +222,6 @@ class BookingService {
             totalAmount += pricingStrategy.calculatePrice(seat.getCategory(), show.isWeekend());
         }
 
-        String bookingId = "BKG-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         Booking booking = new Booking(bookingId, show, targetSeats, totalAmount);
         bookings.put(bookingId, booking);
         return booking;
@@ -283,12 +294,14 @@ public class BMSDriver {
         System.out.println("Waiting 2 seconds for User C's hold to expire...");
         Thread.sleep(2000);
 
-        service.cleanupExpiredBookings();
-        System.out.println("Booking C State: " + bookingC.getState());
-
-        // User D tries S4, S5 now
+        // User D re-reserves S4, S5 lazily, before any cleanup sweep has run
         Booking bookingD = service.createBooking(avengersWeekend, Arrays.asList("S4", "S5"));
         System.out.println("User D tries S4, S5 (after C expired) -> Result: " + (bookingD != null ? "SUCCESS (Booking ID: " + bookingD.getId() + ")" : "FAILED"));
+
+        // The late sweep expires C, but must not clear D's hold because D owns the seats now
+        service.cleanupExpiredBookings();
+        System.out.println("Booking C State: " + bookingC.getState());
+        System.out.println("User D Payment Confirmation after C's cleanup -> " + (service.confirmBooking(bookingD.getId()) ? "SUCCESS (hold survived)" : "FAILED"));
 
         executor.shutdown();
     }
@@ -315,6 +328,7 @@ export class DynamicPricingStrategy implements PricingStrategy {
 export class Seat {
   private status: SeatStatus = SeatStatus.AVAILABLE;
   private reservationTime = 0;
+  private holderId: string | null = null; // id of the booking that owns the hold
 
   constructor(
     public readonly id: string,
@@ -325,30 +339,35 @@ export class Seat {
     if (this.status === SeatStatus.RESERVED && Date.now() - this.reservationTime > ttlMs) {
       this.status = SeatStatus.AVAILABLE;
       this.reservationTime = 0;
+      this.holderId = null;
     }
     return this.status;
   }
 
-  public reserve(ttlMs: number): boolean {
+  public reserve(ttlMs: number, bookingId: string): boolean {
     if (this.getStatus(ttlMs) === SeatStatus.AVAILABLE) {
       this.status = SeatStatus.RESERVED;
       this.reservationTime = Date.now();
+      this.holderId = bookingId;
       return true;
     }
     return false;
   }
 
-  public book(): void {
-    if (this.status === SeatStatus.RESERVED) {
+  // Only the booking that owns the hold may book or release it. A stale booking whose hold
+  // lapsed and was re-reserved by someone else finds holderId changed and does nothing.
+  public book(bookingId: string): void {
+    if (this.status === SeatStatus.RESERVED && this.holderId === bookingId) {
       this.status = SeatStatus.BOOKED;
       this.reservationTime = 0;
     }
   }
 
-  public release(): void {
-    if (this.status === SeatStatus.RESERVED) {
+  public release(bookingId: string): void {
+    if (this.status === SeatStatus.RESERVED && this.holderId === bookingId) {
       this.status = SeatStatus.AVAILABLE;
       this.reservationTime = 0;
+      this.holderId = null;
     }
   }
 }
@@ -394,14 +413,14 @@ export class Booking {
   public confirm(): void {
     if (this.state === BookingState.PENDING) {
       this.state = BookingState.CONFIRMED;
-      this.seats.forEach((s) => s.book());
+      this.seats.forEach((s) => s.book(this.id));
     }
   }
 
   public cancel(reason: BookingState): void {
     if (this.state === BookingState.PENDING) {
       this.state = reason;
-      this.seats.forEach((s) => s.release());
+      this.seats.forEach((s) => s.release(this.id));
     }
   }
 }
@@ -423,11 +442,12 @@ export class BookingService {
     // Sorted by id so overlapping requests try the same seat first
     targetSeats.sort((a, b) => a.id.localeCompare(b.id));
 
+    const bookingId = "BKG-" + Math.random().toString(36).substring(2, 10).toUpperCase();
     const acquired: Seat[] = [];
     let success = true;
 
     for (const s of targetSeats) {
-      if (s.reserve(this.ttlMs)) {
+      if (s.reserve(this.ttlMs, bookingId)) {
         acquired.push(s);
       } else {
         success = false;
@@ -436,7 +456,7 @@ export class BookingService {
     }
 
     if (!success) {
-      acquired.forEach((s) => s.release());
+      acquired.forEach((s) => s.release(bookingId));
       return null;
     }
 
@@ -445,7 +465,6 @@ export class BookingService {
       totalAmount += this.pricingStrategy.calculatePrice(s.category, show.isWeekend);
     });
 
-    const bookingId = "BKG-" + Math.random().toString(36).substring(2, 10).toUpperCase();
     const booking = new Booking(bookingId, show, targetSeats, totalAmount);
     this.bookings.set(bookingId, booking);
     return booking;
@@ -500,11 +519,14 @@ export function runDriver() {
   console.log("Booking C created for S4, S5. Pending payment...");
 
   setTimeout(() => {
-    service.cleanupExpiredBookings();
-    console.log("After 2s delay, Booking C state is:", bookingC!.state);
-    
+    // D re-reserves S4, S5 lazily, before any cleanup sweep has run
     const bookingD = service.createBooking(show, ["S4", "S5"]);
     console.log("Booking D tries to take S4, S5 now:", bookingD ? "SUCCESS" : "FAILED");
+
+    // The late sweep expires C, but must not clear D's hold because D owns the seats now
+    service.cleanupExpiredBookings();
+    console.log("After 2s delay, Booking C state is:", bookingC!.state);
+    console.log("Booking D payment after C's cleanup:", service.confirmBooking(bookingD!.id) ? "SUCCESS (hold survived)" : "FAILED");
   }, 2000);
 }
 
@@ -555,30 +577,38 @@ class Seat:
         self.category = category
         self.status = SeatStatus.AVAILABLE
         self.reservation_time = 0.0
+        self.holder_id = None  # id of the booking that owns the hold
         self.lock = threading.Lock()
 
     def get_status(self, ttl_ms: float) -> SeatStatus:
         if self.status == SeatStatus.RESERVED and (time.time() * 1000 - self.reservation_time > ttl_ms):
             self.status = SeatStatus.AVAILABLE
             self.reservation_time = 0.0
+            self.holder_id = None
         return self.status
 
-    def reserve(self, ttl_ms: float) -> bool:
+    def reserve(self, ttl_ms: float, booking_id: str) -> bool:
         if self.get_status(ttl_ms) == SeatStatus.AVAILABLE:
             self.status = SeatStatus.RESERVED
             self.reservation_time = time.time() * 1000
+            self.holder_id = booking_id
             return True
         return False
 
-    def book(self):
-        if self.status == SeatStatus.RESERVED:
-            self.status = SeatStatus.BOOKED
-            self.reservation_time = 0.0
+    # Only the booking that owns the hold may book or release it. A stale booking whose hold
+    # lapsed and was re-reserved by someone else finds holder_id changed and does nothing.
+    def book(self, booking_id: str):
+        with self.lock:
+            if self.status == SeatStatus.RESERVED and self.holder_id == booking_id:
+                self.status = SeatStatus.BOOKED
+                self.reservation_time = 0.0
 
-    def release(self):
-        if self.status == SeatStatus.RESERVED:
-            self.status = SeatStatus.AVAILABLE
-            self.reservation_time = 0.0
+    def release(self, booking_id: str):
+        with self.lock:
+            if self.status == SeatStatus.RESERVED and self.holder_id == booking_id:
+                self.status = SeatStatus.AVAILABLE
+                self.reservation_time = 0.0
+                self.holder_id = None
 
 class Show:
     def __init__(self, show_id: str, movie: str, is_weekend: bool, silver_count: int, gold_count: int, vip_count: int):
@@ -618,14 +648,14 @@ class Booking:
             if self.state == BookingState.PENDING:
                 self.state = BookingState.CONFIRMED
                 for s in self.seats:
-                    s.book()
+                    s.book(self.id)
 
     def cancel(self, reason: BookingState):
         with self.lock:
             if self.state == BookingState.PENDING:
                 self.state = reason
                 for s in self.seats:
-                    s.release()
+                    s.release(self.id)
 
 class BookingService:
     def __init__(self, ttl_ms: float):
@@ -644,13 +674,14 @@ class BookingService:
         # Sorted by id so overlapping requests try the same seat first (seat locks never nest)
         target_seats.sort(key=lambda s: s.id)
 
+        booking_id = f"BKG-{uuid.uuid4().hex[:8].upper()}"
         acquired = []
         success = True
 
         for s in target_seats:
             s.lock.acquire()
             try:
-                if s.reserve(self.ttl_ms):
+                if s.reserve(self.ttl_ms, booking_id):
                     acquired.append(s)
                 else:
                     success = False
@@ -660,12 +691,10 @@ class BookingService:
 
         if not success:
             for s in acquired:
-                with s.lock:
-                    s.release()
+                s.release(booking_id)
             return None
 
         total_amount = sum(self.pricing_strategy.calculate_price(s.category, show.is_weekend) for s in target_seats)
-        booking_id = f"BKG-{uuid.uuid4().hex[:8].upper()}"
         booking = Booking(booking_id, show, target_seats, total_amount)
         self.bookings[booking_id] = booking
         return booking
@@ -716,12 +745,15 @@ if __name__ == "__main__":
     print(f"User C holds S3, S4 -> Booking ID: {booking_c.id}. Waiting to expire...")
 
     time.sleep(2.0)
-    service.cleanup_expired_bookings()
-    print(f"User C booking state after timeout -> {booking_c.state.name}")
 
-    # User D takes S3, S4 now
+    # User D re-reserves S3, S4 lazily, before any cleanup sweep has run
     booking_d = service.create_booking(show, ["S3", "S4"])
     print(f"User D holds S3, S4 -> Result: {'SUCCESS' if booking_d else 'FAILED'}")
+
+    # The late sweep expires C, but must not clear D's hold because D owns the seats now
+    service.cleanup_expired_bookings()
+    print(f"User C booking state after timeout -> {booking_c.state.name}")
+    print(f"User D checkout after C's cleanup -> {'SUCCESS (hold survived)' if service.confirm_booking(booking_d.id) else 'FAILED'}")
 `;
 
 export const content: ProblemContent = {
@@ -743,11 +775,55 @@ export const content: ProblemContent = {
       { pattern: "Fine-grained locking", where: "Each `Seat` has its own lock, held for its check-and-reserve, so two threads never both reserve one seat." },
     ],
     keyIdea: "A two-phase hold. `createBooking()` locks and reserves seats one by one and rolls back every seat already held on the first failure, so group holds are all or nothing. `confirm()` then flips RESERVED seats to BOOKED after payment.",
-    hazard: "Two threads reserving the same seat. Each seat's check-and-reserve runs under its own lock, so only one wins and locks never nest. Sorted ids make overlapping groups try the same seat first, and a failed reserve rolls back.",
+    hazard: "Two threads reserving one seat, or a stale cancel freeing a re-reserved seat. Reserve runs under the seat lock, and each seat records its holding booking id so only the owner can book or release it.",
     extensions: [
       "Surge or festival pricing as one more `PricingStrategy` implementation.",
       "An idempotency key on `confirmBooking()` so a retried payment cannot book the same seats twice.",
       "Run `cleanupExpiredBookings()` on a schedule so expired holds are released eagerly, not only lazily on read.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two users ask for overlapping seats, S1 with S2 and S2 with S3. Walk through what happens.",
+        answer: "createBooking() sorts each target list by seat id, then locks, reserves and unlocks one seat at a time. Both threads try S2 at some point, and Seat.reserve() under that seat lock lets only one succeed. The loser sets success to false, breaks, and releases every seat in acquired using its own bookingId, then returns null. The winner keeps its hold. Nothing nests, so no deadlock is possible.",
+        level: "senior",
+      },
+      {
+        question: "Add surge pricing for festival days. What is the smallest change?",
+        answer: "I write a SurgePricingStrategy that implements PricingStrategy and returns a multiplied price. BookingService currently builds its own DynamicPricingStrategy in a final field, so I would first inject the strategy through the constructor. Then createBooking() stays the same. The catch is that calculatePrice() only receives category and isWeekend, so a festival rule needs a richer argument such as the Show, which changes the interface and the existing implementation.",
+        level: "senior",
+      },
+      {
+        question: "User C's hold expires lazily, user D re-reserves the same seats, then the cleanup sweep runs. Why is D safe?",
+        answer: "Seat.getStatus(ttlMs) flips an expired RESERVED seat back to AVAILABLE, so D's reserve() succeeds and stores D's bookingId in holderId. When cleanupExpiredBookings() later calls cancel(EXPIRED) on C, each Seat.release(C id) sees holderId is different and does nothing. C becomes EXPIRED while D's seats stay RESERVED. Without the holderId check the stale cancel would silently free D's seats.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the expiry race without sleeping?",
+        answer: "The code calls System.currentTimeMillis() directly in Seat and in BookingService, so a test has to sleep. I would inject a Clock or a LongSupplier into Seat, Booking and BookingService, then use a fake whose time the test advances. The scenario is reserve with C, advance past the ttl, reserve with D, run cleanupExpiredBookings(), and assert that C is EXPIRED and D can confirm. It runs in milliseconds and never flakes.",
+        level: "senior",
+      },
+      {
+        question: "confirmBooking() checks the booking age, but seats track their own reservation time. Can those disagree?",
+        answer: "Yes. Seat.reserve() stamps reservationTime inside the lock, but the Booking constructor sets createdAt a little later. In that small window the seat hold can lapse and D can take the seat while confirmBooking() still passes its age check for C. confirm() then marks C CONFIRMED but Seat.book(id) ignores it because holderId changed. That is a defect. The fix is to have confirm verify every seat is still owned and report failure otherwise.",
+        level: "staff",
+      },
+      {
+        question: "The service moves to many app servers with a shared database. What in this design stops working?",
+        answer: "Seat ReentrantLock, the synchronized Booking monitor, and the in memory bookings map all live in one JVM, so two servers could both reserve S2. The check and flip in Seat.reserve() becomes a conditional update in the database, such as set status RESERVED where status is AVAILABLE or the hold is past its expiry, and rows affected tells you who won. The sorted order and rollback loop in createBooking() stay, now across transactions.",
+        level: "staff",
+      },
+      {
+        question: "Payment is retried by the client and the gateway calls confirm twice. What does the current code do?",
+        answer: "The second confirmBooking() sees the state is no longer PENDING and returns false, because Booking.confirm() only acts on PENDING under the booking monitor. So seats are not double booked, but the caller gets a failure for what was really a success. I would return true when the state is already CONFIRMED and key the call on a payment id, so a retry is an idempotent success and a different payment is rejected.",
+        level: "staff",
+      },
+      {
+        question: "Why enum BookingState with guarded methods and not a State Pattern per state?",
+        answer: "Booking has four states and only three transitions, all starting from PENDING, and confirm() and cancel() each guard on that single check. State classes would add four types to protect one if statement. I would switch if states gained their own behavior, such as a payment pending state with a retry count, or refund steps after CONFIRMED. Then cancel() would differ per state and the guard would no longer be one line.",
+        level: "staff",
+      },
     ],
   },
   title: "Movie Booking (BookMyShow)",
@@ -813,11 +889,12 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
   │ - category: SeatCategory      │        │ - movie: String             │        │ - show: Show                    │        │ + calculatePrice(cat, weekend): double  │
   │ - status: SeatStatus          │        │ - isWeekend: boolean        │        │ - seats: List<Seat>             │        └─────────────────────────────────────────┘
   │ - reservationTime: long       │        │ - seats: Map<String, Seat>  │        │ - amount: double                │                             △
+  │ - holderId: String            │        └─────────────────────────────┘        │ - state: BookingState           │                             ┊
   │ - lock: ReentrantLock         │        └─────────────────────────────┘        │ - state: BookingState           │                             ┊
   ├───────────────────────────────┤                                               │ - createdAt: long               │                             ┊
-  │ + reserve(ttl): bool          │                                               ├─────────────────────────────────┤                             ┊
-  │ + book(): void                │                                               │ + confirm(): void  «sync»       │                             ┊
-  │ + release(): void             │                                               │ + cancel(reason): void  «sync»  │                             ┊
+  │ + reserve(ttl, bookingId): bool│                                               ├─────────────────────────────────┤                             ┊
+  │ + book(bookingId): void       │                                               │ + confirm(): void  «sync»       │                             ┊
+  │ + release(bookingId): void    │                                               │ + cancel(reason): void  «sync»  │                             ┊
   │ + getStatus(ttl): SeatStatus  │                                               └─────────────────────────────────┘                             ┊
   └───────────────────────────────┘                                                                                                               ┊
                                                                                                                                                   ┊
@@ -870,7 +947,7 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
               Implemented via the <code>PricingStrategy</code> interface and the concrete <code>DynamicPricingStrategy</code>, so price calculation can change without modifying <code>Seat</code>, <code>Show</code> or <code>Booking</code>. <code>BookingService</code> creates the strategy in a field initializer, so choosing another rule is a one-line change there or a constructor parameter.
             </li>
             <li><strong>Enum-Driven State Machine (Booking Lifecycle)</strong>:
-              <code>BookingState</code> (PENDING, CONFIRMED, EXPIRED, CANCELLED) is changed only through <code>Booking.confirm()</code> and <code>cancel()</code>, which act only while the booking is PENDING and then call <code>Seat.book()</code> or <code>Seat.release()</code>. This is a guarded enum and not the State Pattern, because there are no state classes. <code>SeatStatus</code> works the same way.
+              <code>BookingState</code> (PENDING, CONFIRMED, EXPIRED, CANCELLED) is changed only through <code>Booking.confirm()</code> and <code>cancel()</code>, which act only while the booking is PENDING and then call <code>Seat.book(id)</code> or <code>Seat.release(id)</code> with its own booking id. This is a guarded enum and not the State Pattern, because there are no state classes. <code>SeatStatus</code> works the same way.
             </li>
             <li><strong>Sorted Seat Order (Not Deadlock Prevention Here)</strong>:
               <code>createBooking()</code> sorts the requested seats by id, but it locks, reserves and unlocks one seat at a time, so no thread ever holds two seat locks and a circular wait cannot form with or without the sort. What the sort buys is a fair contest between overlapping groups. If two groups both want S5 and S6, both try S5 first, so one wins S5 and goes on to S6 while the other fails at S5 and rolls back. Without the sort each group could hold one seat the other needs, and both would fail.
@@ -921,7 +998,7 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
             <li>System retrieves target seats and sorts them by ID, so overlapping requests try the same seat first.</li>
             <li>System attempts to lock, reserve and unlock each seat in order:
               <ol type="a">
-                <li>If the seat is AVAILABLE (or its reservation expired), transition to RESERVED and set <code>reservationTime = now</code>.</li>
+                <li>If the seat is AVAILABLE (or its reservation expired), transition to RESERVED and set <code>reservationTime = now</code> and <code>holderId</code> to the new booking&rsquo;s id.</li>
                 <li>If any seat fails reservation, trigger an immediate rollback: release all seats acquired in this transaction.</li>
               </ol>
             </li>
@@ -942,9 +1019,10 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
             In high-demand ticket sales, multiple threads seek to book overlapping seat selections simultaneously:
           </p>
           <ul>
-            <li><strong>Fine-Grained Seat Locks</strong>: Each <code>Seat</code> has its own <code>ReentrantLock</code>, taken in <code>createBooking()</code> around the status check and the flip to RESERVED, and again around the rollback release. Because the check and the flip happen under one seat lock, two threads can never both reserve the same seat, and that is what prevents double booking. Seat locks keep throughput high compared to synchronizing the whole service.</li>
+            <li><strong>Fine-Grained Seat Locks</strong>: Each <code>Seat</code> has its own <code>ReentrantLock</code>, taken in <code>createBooking()</code> around the status check and the flip to RESERVED, and the seat takes the same lock inside <code>book()</code> and <code>release()</code>. Because the check and the flip happen under one seat lock, two threads can never both reserve the same seat, and that is what prevents double booking. Seat locks keep throughput high compared to synchronizing the whole service.</li>
             <li><strong>One Seat Lock at a Time</strong>: <code>createBooking()</code> sorts the seat IDs, but it locks, reserves and unlocks each seat in turn, so no thread holds two seat locks and no circular wait can form. That is the &ldquo;do not nest locks&rdquo; fix from <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link>. The sort makes overlapping groups try the same seat first so one of them wins, and it would be essential if a design ever held several seat locks together.</li>
-            <li><strong>Per-Booking Monitor</strong>: <code>confirmBooking()</code>, <code>cancelBooking()</code> and <code>cleanupExpiredBookings()</code> synchronize on the <code>Booking</code>, so one booking cannot be confirmed and expired at the same moment. Those paths call <code>Seat.book()</code> and <code>Seat.release()</code> without the seat lock, so the seat lock guards the reservation step only.</li>
+            <li><strong>Per-Booking Monitor</strong>: <code>confirmBooking()</code>, <code>cancelBooking()</code> and <code>cleanupExpiredBookings()</code> synchronize on the <code>Booking</code>, so one booking cannot be confirmed and expired at the same moment. Those paths call <code>Seat.book(id)</code> and <code>Seat.release(id)</code>, which take one seat lock at a time inside the booking monitor, and no path takes a booking monitor while holding a seat lock, so the two lock levels cannot deadlock.</li>
+            <li><strong>Hold Ownership</strong>: Each seat records the id of the booking that holds it. A hold that lapsed lazily can be re-reserved by a new booking, and the old booking&rsquo;s later <code>cancel(EXPIRED)</code> would otherwise free the new owner&rsquo;s seats. <code>book(id)</code> and <code>release(id)</code> act only when the caller still owns the hold, so the stale cancel does nothing and the new booking can still confirm.</li>
             <li><strong>Concurrent HashMaps</strong>: Store booking references safely to handle thread-safe insertions and quick reads.</li>
           </ul>
         </div>

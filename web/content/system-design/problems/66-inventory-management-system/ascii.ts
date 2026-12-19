@@ -20,12 +20,13 @@ export const architectureAscii = `
   │             │   │  Release)   │   │   channels)     │
   └──────┬──────┘   └──────┬──────┘   └─────────┬───────┘
          │                 │                    │
-    ┌────▼────┐      ┌─────▼─────┐              │
-    │  Redis  │      │ PostgreSQL│◄─────────────┘
-    │ (Stock  │◄────►│ (Source   │
-    │  Cache) │      │  of Truth)│
-    └─────────┘      └─────┬─────┘
-                           │
+    ┌────▼──────────┐  ┌───▼──────┐             │
+    │ Redis Cluster │◄►│PostgreSQL│◄────────────┘
+    │ stock cache + │  │(Source   │
+    │ flash Lua path│  │ of Truth)│
+    │ keys {sku_id} │  └───┬──────┘
+    │ one slot/SKU  │      │
+    └───────────────┘      │
                     ┌──────▼───────┐
                     │    Kafka     │
                     │ (Stock change│

@@ -495,15 +495,54 @@ export const content: ProblemContent = {
       "NetworkNotifier",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`RecommendationStrategy` lets mutual-connection and skill-based rankers swap behind one `recommend()` call." },
+      { pattern: "Strategy", where: "`MutualConnectionsRecommendationStrategy` implements `RecommendationStrategy`, so a skill-based ranker could swap in behind `recommend()`." },
       { pattern: "Observer", where: "`NetworkNotifier` implements `GraphObserver` and fires on `onConnectionEstablished`, apart from connection logic." },
     ],
     keyIdea: "Bidirectional BFS grows a frontier from each person and meets in the middle, visiting about 2*b^(d/2) nodes instead of b^d. The first neighbour already in the opposite visited map is a shortest path, so stop at once.",
-    hazard: "A half-made friendship where A lists B but B does not list A. `addUndirectedConnection` appends both directions inside one lock, and each user's id set is `ConcurrentHashMap.newKeySet()` so lookups never block.",
+    hazard: "A half-made friendship where A lists B but not the reverse. `addUndirectedConnection` adds both directions inside one lock, and each user's id set is `ConcurrentHashMap.newKeySet()` so reads never block.",
     extensions: [
       "Add skill-based people-you-may-know as a second `RecommendationStrategy`.",
       "Return the actual path, not just the degree, by storing a parent per node in each visited map.",
       "Add connection invites with pending and accepted states before the edge is created.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does DegreeOfSeparationService use bidirectional BFS and not plain BFS?",
+        answer: "Plain BFS from the start visits about b to the d nodes, where b is the average connection count. Bidirectional BFS grows a frontier from both people with searchLevel and stops when a neighbor is already in the other visited map, so each side goes only half as deep. For a branching factor of 100 and distance 4 that is roughly 20,000 nodes instead of 100 million. The cost is more code and that the graph must be undirected so that backward steps are valid.",
+        level: "senior",
+      },
+      {
+        question: "A search runs while addUndirectedConnection is half done. What can the reader see?",
+        answer: "The lock covers only writers. Inside it, u1.addConnection runs before u2.addConnection, so a BFS or recommend call can briefly see the edge in one direction. For degree search this can miss a shortest path for one query and report a longer one. The key sets are concurrent, so nothing crashes. If that is unacceptable, use a read write lock or build a new immutable adjacency snapshot, which costs memory and write latency.",
+        level: "staff",
+      },
+      {
+        question: "What happens if the same two users connect twice?",
+        answer: "The key sets ignore the duplicate add, so the graph stays correct. But addUndirectedConnection calls every GraphObserver regardless, so NetworkNotifier would announce the same connection again. It also accepts id1 equal to id2. I would check the boolean returned by connectionIds.add and notify only when the edge is new, and reject self connections. That is a small change inside the existing lock, and a test connects the same pair twice and counts notifications.",
+        level: "senior",
+      },
+      {
+        question: "Add skill based people you may know. Which classes change?",
+        answer: "A new SkillOverlapRecommendationStrategy implements RecommendationStrategy and uses User.getSkills, so ConnectionGraph and the caller code stay unchanged. It would score candidates by shared skills and exclude the user and direct connections, as the mutual strategy does. If you want a blend, a composite strategy can combine two strategies with weights. The scan over all users is linear in the user count, so at scale you need a skill to users index.",
+        level: "senior",
+      },
+      {
+        question: "The mutual connection strategy gets slow for users who know a celebrity with a million connections. Why, and what do you do?",
+        answer: "recommend loops over every friend and then over every friend's connectionIds, so its cost is the sum of friend degrees. One hub friend adds a million iterations to every call. Options are to cap how many neighbors are read per friend, skip friends above a degree limit, or precompute recommendations offline and store the top results. The trade off is lower recall. Also the final sort covers all candidates, so a size limited heap for the top N is cheaper.",
+        level: "staff",
+      },
+      {
+        question: "Product wants connection invites with pending and accepted states. Where does it go?",
+        answer: "Today addUndirectedConnection creates the edge directly. I would add a ConnectionRequest object with a status and a requestConnection method on ConnectionGraph that stores it. Only accept calls addUndirectedConnection, so the edge and the NetworkNotifier event happen at acceptance. Two users inviting each other at the same moment should resolve into one accepted edge. A map keyed by the sorted pair of ids under the existing lock handles that.",
+        level: "senior",
+      },
+      {
+        question: "The graph no longer fits on one machine. What breaks first?",
+        answer: "The single ReentrantLock in ConnectionGraph and the users map. Once users are sharded, an edge touches two shards, so addUndirectedConnection needs to write both sides without a global lock. One option is to lock the two user ids in sorted order to avoid deadlock. The other is to write one side first and repair the other with a retry queue. BFS then makes network calls per level, so batch the neighbor lookups for a whole frontier and cap the depth.",
+        level: "staff",
+      },
     ],
   },
   title: "LinkedIn (Social Graph)",
@@ -518,8 +557,8 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Atomic Connection Establishing</strong>: Lock relationships to connect users bidirectionally.</li>
-              <li><strong>Degrees of Separation (Bidirectional BFS)</strong>: Highly optimized shortest-path traversal mapping 1st, 2nd, and 3rd separation links between profiles.</li>
+              <li><strong>Atomic Connection Establishing</strong>: Add both directions of a connection under one lock so writers never leave half an edge.</li>
+              <li><strong>Degrees of Separation (Bidirectional BFS)</strong>: Shortest-path search that returns the number of hops between two profiles, or -1 when they are not connected.</li>
               <li><strong>Strategy Member Recommendations</strong>: Recommend secondary accounts sorted by shared mutual friendship counts.</li>
               <li><strong>Observer Event Notifications</strong>: Trigger real-time notifications to users when professional connections are set up successfully.</li>
             </ul>
@@ -616,13 +655,13 @@ LinkedIn (Social Graph)  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Design Pattern (Recommendations)</strong>:
-              Isolating profile recommendations inside strategic filters preserves modular code extension, facilitating future skill-based matching strategies.
+              Putting recommendations behind <code>RecommendationStrategy</code> keeps the graph unchanged when a skill-based strategy is added later. Only the mutual-connections strategy is implemented.
             </li>
             <li><strong>Observer Design Pattern (Connection Alerts)</strong>:
-              Decouples notification dispatches completely from core connection management logic.
+              <code>ConnectionGraph</code> calls its <code>GraphObserver</code> list after each new connection, so <code>NetworkNotifier</code> is the only code that knows how to announce it.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              Graph entities represent topological link matrices while traversal engines hold strict, optimized BFS state trees.
+              <code>User</code> and <code>ConnectionGraph</code> store the adjacency data, while <code>DegreeOfSeparationService</code> owns the search state such as queues and visited maps.
             </li>
           </ul>
         </div>
@@ -640,7 +679,7 @@ LinkedIn (Social Graph)  ·  UML Class Diagram
           <ol>
             <li>Maintain two frontiers, one growing from the start and one from the target, each with its own visited map recording distance.</li>
             <li>Expand the frontiers one level at a time, alternating sides.</li>
-            <li>The instant a newly discovered neighbour already appears in the opposite frontier&rsquo;s visited map, the two searches have met: the answer is the sum of the two distances plus the connecting edge.</li>
+            <li>The instant a newly discovered neighbour already appears in the opposite frontier&rsquo;s visited map, the two searches have met, and the answer is the sum of the two distances plus the connecting edge.</li>
           </ol>
           <p>The aha moment is the meeting condition. Because both sides advance level by level and distances are recorded as nodes are first seen, the first cross-over is guaranteed to be a shortest path, so the search can stop immediately.</p>
           <h3>Mutual-Connection Recommendations</h3>
@@ -676,11 +715,13 @@ LinkedIn (Social Graph)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When thousands of users add connections, accept invites, and query relationships concurrently:
+            Thousands of users may add connections and query relationships concurrently, so writers are serialised and readers are never blocked.
           </p>
           <ul>
-            <li><strong>Thread-Safe Connection Sets</strong>: Use thread-safe sets like <code>ConcurrentHashMap.newKeySet()</code> per user to manage connections without blocking lookups.</li>
-            <li><strong>Atomic Link Actions</strong>: Wrap A-to-B and B-to-A double appends behind synchronized locks to ensure consistency.</li>
+            <li><strong>Thread-safe connection sets</strong>: In Java each <code>User</code> keeps its connections in a <code>ConcurrentHashMap.newKeySet()</code>, so BFS and recommendation scans iterate without blocking and never throw a concurrent modification error.</li>
+            <li><strong>One lock for link writes</strong>: <code>addUndirectedConnection</code> takes a single <code>ReentrantLock</code> on the graph and appends both directions inside it. Observers are notified under that lock.</li>
+            <li><strong>Known limitation</strong>: Readers do not take the lock, so a search that runs between the two appends can see only one direction. The lock is also global, so a sharded graph would use per-user lock ordering instead.</li>
+            <li><strong>Other blueprints</strong>: Python locks only the link write and leaves reads unlocked. TypeScript is single-threaded and needs no lock.</li>
           </ul>
         </div>
       ),

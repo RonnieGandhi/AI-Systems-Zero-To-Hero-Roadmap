@@ -160,6 +160,7 @@ class TestRunner {
                         });
                     }
                     latch.await();
+                    results.sort(Comparator.comparing(TestResult::getName)); // deterministic report order
                 } finally {
                     executor.shutdown();
                 }
@@ -365,6 +366,8 @@ export class TestRunner {
         results.push(new TestResult(testMethod, status, failureReason));
       }
 
+      results.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)); // deterministic report order
+
       // Execute afterAlls
       for (const afterAll of meta.afterAlls) {
         testClass[afterAll]();
@@ -545,7 +548,8 @@ class TestRunner:
 
             if test_methods:
                 with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-                    executor.map(run_single_test, test_methods)
+                    list(executor.map(run_single_test, test_methods))
+                results.sort(key=lambda r: r.name)  # deterministic report order
 
             # 3. AfterAll
             for hook in after_all_methods:
@@ -613,15 +617,59 @@ export const content: ProblemContent = {
       "Assert",
     ],
     patterns: [
-      { pattern: "Command", where: "Each discovered test method is invoked uniformly by `TestRunner` as one unit of work." },
+      { pattern: "Command", where: "Each discovered test is held as a reflected `Method` object and invoked uniformly by `TestRunner` as one unit of work." },
       { pattern: "Template Method", where: "Setup, execute and tear down form a fixed skeleton around every test while the test body varies." },
     ],
-    keyIdea: "The runner finds methods by reflection (a decorator registry in TypeScript and Python) and never hard-codes a test name. It runs `BeforeAll` once, then per test a fresh instance, `Before`, the body and `After`. An escaped `AssertionError` is FAIL, any other throwable is ERROR.",
+    keyIdea: "The runner finds methods by reflection (a registry in TypeScript, tagged functions in Python) and never hard-codes a name. It runs `BeforeAll` once, then per test a fresh instance, `Before`, the body and `After`. An escaped `AssertionError` is FAIL, any other throwable is ERROR.",
     hazard: "A throwing test must still tear down. `After` hooks run in a `finally` block, and an `After` hook that throws downgrades the result to ERROR. A fresh instance per test keeps parallel runs from sharing fields.",
     extensions: [
       "Add `@Ignore` and `@Timeout` annotations as extra buckets, with a timeout reported as ERROR.",
       "Split reporting out so console and XML reporters consume the same `List<TestResult>`.",
       "Add `assertNotEquals` and `assertNull` to `Assert`, throwing `AssertionError` so classification is unchanged.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A Before method throws. What does the runner do with the test and with the After hooks?",
+        answer: "In TestRunner.run the Before loop and the test call share one try block, so a throw in a Before skips the test body. The InvocationTargetException is unwrapped, and an AssertionError cause gives FAIL while anything else gives ERROR. The finally block still runs every After method on that same instance, so resources opened by earlier Before methods get cleaned up. That is the Template Method skeleton doing its job.",
+        level: "senior",
+      },
+      {
+        question: "What happens if a BeforeAll method throws?",
+        answer: "The invoke call throws InvocationTargetException, which the outer catch turns into one stderr line, and run returns the empty results list. No test ran and no TestResult exists, so a caller sees zero failures, which looks like success. AfterAll is skipped too. I would catch it separately and add a class level TestResult with ERROR status, then mark each test as skipped. This is a defect in the blueprint worth fixing.",
+        level: "senior",
+      },
+      {
+        question: "A test fails an assertion and then its After hook also throws. Which error is reported?",
+        answer: "The After catch block sets status to ERROR and overwrites failure with the new exception, which is the InvocationTargetException wrapper, so the original AssertionError disappears. The real cause of the failing test is lost. I would keep the first failure as the main reason, unwrap the After cause, and attach it with addSuppressed. Status should stay FAIL for the assertion unless there was no earlier failure, in which case ERROR is right.",
+        level: "senior",
+      },
+      {
+        question: "Tests run on four threads. What can still race, and how would you let a suite opt out?",
+        answer: "A fresh instance per test method means instance fields are never shared, but static state is. MathTestSuite.globalCounter is set once in BeforeAll and would race if a test mutated it. The pool size of four is also fixed. I would add a class level annotation such as Serial that makes TestRunner use a single thread for that class, and take the worker count from a constructor argument. The cost is slower suites, so use it only for tests that share static state.",
+        level: "staff",
+      },
+      {
+        question: "One test loops forever. What does the runner do, and how do you add a timeout?",
+        answer: "run calls latch.await with no limit and discards the Future from submit, so a hung test blocks the whole run forever. I would keep each Future and call get with a timeout, then record ERROR and cancel with interrupt. The catch is that a thread ignoring interrupts keeps running and holds one of the four pool slots, so a suite of hung tests starves. Running each test on a daemon thread, or in a child process, bounds that damage.",
+        level: "staff",
+      },
+      {
+        question: "Hooks in a base test class are ignored and Before order looks random. Why?",
+        answer: "TestRunner.run scans testClass.getDeclaredMethods, which returns only that class's own methods and in no guaranteed order. Superclass Before methods are never found, and two Before methods in one class may run in either order. I would walk up getSuperclass collecting methods, run Before hooks from superclass down and After hooks from subclass up, and sort within a class by name. Private hooks also need setAccessible, otherwise invoke fails with an ERROR result.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the framework itself deterministically, given it runs tests in parallel?",
+        answer: "I write a small fixture class with one passing test, one throwing AssertionError and one throwing NullPointerException, run it through TestRunner, and assert the sorted list holds PASS, FAIL and ERROR by method name. The sort by name inside run is what makes that stable. To check hook order I use a fixture with a single test and a static event list, since parallel tests would interleave events. Also assertThrows gets its own cases for wrong type and no throw.",
+        level: "senior",
+      },
+      {
+        question: "You want live progress and XML output. Why is returning a list at the end a weak seam?",
+        answer: "run returns List<TestResult> only after latch.await and the final sort, so nothing can be shown while tests run, and each reporter would have to loop over the list afterward. I would add a TestListener interface with testStarted and testFinished, called from the worker thread right after results.add. Console and XML reporters implement it, and the sorted list still serves the final summary. The cost is that listener calls arrive from four threads, so listeners must be thread safe.",
+        level: "staff",
+      },
     ],
   },
   title: "Unit Testing Framework",
@@ -637,7 +685,7 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Metadata Annotation / Decorator Discovery</strong>: Inspecting, querying, and cataloging target test class behaviors via reflections.</li>
-              <li><strong>Structured Test LifeCycle</strong>: Executing hooks in fixed ordering: <code>BeforeAll</code> &rarr; <code>Before</code> &rarr; <code>Test</code> &rarr; <code>After</code> &rarr; <code>AfterAll</code>.</li>
+              <li><strong>Structured Test LifeCycle</strong>: Executing hooks in a fixed order, with <code>BeforeAll</code> first, then <code>Before</code>, the <code>Test</code> body, and <code>After</code> for each test, and finally <code>AfterAll</code>.</li>
               <li><strong>Rigorous Assertion Library</strong>: Supporting absolute equality checks, boolean validations, and exception capture testing.</li>
               <li><strong>Test Case Isolation</strong>: Guaranteeing zero state pollution by instantiating fresh test classes per method run.</li>
             </ul>
@@ -693,13 +741,14 @@ Unit Testing Framework  ·  UML Class Diagram
 
   AHA: the runner never hard-codes a test. It DISCOVERS methods by reflection/decorators, then enforces
   BeforeAll -> (new instance -> Before -> Test -> After in finally) per test -> AfterAll. An escaped
-  AssertionError => FAIL (wrong answer); any other throwable => ERROR (could not reach a verdict).
+  AssertionError => FAIL (wrong answer), any other throwable => ERROR (could not reach a verdict).
 
   Legend:   ──▶ scans/produces    ▲┊ throws into classification    «reflected» discovered at runtime
 `} />
           <ul>
             <li><strong>TestResult</strong>: Contains test method name, completion status (PASS, FAIL for assertion mismatches, or ERROR for unhandled exceptions), and failure traces.</li>
             <li><strong>Fresh instance per test</strong>: The runner builds a new target object for each method so state never leaks between tests.</li>
+            <li><strong>Assertion library</strong>: <code>assertEquals</code> and <code>assertTrue</code> exist in all three blueprints, while <code>assertThrows</code> is implemented in the Java blueprint only.</li>
             <li><strong>Assertion vs error</strong>: <code>Assert</code> throws an <code>AssertionError</code> that marks a FAIL, while any other thrown exception is classified as an ERROR.</li>
           </ul>
         </div>
@@ -712,8 +761,8 @@ Unit Testing Framework  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Command Pattern</strong>: Each test method is parsed as a Command object executed uniformly by the central <code>TestRunner</code> invocation engine.</li>
-            <li><strong>Template Method Pattern</strong>: Defines the algorithmic skeleton of a test run (setup, execute, tear down) while subclasses/target methods furnish the actual test actions.</li>
+            <li><strong>Command Pattern</strong>: Each test method is captured as a reflected <code>Method</code> object (a command) and executed uniformly by the central <code>TestRunner</code>.</li>
+            <li><strong>Template Method Pattern</strong>: <code>TestRunner</code> fixes the skeleton of a test run (setup, execute, tear down) while the annotated hooks and test methods of the target class supply the varying steps.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates assertion mechanisms (<code>Assert</code>) from scanning execution (<code>TestRunner</code>) and reporting models.</li>
           </ul>
         </div>
@@ -727,7 +776,7 @@ Unit Testing Framework  ·  UML Class Diagram
         <div className="stack-md">
           <p>The heart of a testing framework is turning a plain class into a schedule of callbacks. Two ideas make it work: reflection to discover what to run, and a strict ordering guarantee around every test.</p>
           <h3>Discovery Through Reflection</h3>
-          <p>In Java the runner reads runtime-retained annotations off each declared method; in TypeScript and Python the equivalent is a metadata registry populated by decorators. Either way the output is the same: four buckets of methods keyed by lifecycle role plus the list of tests. The aha moment is that the framework never hard-codes a single test name. It discovers them, which is exactly why one runner can execute any suite ever written.</p>
+          <p>In Java the runner reads runtime-retained annotations off each declared method. In TypeScript the equivalent is a metadata registry keyed by class (decorators can fill it, and the demo fills it by hand), and in Python it is function attributes set by decorators. Either way the output is the same: five buckets of methods, one per lifecycle role (<code>Test</code>, <code>Before</code>, <code>After</code>, <code>BeforeAll</code>, <code>AfterAll</code>). The aha moment is that the framework never hard-codes a single test name. It discovers them, which is exactly why one runner can execute any suite ever written.</p>
           <h3>The Lifecycle Invariant</h3>
           <p>Around every single test the runner must guarantee the ordering BeforeAll once, then for each test a fresh instance, its Before hooks, the test body, and its After hooks, and finally AfterAll once. The subtle correctness requirement is that After must run even when the test throws, so it lives in a finally block. If an After hook itself throws, the result is downgraded to ERROR because teardown corruption invalidates the verdict.</p>
           <h3>Classifying The Outcome</h3>
@@ -758,7 +807,7 @@ Unit Testing Framework  ·  UML Class Diagram
                 <li>A new target object is instantiated via its empty constructor to ensure state isolation.</li>
                 <li>Instance setup hooks (<code>@Before</code>) are invoked.</li>
                 <li>The actual test method is executed dynamically.</li>
-                <li>Errors are checked: <code>AssertionError</code> marks the run as <strong>FAIL</strong>; other exceptions mark it as <strong>ERROR</strong>.</li>
+                <li>Errors are checked: <code>AssertionError</code> marks the run as <strong>FAIL</strong>, and any other exception marks it as <strong>ERROR</strong>.</li>
                 <li>Instance teardown hooks (<code>@After</code>) run inside a <code>finally</code> block.</li>
               </ul>
             </li>
@@ -774,11 +823,12 @@ Unit Testing Framework  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Enabling thread-safe parallel test execution:
+            The Java and Python runners execute tests in parallel on a pool of four workers, and the design keeps that safe in three ways.
           </p>
           <ul>
-            <li><strong>Thread Isolation</strong>: Instantiating test classes per run guarantees thread isolation, preventing race conditions on object properties during parallel execution.</li>
-            <li><strong>Thread-Safe Reporters</strong>: If test cases share progress dashboards, the reporter should serialize updates or use concurrent data collections (e.g. concurrent lists) to gather outcomes.</li>
+            <li><strong>Thread Isolation</strong>: Instantiating the test class once per test method means no two threads share instance fields, so parallel tests cannot race on object properties. Static state touched by <code>BeforeAll</code> is shared, so suites must treat it as read-only.</li>
+            <li><strong>Safe Result Collection</strong>: Java gathers outcomes in a <code>Collections.synchronizedList</code> and waits on a <code>CountDownLatch</code>. Python appends under a <code>threading.Lock</code>. Both sort results by test name before returning so the report is deterministic.</li>
+            <li><strong>Documented Limitations</strong>: The TypeScript blueprint runs tests sequentially on one thread and needs no locking. Console lines printed inside test bodies may interleave across threads in Java and Python.</li>
           </ul>
         </div>
       ),

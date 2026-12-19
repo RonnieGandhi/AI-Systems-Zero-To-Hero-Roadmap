@@ -147,12 +147,19 @@ class EscalationManager {
         long now = System.currentTimeMillis();
         
         // 1. Deduplication validation check
-        Long lastTriggered = lastAlertTimeMap.get(dedupKey);
-        if (lastTriggered != null && (now - lastTriggered < deduplicationWindowMs)) {
+        // compute() makes check-and-stamp one atomic step, so two racing triggers cannot both pass
+        boolean[] suppressed = {false};
+        lastAlertTimeMap.compute(dedupKey, (k, last) -> {
+            if (last != null && (now - last < deduplicationWindowMs)) {
+                suppressed[0] = true;
+                return last;
+            }
+            return now;
+        });
+        if (suppressed[0]) {
             System.out.println("DEDUPLICATED -> Suppressed redundant alert for service: " + serviceId + " (" + title + ")");
             return null;
         }
-        lastAlertTimeMap.put(dedupKey, now);
 
         String alertId = UUID.randomUUID().toString();
         Alert alert = new Alert(alertId, serviceId, signature, title);
@@ -677,7 +684,7 @@ export const content: ProblemContent = {
       "ConsoleNotificationDispatcher",
     ],
     patterns: [
-      { pattern: "State", where: "`AlertStatus` is FIRING, ACKNOWLEDGED or RESOLVED, and `Alert` changes it only through an atomic compare-and-set." },
+      { pattern: "State", where: "`AlertStatus` moves FIRING to ACKNOWLEDGED by atomic compare-and-set. RESOLVED is declared but never reached." },
       { pattern: "Command", where: "Each escalation step is a scheduled task kept in `pendingTasks` so an acknowledgment can cancel it." },
       { pattern: "Single Responsibility", where: "Rotation math, alert transitions, routing and the `NotificationDispatcher` are isolated from each other." },
     ],
@@ -687,6 +694,45 @@ export const content: ProblemContent = {
       "Holiday or override layer on `OnCallSchedule` that takes priority over the rotation for a given time range.",
       "Real SMS, email and phone gateways as new `NotificationDispatcher` implementations, with retry when delivery fails.",
       "Persist alerts and their pending timers so a restart can rebuild each escalation chain from the stored tier index.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why is escalation a chain of scheduled tasks and not a loop that sleeps for each tier?",
+        answer: "A sleeping loop holds one thread per open alert. The scheduler in EscalationManager has only four threads, so four unanswered alerts would block every later page. In the chain, executeEscalationLevel pages the tier, schedules one task and returns, so the thread is free at once. The cost is that state lives in Alert.currentLevelIndex and in pendingTasks instead of on a call stack, so a restart loses it.",
+        level: "senior",
+      },
+      {
+        question: "An engineer acknowledges at the same moment the tier timeout fires. What stops a page to the next tier?",
+        answer: "Alert.compareAndSetStatus(FIRING, ACKNOWLEDGED) lets only one side win. If the acknowledge wins, it cancels the future from pendingTasks. If the timer task already started, it bumps currentLevelIndex and calls executeEscalationLevel, which checks that status is FIRING first and returns. The gap is a task that passed that check just before the acknowledge. It can send one extra page, but the following timer then exits.",
+        level: "senior",
+      },
+      {
+        question: "The dispatcher throws while paging tier two. What happens today and what would you change?",
+        answer: "Inside a scheduled task the exception is captured by the executor and nobody sees it. dispatch runs before scheduler.schedule, so no next timer is created and the alert silently stops escalating while still FIRING. That is the worst failure for a pager. I would wrap dispatch in try and catch inside executeEscalationLevel, log it, and still schedule the next tier so the chain survives. A retry belongs inside the dispatcher implementation.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the full escalation to the dead letter branch without waiting real seconds?",
+        answer: "EscalationManager creates its own scheduled pool and reads System.currentTimeMillis, so tests would have to sleep. I would inject a ScheduledExecutorService and a clock through the constructor. A manual executor that runs tasks on demand lets a test trigger an alert, fire tier one, fire tier two and assert the dead letter line. A recording NotificationDispatcher fake checks who was paged and in what order, and a second test acknowledges before the fire.",
+        level: "senior",
+      },
+      {
+        question: "A holiday swap means Bob covers Alice's shift. Where does that change go?",
+        answer: "Only in OnCallSchedule, because executeEscalationLevel just calls resolveOnCall with the current time and never knows how the answer was found. I would add an override list of time ranges and engineers that resolveOnCall checks before the modulo math, newest override first. Nothing in EscalationManager changes. The cost is that overrides need validation for overlap, and an alert already paged keeps the engineer who was resolved at page time.",
+        level: "senior",
+      },
+      {
+        question: "The same signature fires again after 61 seconds while the first alert is still FIRING. Is that correct, and how would you fix it?",
+        answer: "It creates a second alert and pages tier one again, since the dedup check in triggerAlert only looks at lastAlertTimeMap and a 60 second window. Also that map is never cleaned, so it grows with every signature. A better key points at the active alert. Map serviceId and signature to the open alertId and suppress while that alert is not RESOLVED. This needs a real resolve transition, because RESOLVED is declared but never reached, and it must free the key on resolve.",
+        level: "staff",
+      },
+      {
+        question: "You run three pager instances behind a load balancer and must survive restarts. What breaks and what moves out of memory?",
+        answer: "Everything keyed by alertId lives in local maps, so an acknowledge landing on another instance finds nothing, and a restart drops every pending timer. I would store Alert rows with currentLevelIndex and a next escalation time in a shared database. The CAS on status becomes a conditional update on the row. A poller claims due rows with a lease and calls the same executeEscalationLevel logic. Dedup must also move to the store. The cost is polling delay and clock skew between hosts.",
+        level: "staff",
+      },
     ],
   },
   title: "On-Call Pager / Escalation System",
@@ -711,7 +757,7 @@ export const content: ProblemContent = {
             <h3>Explicit Boundaries (Out-of-Scope)</h3>
             <ul>
               <li><strong>Voice Call Integrations</strong>: Simulates notification gateways (SMS/Email/Robocalls) using console dispatch abstractions.</li>
-              <li><strong>Complex Holiday Override Sets</strong>: Focuses on clean shift rotation interval mathematics and override logic.</li>
+              <li><strong>Complex Holiday Override Sets</strong>: Focuses on clean shift rotation interval mathematics with no override layer.</li>
             </ul>
           </section>
         </div>
@@ -735,6 +781,8 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
                       │ - policies: Map<String, EscalationPolicy>              │
                       │ - schedules: Map<String, OnCallSchedule>               │
                       │ - pendingTasks: Map<String, ScheduledFuture>           │
+                      │ - lastAlertTimeMap: Map<String, Long>                  │
+                      │ - scheduler: ScheduledExecutorService                  │
                       │ - dispatcher: NotificationDispatcher                   │
                       │ - deduplicationWindowMs: long                          │
                       ├────────────────────────────────────────────────────────┤
@@ -789,8 +837,8 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>State Pattern</strong>: Tracks Alert Status through distinct functional states (Firing, Acknowledged, Resolved).</li>
-            <li><strong>Command Pattern (Scheduled SLA Jobs)</strong>: Encapsulates pending escalation steps as executable runnable threads scheduled via cron/timer queues.</li>
+            <li><strong>State Pattern</strong>: Tracks each alert through an <code>AlertStatus</code> enum, where only the FIRING to ACKNOWLEDGED transition is implemented and RESOLVED is declared for later use.</li>
+            <li><strong>Command Pattern (Scheduled SLA Jobs)</strong>: Encapsulates each pending escalation step as a scheduled runnable that is kept in <code>pendingTasks</code> so an acknowledgment can cancel it.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Clearly isolates timeline calculation, alert state transitions, routing logic, and notification dispatcher.</li>
           </ul>
         </div>
@@ -806,7 +854,7 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
           <h3>Escalation As A Timer Chain</h3>
           <p>Each tier pages its target and schedules a single delayed task for its timeout. If that task fires, it increments the tier index and re-enters the same routine, which pages the next tier and schedules the next timer. The aha moment is that the whole policy executes as a self-rescheduling chain rather than a long running loop, so the system holds no blocking thread per alert and simply reacts when a timer expires or an acknowledgment arrives.</p>
           <h3>The Acknowledge Versus Escalate Race</h3>
-          <p>An engineer may acknowledge at the exact instant the timeout fires. Without care the alert could both be acknowledged and escalate to the next tier. The fix is an atomic compare-and-set on the status: only the actor that flips firing to acknowledged wins. The winner cancels the pending timer; if the timer already fired, the escalation step first checks the status and bails because it is no longer firing. Exactly one outcome happens.</p>
+          <p>An engineer may acknowledge at the exact instant the timeout fires. Without care the alert could both be acknowledged and escalate to the next tier. The fix is an atomic compare-and-set on the status: only the actor that flips firing to acknowledged wins. The winner cancels the pending timer, and if the timer already fired, the escalation step first checks the status and bails because it is no longer firing. Exactly one outcome happens.</p>
           <h3>Rotation And Deduplication</h3>
           <p>The on-call engineer is computed, not stored, by dividing elapsed time by shift length and indexing the roster modulo its size, so rotations need no per-shift records. A short dedup window keyed on service and signature suppresses repeated pages for the same root cause, preventing alert storms.</p>
           <ol>
@@ -855,12 +903,13 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            Preventing concurrency issues when an engineer acknowledges an alert right as the escalation timer fires:
-          </p>
+          <p>The risky moment is an engineer acknowledging an alert just as its escalation timer fires, and each blueprint settles it differently.</p>
           <ul>
-            <li><strong>Atomic CAS Transitions</strong>: Uses thread-safe comparison techniques (e.g. <code>compareAndSet</code>) to ensure state changes are atomic.</li>
-            <li><strong>Task Cancellation Locks</strong>: Enforces synchronized guards when cancelling scheduled timers, ensuring that either the acknowledgment succeeds or the escalation advances, never both.</li>
+            <li><strong>Atomic CAS Transition</strong>: In Java, <code>compareAndSetStatus(FIRING, ACKNOWLEDGED)</code> lets exactly one caller win. The winner cancels the pending future, and a timer step that already started re-checks the status and exits because it is no longer FIRING.</li>
+            <li><strong>Atomic Dedup</strong>: Java uses <code>compute()</code> on <code>lastAlertTimeMap</code> so the window check and the timestamp write are one step, which stops two simultaneous triggers from both paging.</li>
+            <li><strong>Per-Alert Lock In Python</strong>: Each alert has its own lock that covers the status check, the page and the timer creation, and the manager lock is always taken after it, so the two locks cannot deadlock.</li>
+            <li><strong>TypeScript</strong>: The single-threaded event loop makes each handler atomic, so a plain status check is enough and <code>clearTimeout</code> cancels the pending step.</li>
+            <li><strong>Known Limit</strong>: In Java a late step can page the next tier in the instant between its status check and the acknowledgment. The following timer then exits on the status check, so no further pages go out.</li>
           </ul>
         </div>
       ),
@@ -895,7 +944,7 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models firing, acknowledged, and resolved transitions.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models the firing to acknowledged transition.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> encapsulates each scheduled escalation step.</li>
           </ul>
         </div>

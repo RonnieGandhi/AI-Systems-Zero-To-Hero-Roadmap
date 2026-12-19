@@ -27,19 +27,19 @@ const tableUsage = [
     "rationale": "Before executing expensive disk seeks on hundreds of SSTable files, check the local in-memory Bloom filter. If it returns 'No', skip reading that file, saving massive disk I/O."
   },
   {
-    "system": "Google Chrome Crawler",
+    "system": "Web Crawler",
     "application": "URL Crawled Tracking",
-    "rationale": "Buffers billions of discovered URLs in a tiny 1 GB in-memory Bloom filter, immediately skipping pages that are definitely already crawled."
+    "rationale": "Tracks which URLs were already discovered and skips pages that are definitely already crawled. Sizing: 1 billion URLs at a 1 percent false positive rate need m = 9.585 bits per element, so about 9.6 billion bits, or about 1.2 GB of RAM."
   }
 ];
 
 const tableTradeoffs = [
   {
-    "benefit": "**Extreme Space Savings** (holds millions of items inside tiny Kilobyte bit arrays in RAM, avoiding full data memory storage)",
+    "benefit": "**Extreme Space Savings** (about 1.2 MB per million items at a 1 percent false positive rate, instead of storing the full keys)",
     "cost": "**False Positives** (due to bit collisions, the filter occasionally says 'Yes' for non-existent items, forcing fallback seeks)"
   },
   {
-    "benefit": "**Sub-Microsecond Lookups** (calculating K fast hash functions maps instantly to bit array lookups in O(K) time)",
+    "benefit": "**Fast Lookups** (typically well under a microsecond for in-memory lookups, since K hash functions map to K bit array reads in O(K) time)",
     "cost": "**No Delete Support** (clearing a bit to delete 'Alice' accidentally wipes out overlapping 'Bob' bits, requiring complex structures)"
   }
 ];
@@ -152,7 +152,7 @@ export const content: ConceptContent = {
           <ContentTable headers={["Query Operation", "Bit Array Checked Mechanic", "Evaluation Outcome"]} rows={tableOperations} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
             <li><strong>Count-Min Sketch (CMS)</strong>: Answers &quot;how many times have we seen this key?&quot; via a 2D counter array, returning the <em>minimum</em> across probed counters because collisions only overcount. Use it for trending velocity and rate-limit thresholds when exact counts are unnecessary, as in the <Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">Top-K Rankings</Link> and <Link prefetch={false} href="/system-design/problems/43-trending-topics" className="content-internal-link">Trending Topics</Link> problems.</li>
-            <li><strong>HyperLogLog (HLL)</strong>: Estimates the distinct count (unique visitors, unique IPs) in roughly 12 KB with about 2% error. Redis <code>PFADD</code> and <code>PFCOUNT</code> are the interview-friendly example. Pair it with a Bloom filter, using one for membership and the other for cardinality.</li>
+            <li><strong>HyperLogLog (HLL)</strong>: Estimates the distinct count (unique visitors, unique IPs) in roughly 12 KB with about 0.81% standard error. Redis <code>PFADD</code> and <code>PFCOUNT</code> are the interview-friendly example. Pair it with a Bloom filter, using one for membership and the other for cardinality.</li>
           </ul>
         </div>
       )
@@ -178,7 +178,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The False Positive Rate Degradation (Memory Saturation)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> As you insert more elements into a Bloom filter of fixed size *m*, the ratio of 1 bits in the array rises. Eventually, almost all bits are set to 1. The false positive rate degrades to 100%, causing the filter to approve all lookups, rendering it useless.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Monitor fill ratio and rebuild into a larger bit array when saturation pushes the false-positive rate too high (often above ~50% occupancy).</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Monitor fill ratio and rebuild into a larger bit array when saturation pushes the false-positive rate too high (rebuild once the element count passes the capacity n the filter was sized for, since a correctly sized filter is already about 50% full at its design capacity).</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -239,7 +239,14 @@ export const content: ConceptContent = {
           <p className="text-sm font-semibold mb-2">The two-hash trick</p>
           <p className="text-xs text-muted mb-2">Kirsch and Mitzenmacher mathematically proved that you can simulate $K$ independent hash functions using only **two** hash calculations (e.g., $h_1(x)$ and $h_2(x)$) via the following formula:</p>
           <CodeBlock language="text" code="g_i(x) = (h_1(x) + i * h_2(x)) mod m" />
-          <p className="text-xs mt-2">By running a fast loop where $i$ ranges from $0$ to $K-1$, the system generates $K$ highly uniform, collision-resistant index mappings with only two hash invocations, slashing CPU overhead by 70% in high-concurrency production networks.</p>
+          <p className="text-xs mt-2">By running a fast loop where $i$ ranges from $0$ to $K-1$, the system generates $K$ highly uniform, collision-resistant index mappings with only two hash invocations, which cuts the hashing work from K calls to two.</p>
+
+          <h3>Worked Sizing Example</h3>
+          <p className="text-sm">For n expected elements and a target false positive rate p, the optimal bit count is m = -n ln p / (ln 2)^2 and the optimal hash count is k = (m/n) ln 2.</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>p = 1%</strong>: m/n = 4.605 / 0.4805 = about 9.6 bits per element, so k = 9.585 x 0.693 = about 7. One million items need about 1.2 MB.</li>
+            <li><strong>p = 0.1%</strong>: m/n = 6.908 / 0.4805 = about 14.4 bits per element, so k = 14.38 x 0.693 = about 10. One million items need about 1.8 MB.</li>
+          </ul>
 
           <h3>Count-Min Sketch (Frequency Estimation)</h3>
           <p className="text-sm">Where a Bloom filter answers &quot;is this key possibly in the set?&quot;, a **Count-Min Sketch** answers &quot;how many times have we seen this key?&quot; It is a 2D array of counters probed by multiple hash functions. On each event, every probed counter is incremented, and to estimate frequency you return the **minimum** across the probed counters.</p>
@@ -252,7 +259,7 @@ export const content: ConceptContent = {
 
           <h3>HyperLogLog (Cardinality Estimation)</h3>
           <p className="text-sm">HyperLogLog estimates **how many distinct elements** exist in a stream, which is the &quot;unique visitors&quot; (UV) problem, using roughly **12 KB of memory** regardless of whether the stream contains thousands or billions of unique IDs. It works by hashing each element and counting leading zeros in the hash, where the longest run of leading zeros observed across many buckets statistically correlates with cardinality.</p>
-          <p className="text-sm">Standard error is approximately **1.04 / √m** where m is the number of buckets, so with 16,384 buckets (the common default) you can expect **~2% relative error**. That is accurate enough for dashboard UV counts, ad impression reach, and &quot;how many unique IPs hit this endpoint today?&quot; without storing every ID in a Set.</p>
+          <p className="text-sm">Standard error is approximately **1.04 / √m** where m is the number of buckets, so with 16,384 buckets (the common default) you can expect about **0.81% standard error** (1.04 / 128, the figure Redis documents). That is accurate enough for dashboard UV counts, ad impression reach, and &quot;how many unique IPs hit this endpoint today?&quot; without storing every ID in a Set.</p>
           <ul className="list-disc pl-4 text-xs space-y-1">
             <li><strong>Redis HyperLogLog</strong>: Native <strong>PFADD</strong> and <strong>PFCOUNT</strong> commands merge sketches across shards with <strong>PFMERGE</strong>, which is ideal for distributed unique-count aggregation.</li>
             <li><strong>Database query optimization</strong>: Approximate COUNT(DISTINCT user_id) on billion-row event tables when an exact count is unnecessary for the product decision.</li>

@@ -162,7 +162,7 @@ class SwipeEngine {
     public boolean recordSwipe(String swiperId, String swipeeId, SwipeDirection direction) {
         UserProfile swiper = profiles.get(swiperId);
         UserProfile swipee = profiles.get(swipeeId);
-        if (swiper == null || swipee == null) {
+        if (swiper == null || swipee == null || swiperId.equals(swipeeId)) {
             System.out.println("Invalid profiles: " + swiperId + " -> " + swipeeId);
             return false;
         }
@@ -172,13 +172,14 @@ class SwipeEngine {
         Map<String, AtomicInteger> userCaps = dailySwipeCaps.computeIfAbsent(swiperId, k -> new ConcurrentHashMap<>());
         AtomicInteger counter = userCaps.computeIfAbsent(today, k -> new AtomicInteger(0));
         
-        if (counter.get() >= DAILY_FREE_SWIPE_LIMIT) {
+        // Reserve a slot atomically, then roll back if the cap was already reached
+        if (counter.incrementAndGet() > DAILY_FREE_SWIPE_LIMIT) {
+            counter.decrementAndGet();
             System.out.println("[REJECTED] Daily swipe limit reached for user: " + swiperId);
             return false;
         }
 
         // Track swipe
-        counter.incrementAndGet();
         swipedProfiles.computeIfAbsent(swiperId, k -> ConcurrentHashMap.newKeySet()).add(swipeeId);
 
         if (direction == SwipeDirection.LIKE) {
@@ -252,11 +253,15 @@ public class Main {
         // Bob likes Alice
         engine.recordSwipe("u2", "u1", SwipeDirection.LIKE);
 
-        System.out.println("\\n=== 3. CONCURRENT SWIPE ATTACKS ===");
+        System.out.println("\\n=== 3. MUTUAL SWIPES FROM WORKER THREADS ===");
         ExecutorService executor = Executors.newFixedThreadPool(2);
-        // Diana and Bob like each other simultaneously
-        executor.submit(() -> engine.recordSwipe("u4", "u2", SwipeDirection.LIKE));
-        executor.submit(() -> engine.recordSwipe("u2", "u4", SwipeDirection.LIKE));
+        // Diana and Bob like each other from worker threads (awaited in turn so the output stays deterministic)
+        try {
+            executor.submit(() -> engine.recordSwipe("u4", "u2", SwipeDirection.LIKE)).get();
+            executor.submit(() -> engine.recordSwipe("u2", "u4", SwipeDirection.LIKE)).get();
+        } catch (ExecutionException e) {
+            throw new RuntimeException(e);
+        }
 
         executor.shutdown();
         executor.awaitTermination(2, TimeUnit.SECONDS);
@@ -379,7 +384,7 @@ export class SwipeEngine {
   public recordSwipe(swiperId: string, swipeeId: string, direction: SwipeDirection): boolean {
     const swiper = this.profiles.get(swiperId);
     const swipee = this.profiles.get(swipeeId);
-    if (!swiper || !swipee) return false;
+    if (!swiper || !swipee || swiperId === swipeeId) return false;
 
     // Daily swipe enforcement
     const today = new Date().toISOString().split("T")[0];
@@ -573,7 +578,7 @@ class SwipeEngine:
         with self.lock:
             swiper = self.profiles.get(swiper_id)
             swipee = self.profiles.get(swipee_id)
-            if not swiper or not swipee:
+            if not swiper or not swipee or swiper_id == swipee_id:
                 return False
 
             # Limit Cap Enforcement
@@ -636,11 +641,11 @@ if __name__ == "__main__":
     engine.record_swipe("u1", "u2", SwipeDirection.LIKE)
     engine.record_swipe("u2", "u1", SwipeDirection.LIKE)
 
-    print("\\n=== 3. CONCURRENT SWIPE ATTACKS ===")
+    print("\\n=== 3. MUTUAL SWIPES FROM WORKER THREADS ===")
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-        f1 = executor.submit(lambda: engine.record_swipe("u4", "u2", SwipeDirection.LIKE))
-        f2 = executor.submit(lambda: engine.record_swipe("u2", "u4", SwipeDirection.LIKE))
-        concurrent.futures.wait([f1, f2])
+        # Awaited in turn so the output stays deterministic
+        executor.submit(lambda: engine.record_swipe("u4", "u2", SwipeDirection.LIKE)).result()
+        executor.submit(lambda: engine.record_swipe("u2", "u4", SwipeDirection.LIKE)).result()
 
     print("\\n=== 4. TESTING SWIPE CAP LIMITS ===")
     user_limit = UserProfile("uLimit", "LimitGuy", "Male", 29, 37.7749, -122.4194, 1000)
@@ -667,14 +672,53 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Observer", where: "`MatchListener.onMatchCreated()` lets push, email or analytics hooks attach without touching match detection." },
-      { pattern: "Strategy", where: "Candidate filtering by Haversine radius and ranking by Elo gap then distance are replaceable rules, separate from `recordSwipe()`." },
+      { pattern: "Facade", where: "`SwipeEngine` hides the profile store, like index, caps and match registry behind `getCandidates()` and `recordSwipe()`." },
     ],
     keyIdea: "Keep a reverse index. Each like lands in the swipee's `likesReceived` set, so when A likes B the engine looks in A's own set for B. That is an O(1) reciprocity test, and the match id is the two user ids sorted.",
-    hazard: "Two users like each other at the same instant. Match creation runs under `matchLock` and checks `activeMatches` by the sorted `A:B` key first, so exactly one match and one notification result.",
+    hazard: "Two users like each other at the same instant. Match creation runs under `matchLock` and checks `activeMatches` by the sorted `A:B` key first, so exactly one match and one notification result in the Java blueprint.",
     extensions: [
       "Replace the full scan in `getCandidates()` with a geohash grid so only nearby cells are read.",
       "Paid tier: turn the 100 swipe daily limit into a per-user policy with a higher or unlimited cap.",
       "Rewind the last swipe by removing it from `swipedProfiles` and `likesReceived` under the same lock.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why can two users who like each other at the same instant never both miss the match?",
+        answer: "In recordSwipe each side first adds its own like to likesReceived for the swipee, and only then takes matchLock and reads the other side's set. So whichever swipe finishes its write last must see the earlier like. At worst both see each other, and then the activeMatches check on the sorted id key lets only one create the Match and notify listeners. If the add happened after the check, a match could be lost.",
+        level: "senior",
+      },
+      {
+        question: "A user swipes the same profile many times. What does the current engine do?",
+        answer: "recordSwipe does not check swipedProfiles before it counts the swipe. So each repeat uses up one daily slot and calls updateElo again, which lets someone farm rating by liking the same profile. Add an early return when swipedProfiles for the swiper already contains the swipee, before touching the counter. The cost is a set lookup, and it also makes retries from a flaky client safe.",
+        level: "senior",
+      },
+      {
+        question: "Why does the daily cap use incrementAndGet then decrementAndGet instead of get then increment?",
+        answer: "A check then act would let two racing swipes both read 99 and both pass, giving 101. incrementAndGet reserves a slot atomically, and a swipe that sees more than DAILY_FREE_SWIPE_LIMIT gives the slot back. The gap is that the counter briefly reads 101 for a rejected caller, which is harmless. Another gap is that old date keys stay in dailySwipeCaps forever, so a cleanup job is needed.",
+        level: "senior",
+      },
+      {
+        question: "Paid users get a higher cap. Which class do you touch and what do you avoid?",
+        answer: "Do not add if checks for tiers inside SwipeEngine.recordSwipe. Introduce a SwipeLimitPolicy interface with a method like limitFor(UserProfile), and replace the DAILY_FREE_SWIPE_LIMIT constant with a call to it. UserProfile gets a tier field. The engine then stays closed for new tiers, and tests can inject a policy with a limit of 2. The cost is one more object to wire in.",
+        level: "senior",
+      },
+      {
+        question: "getCandidates scans every profile. What breaks at ten million users and what replaces it?",
+        answer: "profiles.values().stream() computes a Haversine distance twice per profile per call, so latency grows linearly and the sort runs on the whole result. Replace the scan with a geohash grid that maps a cell to profile ids, read the cell and its neighbours, then sort only that small set by Elo gap. Candidates then become approximate near cell borders. Paginate the output so the client does not load all of it.",
+        level: "staff",
+      },
+      {
+        question: "UserProfile.eloScore is a plain int. What can go wrong and how do you fix it without a global lock?",
+        answer: "updateElo is a read modify write on a field with no synchronization. Two swipes on the same swiper can lose an update, and getCandidates can sort while the value changes, which can violate the comparator contract. Make eloScore an AtomicInteger or make updateElo synchronized, and read a snapshot once per sort. A global lock would serialize all swipes, so keep the lock per profile.",
+        level: "staff",
+      },
+      {
+        question: "The engine must run on several servers. Which state moves and which guarantees get weaker?",
+        answer: "swipedProfiles, likesReceived, dailySwipeCaps and activeMatches all become shared store data, and matchLock no longer works across processes. Replace it with an atomic insert of the sorted match id, such as a unique key in a database, so only one server wins and fires onMatchCreated. The cap becomes an atomic counter in the store. The cost is network latency per swipe and the need to dedupe notifications.",
+        level: "staff",
+      },
     ],
   },
   title: "Tinder Swipe Engine",
@@ -711,7 +755,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine holds profiles, per-user swipe history, received likes, daily caps, and active matches, and notifies listeners on a mutual like. Profiles carry coordinates and an Elo score; a geo utility computes distance. Field and method names mirror the code blueprint.</p>
+          <p>The engine holds profiles, per-user swipe history, received likes, daily caps, and active matches, and notifies listeners on a mutual like. Profiles carry coordinates and an Elo score, and a geo utility computes distance. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Tinder Swipe Engine  ·  UML Class Diagram
 ==============================================================================================================
@@ -756,7 +800,7 @@ Tinder Swipe Engine  ·  UML Class Diagram
 
   AHA: recordSwipe records a LIKE in the swipee's 'likesReceived' set, then checks the swiper's own
   'likesReceived' for the swipee -> O(1) reciprocity. Match id = sorted(A,B) so A:B == B:A (no duplicates).
-  Match creation runs under matchLock so two simultaneous likes yield exactly one match + one notification.
+  Match creation runs under matchLock so two simultaneous likes yield one match + one notification (Java).
 
   Legend:   ◆── owns    ──▶ ranks/creates/notifies    ▼── uses utility
 `} />
@@ -778,8 +822,11 @@ Tinder Swipe Engine  ·  UML Class Diagram
             <li><strong>Observer Pattern (Match Notifications)</strong>:
               Decoupling match events from notification dispatchers allows you to add features (push alerts, email summaries) without altering match logic, satisfying Open-Closed Principle.
             </li>
+            <li><strong>Facade Pattern (Single Entry Point)</strong>:
+              <code>SwipeEngine</code> hides the profile store, swipe history, reverse like index, daily caps and match registry behind <code>getCandidates()</code> and <code>recordSwipe()</code>, so callers never touch those maps directly.
+            </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>UserProfile</code> stores profiles; <code>SwipeLimiter</code> tracks caps; <code>MatchService</code> handles match detection.
+              <code>UserProfile</code> owns a user&rsquo;s data and Elo update, <code>GeoUtils</code> owns distance math, and <code>Match</code> owns the canonical match key. Swipe caps and match detection both live inside <code>SwipeEngine</code>, which is a deliberate simplification.
             </li>
           </ul>
         </div>
@@ -795,12 +842,12 @@ Tinder Swipe Engine  ·  UML Class Diagram
           <h3>Mutual Matches Are A Reverse-Index Lookup</h3>
           <p>Every like is recorded in a per-user set of likes received. When A likes B, the engine simply asks whether B already likes A by checking A&rsquo;s own received-likes set. The aha moment is that this turns match detection into a single constant-time set lookup rather than scanning B&rsquo;s swipe history, and the match id is built from the two user ids sorted, so A-then-B and B-then-A produce the identical key and never create duplicate matches.</p>
           <h3>Candidate Ranking Combines Distance And Elo</h3>
-          <p>Candidates are first filtered to those within the requested radius using the Haversine great-circle distance, then excluded if already swiped. The survivors are sorted primarily by how close their Elo rating is to the viewer&rsquo;s, and secondarily by physical distance, which keeps the deck both geographically relevant and competitively balanced.</p>
+          <p>Candidates exclude the viewer and anyone already swiped, then are filtered to those within the requested radius using the Haversine great-circle distance. The survivors are sorted primarily by how close their Elo rating is to the viewer&rsquo;s, and secondarily by physical distance, which keeps the deck both geographically relevant and competitively balanced.</p>
           <h3>Correctness Under Simultaneous Swipes</h3>
-          <p>The dangerous case is both users liking each other in the same instant. The match creation step runs under a lock and checks the active-matches map by its canonical key before inserting, so two concurrent likes still yield exactly one match and one notification. Daily caps use atomic counters so a user cannot exceed the free limit by racing requests.</p>
+          <p>The dangerous case is both users liking each other in the same instant. In the Java blueprint the match creation step runs under a lock and checks the active-matches map by its canonical key before inserting, so two concurrent likes yield one match and one notification. The daily cap reserves a slot with <code>incrementAndGet()</code> and rolls it back if the limit was passed, so racing requests cannot exceed it. The TypeScript blueprint relies on the single-threaded event loop, and the Python blueprint serializes <code>record_swipe()</code> with one re-entrant lock.</p>
           <ol>
-            <li>Enforce the daily swipe cap with an atomic counter.</li>
-            <li>Record the swipe; on a like, add to the swipee&rsquo;s received-likes set.</li>
+            <li>Reject unknown users and self-swipes, then enforce the daily swipe cap.</li>
+            <li>Record the swipe and, on a like, add the swiper to the swipee&rsquo;s received-likes set.</li>
             <li>Check the viewer&rsquo;s received-likes set for reciprocity.</li>
             <li>Under a lock, create the match by canonical key if absent and notify listeners.</li>
           </ol>
@@ -816,7 +863,7 @@ Tinder Swipe Engine  ·  UML Class Diagram
           <h3>Swipe & Match Verification Sequence</h3>
           <ol>
             <li>User swipes right on a profile: <code>swipe(swiperId, swipeeId, LIKE)</code>.</li>
-            <li>Verify the daily swipe limit has not been exceeded.</li>
+            <li>Reject unknown users and self-swipes, then verify the daily swipe limit has not been exceeded.</li>
             <li>Write a swipe record:
               <ol type="a">
                 <li>If PASS, save the record and return.</li>
@@ -841,11 +888,13 @@ Tinder Swipe Engine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When millions of active users swipe concurrently across the platform:
+            Two likes can arrive at the same moment, and the daily counter can be hit by racing requests. The three blueprints handle this differently, and the limits below are real.
           </p>
           <ul>
-            <li><strong>Idempotent Key Matching</strong>: Use unique keys sorted by user ID (e.g., <code>userIdA:userIdB</code>) to prevent duplicate match generation when users swipe at the exact same moment.</li>
-            <li><strong>Atomic Swipe Limiters</strong>: Enforce swipe caps using thread-safe locks and atomic variables to avoid race conditions under heavy concurrent swiping.</li>
+            <li><strong>Idempotent Match Key</strong>: The match id is the two user ids sorted, such as <code>u2:u4</code>. In Java the check of <code>activeMatches</code> and the insert both run inside <code>matchLock</code>, so only one of two simultaneous likes creates the match and fires listeners. Listeners run while the lock is held, so a slow listener blocks other matches.</li>
+            <li><strong>Atomic Daily Cap (Java)</strong>: The counter is an <code>AtomicInteger</code> inside a <code>ConcurrentHashMap</code>. A swipe calls <code>incrementAndGet()</code> and undoes it with <code>decrementAndGet()</code> if the result passes 100, so racing swipes cannot exceed the limit.</li>
+            <li><strong>TypeScript And Python</strong>: TypeScript has no locks because the event loop runs <code>recordSwipe()</code> to completion. Python wraps <code>record_swipe()</code> in one <code>RLock</code>, which makes the cap and match steps safe against other swipes. <code>get_candidates()</code> takes no lock.</li>
+            <li><strong>Known Limitations</strong>: In Java the reverse index is updated before <code>matchLock</code> is taken, and <code>UserProfile.eloScore</code> is a plain field updated without synchronization, so concurrent Elo updates can be lost and <code>getCandidates()</code> may sort on a score that is changing. The daily key uses the server date and old date entries are never evicted. A production system would use a per-user lock or a database transaction.</li>
           </ul>
         </div>
       ),
@@ -881,7 +930,7 @@ Tinder Swipe Engine  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> dispatches match notifications.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps candidate ranking and filtering rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade</Link> gives callers one entry point over the engine&rsquo;s internal stores.</li>
           </ul>
         </div>
       ),

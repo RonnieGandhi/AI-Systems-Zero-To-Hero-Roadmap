@@ -1,80 +1,85 @@
 export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
-│                   MANAGEMENT PLANE                                     │
+│                   ADMIN PLANE                                          │
 │                                                                        │
 │  ┌─────────────────────────────────────────────────────────────┐       │
 │  │  Admin Dashboard (React UI)                                 │       │
-│  │  - Create/edit/delete flags                                 │       │
-│  │  - Configure targeting rules + percentage rollout           │       │
-│  │  - View flag status across environments                     │       │
+│  │  - Create/edit/archive flags                                │       │
+│  │  - Targeting rules, rollout %, prerequisites                │       │
 │  │  - Audit log viewer (who changed what, when)                │       │
-│  │  - Kill switch button (one click → globally off)            │       │
+│  │  - Kill switch button (enabled = false)                     │       │
 │  └──────────────────────┬──────────────────────────────────────┘       │
 │                         │                                              │
 │  ┌──────────────────────▼──────────────────────────────────────┐       │
-│  │  Flag Management API Service (Stateless, behind LB)         │       │
-│  │  - CRUD for flags and targeting rules                       │       │
-│  │  - Validate rules (no circular dependencies)                │       │
-│  │  - Write to PostgreSQL (source of truth)                    │       │
-│  │  - Invalidate Redis cache                                   │       │
-│  │  - Publish change event to Kafka                            │       │
-│  │  - Write audit log entry                                    │       │
+│  │  Flag Management API (stateless, behind LB)                 │       │
+│  │  - Validate rules, reject dependency cycles                 │       │
+│  │  - ONE PostgreSQL transaction:                              │       │
+│  │      flag row (version + 1), env_version + 1,               │       │
+│  │      audit row, outbox row                                  │       │
+│  │  - 409 on version conflict (optimistic lock)                │       │
 │  └──────────────────────┬──────────────────────────────────────┘       │
 │                         │                                              │
 └─────────────────────────│──────────────────────────────────────────────┘
                           │
-         ┌────────────────┼────────────────────┐
-         │                │                    │
-┌────────▼───────┐ ┌──────▼──────┐  ┌──────────▼───────────┐
-│  PostgreSQL    │ │  Redis      │  │  Kafka               │
-│  (Truth)       │ │  (Cache)    │  │  (Change Stream)     │
-│                │ │             │  │                      │
-│  - Flag defs   │ │  - Full flag│  │  Topic: flag-changes │
-│  - Environments│ │    snapshot │  │  - Consumed by relay │
-│  - Rules       │ │  - TTL: 5m  │  │    service           │
-│  - Audit log   │ │             │  │                      │
-└────────────────┘ └─────────────┘  └──────────┬───────────┘
-                                               │
-                          ┌────────────────────▼────────────────────────┐
-                          │  FLAG RELAY SERVICE (Edge-deployed)         │
+         ┌────────────────┴────────────────┐
+         │                                 │
+┌────────▼────────────┐          ┌─────────▼────────────┐
+│  PostgreSQL         │          │  Outbox publisher    │
+│  (source of truth)  │          │  drains flag_outbox  │
+│                     │          │  after the commit    │
+│  - Flags, rules     │          └─────────┬────────────┘
+│  - env_versions     │                    │
+│  - flag_outbox      │          ┌─────────▼────────────┐   ┌──────────────────┐
+│  - Audit log        │          │  Kafka               │   │  Redis           │
+└─────────────────────┘          │  flag-changes        │   │  snapshot cache  │
+                                 │  3 partitions, RF=3  │   │  TTL 5m, deleted │
+                                 │  ~50 events/day      │   │  on each change  │
+                                 └─────────┬────────────┘   └────────┬─────────┘
+                                           │ every relay reads       │ snapshot reads
+                                           │ ALL partitions          │ (and 30s polls)
+                          ┌────────────────▼─────────────────────────▼──┐
+                          │  FLAG RELAY SERVICE (3 regions x 10 relays) │
                           │                                             │
-                          │  - SSE/WebSocket connections to all SDKs    │
-                          │  - On flag change → push update instantly   │
-                          │  - Full flag set on initial SDK connect     │
-                          │  - Horizontally scaled (one per region)     │
-                          │  - If SDK disconnects → SDK polls every 30s │
+                          │  - ~10K SSE connections per relay           │
+                          │  - 30 relays, 300K connection capacity      │
+                          │  - On event: load snapshot, push over SSE   │
+                          │  - On connect: send snapshot if SDK is      │
+                          │    behind last_seen_version                 │
+                          │  - SSE down: SDK polls every 30s            │
                           └────────────────────┬────────────────────────┘
+                                               │ ~50 KB snapshot (~15 KB compressed)
                                                │
 ┌──────────────────────────────────────────────▼───────────────────────┐
-│               APPLICATION SERVICES (SDK in-process)                  │
+│          APPLICATION SERVICES (100K SDK instances, in process)       │
 │                                                                      │
 │  ┌────────────────────────────────────────────────────────────┐      │
 │  │  Feature Flag SDK (in-process library)                     │      │
 │  │                                                            │      │
 │  │  ┌───────────────────────────────────────────────┐         │      │
 │  │  │  In-Memory Flag Store                         │         │      │
-│  │  │  - ConcurrentHashMap of all flag definitions  │         │      │
-│  │  │  - Updated atomically via pointer swap        │         │      │
+│  │  │  - Immutable map of ~200 flags (~50 KB)       │         │      │
+│  │  │  - Swapped by one reference assignment        │         │      │
 │  │  │  - Evaluation: ZERO I/O, pure memory          │         │      │
 │  │  └──────────────────────┬────────────────────────┘         │      │
 │  │                         │                                  │      │
 │  │  ┌──────────────────────▼────────────────────────┐         │      │
-│  │  │  Evaluation Engine                            │         │      │
+│  │  │  Evaluation Engine (~12K evals/sec/instance)  │         │      │
 │  │  │                                               │         │      │
 │  │  │  evaluate("new_checkout", userCtx):           │         │      │
-│  │  │    1. Kill switch OFF? → return default       │         │      │
-│  │  │    2. User in allowlist? → return variant     │         │      │
-│  │  │    3. Attribute rules match?                  │         │      │
-│  │  │       country=US AND plan=premium → true      │         │      │
-│  │  │    4. Percentage rollout:                     │         │      │
-│  │  │       hash(flag_key + user_id) % 100          │         │      │
-│  │  │       < rollout_pct? → true                   │         │      │
-│  │  │    5. Return fallthrough variant              │         │      │
+│  │  │    1. Environment disabled? → off variant     │         │      │
+│  │  │    2. Prerequisites all on? else → off        │         │      │
+│  │  │    3. User in allowlist? → that variant       │         │      │
+│  │  │    4. Targeting rules, first match wins       │         │      │
+│  │  │       country=US AND plan=premium → variant   │         │      │
+│  │  │    5. Fallthrough: murmurhash3(flag_key       │         │      │
+│  │  │       + ":" + user_id) % 100 < rollout_pct    │         │      │
+│  │  │    Missing flag or error → coded default      │         │      │
 │  │  └───────────────────────────────────────────────┘         │      │
 │  │                                                            │      │
 │  │  ┌────────────────────────────────────────────────┐        │      │
 │  │  │  Persistent Disk Cache                         │        │      │
-│  │  │  - Survives restart; fallback when relay down  │        │      │
+│  │  │  - Survives restart, used when relay and API   │        │      │
+│  │  │    are both unreachable                        │        │      │
 │  │  └────────────────────────────────────────────────┘        │      │
 │  └────────────────────────────────────────────────────────────┘      │
 │                                                                      │

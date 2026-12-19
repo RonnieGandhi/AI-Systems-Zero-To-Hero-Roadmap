@@ -41,23 +41,22 @@ class Variant {
 
 // Pluggable Hashing Strategy (Open-Closed Principle)
 interface HashStrategy {
-    int getHashValue(String key);
+    long getHashValue(String key);
 }
 
 class MD5HashStrategy implements HashStrategy {
     @Override
-    public int getHashValue(String key) {
+    public long getHashValue(String key) {
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");
             byte[] bytes = md.digest(key.getBytes(StandardCharsets.UTF_8));
-            // Read last 4 bytes as integer
-            int val = ((bytes[12] & 0xFF) << 24) |
-                      ((bytes[13] & 0xFF) << 16) |
-                      ((bytes[14] & 0xFF) << 8)  |
-                      (bytes[15] & 0xFF);
-            return Math.abs(val);
+            // Last 4 bytes as an unsigned 32-bit value, same as the last 8 hex chars in TS and Python
+            return ((bytes[12] & 0xFFL) << 24) |
+                   ((bytes[13] & 0xFFL) << 16) |
+                   ((bytes[14] & 0xFFL) << 8)  |
+                   (bytes[15] & 0xFFL);
         } catch (NoSuchAlgorithmException e) {
-            return Math.abs(key.hashCode());
+            throw new IllegalStateException("MD5 is not available", e);
         }
     }
 }
@@ -68,7 +67,7 @@ class Experiment {
     private final String name;
     private final List<Variant> variants = new CopyOnWriteArrayList<>();
     private final Map<String, String> overrides = new ConcurrentHashMap<>();
-    private ExperimentStatus status = ExperimentStatus.DRAFT;
+    private volatile ExperimentStatus status = ExperimentStatus.DRAFT;
 
     public Experiment(String id, String name) {
         this.id = id;
@@ -150,7 +149,7 @@ class ABTestingEngine {
 
         // 2. Hash-based bucketing
         String key = userId + ":" + experimentId;
-        int bucket = hashStrategy.getHashValue(key) % 100;
+        int bucket = (int) (hashStrategy.getHashValue(key) % 100);
 
         int cumulative = 0;
         for (Variant variant : exp.getVariants()) {
@@ -197,7 +196,7 @@ public class Main {
         System.out.println("QA User 1 Second Lookup: " + qa1SecondTime.getName());
 
         System.out.println("\\n=== 4. MASS POPULATION WEIGHT BALANCING SIMULATION ===");
-        Map<String, Integer> variantDistribution = new ConcurrentHashMap<>();
+        Map<String, Integer> variantDistribution = new LinkedHashMap<>();
         int simulationCount = 10000;
 
         for (int i = 0; i < simulationCount; i++) {
@@ -538,6 +537,45 @@ export const content: ProblemContent = {
       "Attribute targeting such as country or plan, checked before hashing so only eligible users get bucketed.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants to ramp Treatment_Red from 25 percent to 40 percent while the test is running. What happens to users?",
+        answer: "Variant weights are final fields, so you must build a new Variant list and the cumulative walk in ABTestingEngine.evaluate shifts its boundaries. Users whose bucket falls in the moved range change variant, which breaks their experience and the data. To widen safely, keep Control first and grow only the last variant so existing buckets keep their answer. Also note addVariant does not re-run the weights equal 100 check that start() does, so a bad edit silently leaves some buckets returning null.",
+        level: "senior",
+      },
+      {
+        question: "Why does evaluate hash userId:experimentId and not just userId?",
+        answer: "Mixing the experiment id into the key makes assignments independent across experiments. If only userId were hashed, every user in the first half of buckets would land in the control of every test, and results would be correlated. The cost is that two experiments can overlap on the same user, so mutually exclusive tests need a shared layer id in the key plus separate bucket ranges per experiment, which the current Experiment class does not model.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the bucket boundaries without relying on MD5 output?",
+        answer: "HashStrategy is an interface, so a test passes a fake that returns a chosen number. With weights 50, 25 and 25, I return 49, 50, 74 and 75 and assert Control, Treatment_Red, Treatment_Red and Treatment_Blue. That pins the less than cumulative rule exactly. A separate test runs MD5HashStrategy over 10000 ids and checks each ratio within a tolerance. A second evaluate call proves ExposureLogger adds only one log line.",
+        level: "senior",
+      },
+      {
+        question: "A QA user is forced to a variant that does not exist. What does evaluate do?",
+        answer: "The override loop finds no matching Variant name, so it falls through to the hash bucketing and the QA user gets a normal assignment. Nothing signals the typo, so QA believes the override worked. addOverride should validate the name against getVariants and throw. Also the override path calls logExposure, so QA traffic pollutes metrics, and I would skip logging or tag it when the user comes from the overrides map.",
+        level: "senior",
+      },
+      {
+        question: "ExposureLogger dedupes with an in-memory set. What breaks at 10x traffic and with many servers?",
+        answer: "The set holds one userId:experimentId string per exposure forever, so memory grows with users times experiments and never shrinks. Across servers each node has its own set, so the same exposure is logged once per node. I would stop deduping in process and emit every event to a stream, then dedupe downstream by key, or use a bounded cache with expiry. The cost is more event volume and a slight chance of repeat events.",
+        level: "staff",
+      },
+      {
+        question: "You want to swap MD5HashStrategy for SHA-256. What is the migration risk?",
+        answer: "The Strategy seam makes the code change one line in the ABTestingEngine constructor, but every user gets a different bucket, so all running experiments reshuffle and the data is ruined. For running tests I would keep the old strategy per Experiment and let only new experiments use the new one. That means storing a hash version on Experiment and having evaluate pick the strategy from it. Cost is a map of strategies and some extra config.",
+        level: "staff",
+      },
+      {
+        question: "Someone calls stop() while evaluate is mid flight. Is that a bug, and why not store the assignment per user?",
+        answer: "status is volatile and evaluate reads it once at the top, so an in flight call may still return a variant and log an exposure just after stop. That is harmless for analytics but the caller must not assume strictness. Storing assignments per user would fix reshuffles when weights change, but it adds a database read on every request and a write on first sight. The stateless hash keeps evaluate lock free and is the better default.",
+        level: "staff",
+      },
+    ],
+  },
   title: "A/B Testing Library",
   order: 48,
   sections: [
@@ -550,7 +588,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Deterministic User Bucketing</strong>: Map a <code>userId</code> to a consistent bucket (0–99) using cryptographic hashing.</li>
+              <li><strong>Deterministic User Bucketing</strong>: Map a <code>userId</code> to a consistent bucket (0 to 99) using cryptographic hashing.</li>
               <li><strong>Weight-Based Variant Allocation</strong>: Route buckets to experimental variants (e.g., A/B/C) based on defined traffic weights.</li>
               <li><strong>Forced User Overrides</strong>: Allow force-assigning specific test accounts to specific variants for internal QA.</li>
               <li><strong>Deduplicated Exposure Logging</strong>: Record when a user is exposed to a variant, ensuring each exposure is logged only once per user.</li>
@@ -595,7 +633,7 @@ A/B Testing Library  ·  UML Class Diagram
   │            Experiment             │      │        «interface»        │      │          ExposureLogger          │
   ├───────────────────────────────────┤      │       HashStrategy        │      ├──────────────────────────────────┤
   │ - id, name: String                │      ├───────────────────────────┤      │ - exposureLogs: Set<String>      │
-  │ - variants: List<Variant>         │      │ + getHashValue(key): int  │      ├──────────────────────────────────┤
+  │ - variants: List<Variant>         │      │ + getHashValue(key): long │      ├──────────────────────────────────┤
   │ - overrides: Map<String, String>  │      └─────────────△─────────────┘      │ + logExposure(..)  «dedup once»  │
   │ - status: ExperimentStatus        │                    ┊                    └──────────────────────────────────┘
   ├───────────────────────────────────┤                    ┊
@@ -638,7 +676,7 @@ A/B Testing Library  ·  UML Class Diagram
               Decoupling hashing algorithms (MD5, SHA-256) into discrete strategies allows upgrading hash mechanisms cleanly, following the Open-Closed Principle.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Experiment</code> stores configurations; <code>ExposureLogger</code> filters duplicate hits; <code>ABTestingEngine</code> performs matching.
+              <code>Experiment</code> stores configurations, <code>ExposureLogger</code> filters duplicate hits, and <code>ABTestingEngine</code> performs matching.
             </li>
           </ul>
         </div>
@@ -676,14 +714,13 @@ A/B Testing Library  ·  UML Class Diagram
             <li>Client requests variant assignment: <code>assignVariant(userId, experimentId)</code>.</li>
             <li>Verify the experiment status is RUNNING:
               <ol type="a">
-                <li>If the experiment is in DRAFT or STOPPED status, return the default control variant.</li>
+                <li>If the experiment is unknown, or is in DRAFT or STOPPED status, return null so the caller falls back to its own default.</li>
               </ol>
             </li>
-            <li>Check for force-assignment overrides (e.g., internal QA overrides).</li>
-            <li>Compute the user's bucket: <code>bucket = hash(userId + experimentId) % 100</code>.</li>
+            <li>Check for force-assignment overrides (e.g., internal QA overrides). A matching override logs the exposure and returns immediately, and an override naming an unknown variant falls through to hashing.</li>
+            <li>Compute the user's bucket: <code>bucket = hash(userId + ":" + experimentId) % 100</code>.</li>
             <li>Iterate through variants, accumulating their weights, to match the calculated bucket range.</li>
-            <li>Log the exposure event with the logger, ensuring duplicate logs for the same user are ignored.</li>
-            <li>Return the assigned variant configurations to the client.</li>
+            <li>On a match, log the exposure event with the logger, which ignores repeat logs for the same user and experiment, then return the assigned variant to the client.</li>
           </ol>
         </div>
       ),
@@ -694,13 +731,15 @@ A/B Testing Library  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            When millions of parallel API requests invoke variant assignments:
-          </p>
+          <p>Many request threads call <code>evaluate</code> at once, so the design keeps the hot path stateless and confines shared state to two small structures.</p>
           <ul>
-            <li><strong>Stateless Hashing Logic</strong>: Keep hashing generation completely stateless to avoid any threading bottlenecks.</li>
-            <li><strong>Thread-Safe Deduplication Store</strong>: Manage exposure tracking using high-performance concurrent tables (e.g. <code>ConcurrentHashMap.newKeySet()</code>) to prevent race conditions during heavy concurrent testing.</li>
+            <li><strong>Stateless hashing</strong>: <code>MD5HashStrategy</code> creates a fresh <code>MessageDigest</code> per call and holds no fields, so concurrent callers never contend.</li>
+            <li><strong>Atomic deduplication in Java</strong>: <code>ExposureLogger</code> uses <code>ConcurrentHashMap.newKeySet()</code> and prints only when <code>add()</code> returns true, so each user and experiment pair is logged once even under races.</li>
+            <li><strong>Registry and config in Java</strong>: experiments live in a <code>ConcurrentHashMap</code>, variants in a <code>CopyOnWriteArrayList</code>, overrides in a <code>ConcurrentHashMap</code>, and <code>status</code> is <code>volatile</code>, so readers see a stop or start promptly.</li>
+            <li><strong>Python</strong>: the engine and logger each hold an <code>RLock</code>, so <code>evaluate</code> is serialized, which is simple but limits throughput.</li>
+            <li><strong>TypeScript</strong>: single-threaded event loop, so no locks are needed.</li>
           </ul>
+          <p>Known limitations: weights are validated only in <code>start()</code>, so adding a variant to a running experiment is not re-checked. A check-then-act race between <code>evaluate</code> and <code>stop()</code> can let one in-flight evaluation finish after a stop. The dedup set grows without bound and is lost on restart, and Python <code>Experiment</code> has no lock of its own.</p>
         </div>
       ),
     },

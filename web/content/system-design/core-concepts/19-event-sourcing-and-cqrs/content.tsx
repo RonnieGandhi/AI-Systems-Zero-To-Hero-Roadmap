@@ -60,7 +60,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">Financial ledgers, collaborative design tools (Figma), e-commerce checkouts, and high-volume analytics systems.</p>
+              <p className="text-sm mt-1">Financial ledgers, collaborative editing history, e-commerce order lifecycles, and high-volume analytics systems.</p>
             </div>
           </div>
         </div>
@@ -72,7 +72,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Event sourcing and CQRS are <strong>independent choices</strong>. You can split read and write models without an event log, or keep an event log without CQRS. Most production systems use CQRS alone, so study the split below before committing to full event sourcing.</p>
+          <p className="text-sm text-muted mb-2">Event sourcing and CQRS are <strong>independent choices</strong>. You can split read and write models without an event log, or keep an event log without CQRS. Many production systems use CQRS alone, so study the split below before committing to full event sourcing.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🎬 Immutable Event Stream</p>
@@ -80,11 +80,11 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔪 Strict Command/Query Split</p>
-              <p className="text-xs mt-1">Commands (writes) return zero data (only validation state). Queries (reads) bypass the write datastore, pulling directly from optimized read replicas.</p>
+              <p className="text-xs mt-1">Commands (writes) return little or no data, typically just an acknowledgment or the new ID. Queries (reads) bypass the write datastore, pulling directly from optimized read replicas.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">📸 Snapshots &amp; Command Sourcing</p>
-              <p className="text-xs mt-1">Replay from event 0 is O(N). Snapshots store aggregate state at offset K, and a rebuild loads the snapshot plus events since K. Command sourcing validates commands against current state before appending, so the write model holds authoritative state while the log holds the audit trail.</p>
+              <p className="text-xs font-bold mt-1">📸 Snapshots &amp; Command Handling</p>
+              <p className="text-xs mt-1">Replay from event 0 is O(N). Snapshots store aggregate state at offset K, and a rebuild loads the snapshot plus events since K. The command handler validates each command against current aggregate state before appending, so the log holds the audit trail and the aggregate is rebuilt from it.</p>
             </div>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
@@ -144,7 +144,7 @@ export const content: ConceptContent = {
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>CQRS without event sourcing</strong>: write to a normalized OLTP schema and fan out changes to Elasticsearch or Redis via CDC or outbox. There is no replayable history, but far less operational overhead. This fits most e-commerce catalog and profile search splits.</li>
             <li><strong>Event sourcing without CQRS</strong>: an append-only audit log with a single read model rebuilt from replay. This is rare alone, and is usually paired with CQRS when audit is mandatory.</li>
-            <li><strong>Snapshot cadence</strong>: snapshot every N events or T minutes, storing <code>(aggregate_id, version, state_blob)</code>. On cold start, load the latest snapshot and replay events with version &gt; snapshot.version. Tune N so replay stays under your recovery SLA (typically &lt;30s).</li>
+            <li><strong>Snapshot cadence</strong>: snapshot every N events or T minutes, storing <code>(aggregate_id, version, state_blob)</code>. On cold start, load the latest snapshot and replay events with version &gt; snapshot.version. Tune N so replay stays under your recovery time target.</li>
             <li><strong>Read projection targets</strong>: one event stream drives multiple query shapes:</li>
           </ul>
           <ContentTable headers={["Projection Model", "Target Datastore", "Architectural Rationale"]} rows={tableProjections} />
@@ -192,7 +192,7 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Audit trails, collaborative editing, and financial ledgers use event sourcing patterns:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Bank Ledger Transfer (Event Sourcing)</strong>: Balance is never stored directly. Instead, the balance is dynamically computed by summing the stream of credit/debit transaction event logs over time, ensuring auditability.</li>
-            <li><strong>E-Commerce Catalog Search (CQRS)</strong>: Product additions write to a transactional database, while search listings route to Elasticsearch projections, preventing catalog locks.</li>
+            <li><strong>E-Commerce Catalog Search (CQRS)</strong>: Product additions write to a transactional database, while search listings route to Elasticsearch projections, keeping search load off the transactional database.</li>
           </ul>
         </div>
       )
@@ -231,9 +231,9 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
-          <h3>Snapshot Internals &amp; Command Sourcing</h3>
-          <p className="text-sm">Snapshots are not a cache, they are a <strong>checkpoint</strong> that bounds replay time. A bank account with 10M transactions stores a snapshot at version 9,500,000 containing <code>{`{"balance": 4200.50, "version": 9500000}`}</code>. Recovery replays only events 9,500,001 to 10,000,000 to reach current state. Snapshots can live in the same event store or a separate key-value bucket keyed by <code>aggregate_id</code>.</p>
-          <p className="text-sm"><strong>Command sourcing</strong> means the write model loads current aggregate state from the snapshot plus tail replay, validates the incoming command (<code>Withdraw($500)</code> fails if balance &lt; 500), then appends the resulting event. The command itself is not stored, only the validated event, which keeps the log a pure state-transition history.</p>
+          <h3>Snapshot Internals &amp; Command Handling</h3>
+          <p className="text-sm">Snapshots are not a cache, they are a <strong>checkpoint</strong> that bounds replay time. A bank account with 10M transactions stores a snapshot at version 9,500,000 containing <code>{`{"balance": 4200.50, "version": 9500000}`}</code>. Recovery replays only events 9,500,001 to 10,000,000 to reach current state. Snapshots can live in the same event store or a separate key-value store keyed by <code>aggregate_id</code>.</p>
+          <p className="text-sm">In a typical event-sourced write path, the command handler loads current aggregate state from the snapshot plus tail replay, validates the incoming command (<code>Withdraw($500)</code> fails if balance &lt; 500), then appends the resulting event. The command itself is not stored (storing commands instead is a different pattern called command sourcing), only the validated event, which keeps the log a pure state-transition history.</p>
 
           <h3>Dual-Write Consistency Protection: CDC (Change Data Capture)</h3>
           <p className="text-sm">In CQRS architectures, updating the read projection database directly from the command handler is a dangerous pattern. If the write to the command DB succeeds, but the write to the read DB fails (or vice versa), the system drifts into permanent split-brain state.</p>
@@ -245,7 +245,7 @@ export const content: ConceptContent = {
             <li>Debezium converts WAL/outbox rows into an event stream and publishes them to a Kafka topic.</li>
             <li>Projection processors consume events from Kafka, updating Elasticsearch or read replicas safely.</li>
           </ol>
-          <p className="text-sm">This completely decouples the write and read tiers, guaranteeing eventual consistency without introducing dual-write failure points.</p>
+          <p className="text-sm">This completely decouples the write and read tiers, giving eventual consistency without dual-write failure points. Delivery is at-least-once, so projection consumers must be idempotent.</p>
         </div>
       )
     }

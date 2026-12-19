@@ -43,8 +43,8 @@ export const architectureAscii = `
 │  │ Current-version pointer:             │      │ • Allocates replica / fragment destinations         │  │
 │  │  (bucket, key) → current version     │      │ • Rebalances after node add / remove / failure      │  │
 │  │                                      │      │ • Detects under-replication and starts repair       │  │
-│  │ Namespace index:                     │      └───────────────────────────┬─────────────────────────┘  │
-│  │  ordered + range partitioned for LIST│                                  │                            │
+│  │ Ordered index, range partitioned:    │      └───────────────────────────┬─────────────────────────┘  │
+│  │  one commit = one partition          │                                  │                            │
 │  │                                      │                                  │ placement                  │
 │  │ Multipart state: upload_id + parts   │                                  │                            │
 │  │                                      │                                  │                            │
@@ -78,7 +78,7 @@ export const architectureAscii = `
 │  │ • Content-type / checksum constraints                │    │ • Fixed-size 64 MB logical blocks       │  │
 │  │ • Routes to current healthy placement                │    │ • Small objects packed into blocks      │  │
 │  │ • Optional CDN caching for hot objects               │    │ • Large objects span multiple blocks    │  │
-│  │ • Request coalescing on cache misses                 │    │ • In-memory block index for O(1) lookup │  │
+│  │ • Request coalescing on cache misses                 │    │ • Per-volume SSD index, O(1) lookup     │  │
 │  └──────────────────────────────┬───────────────────────┘    │ • Object / block checksums              │  │
 │                                 │                            │ • Encryption at rest                    │  │
 │                                 │ bulk object bytes          │ • Read replicas can expand for hotspots │  │
@@ -87,8 +87,8 @@ export const architectureAscii = `
 │                                                                                  │ replicas / blocks      │
 │  ┌───────────────────────────────────────────────────────────────────────────────▼──────────────────┐     │
 │  │ Cold / Archive Erasure-Coding Pipeline                                                           │     │
-│  │ Lifecycle transitions colder data here. Illustrative 6+3 or RS(10,4) profiles place fragments    │     │
-│  │ across failure domains, reduce storage overhead versus 3x replication, and cost more CPU/I/O     │     │ 
+│  │ Lifecycle transitions colder data here. Illustrative 6+3 coding places 3 fragments per AZ,       │     │
+│  │ cuts storage overhead to 1.5x versus 3x replication, and costs more CPU/I/O                      │     │
 │  │ during reconstruction. Exact coding is a design choice, not a claim about S3 internals.          │     │
 │  └──────────────────────────────────────────────────────────────────────────────────────────────────┘     │
 └───────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -102,7 +102,7 @@ export const architectureAscii = `
 │                                                                                                         │
 │  ┌────────────────────────────────────────────────────────────────────────────────────────────────────┐ │
 │  │ Kafka                                                                                              │ │
-│  │ object-lifecycle-events: 128 partitions, key = hash(bucket_name, object_key)                       │ │
+│  │ object-lifecycle-events: 1,024 partitions, key = hash(bucket_name, object_key)                     │ │
 │  │ replication-repair-events: 64 partitions, key = data_node_id                                       │ │
 │  │ multipart-upload-events: key = upload_id                                                           │ │
 │  │ Events: ObjectCreated / ObjectRemoved / restore / tier transition / repair / multipart lifecycle   │ │
@@ -120,7 +120,7 @@ export const architectureAscii = `
 │  │ Lifecycle Manager    │  │ Garbage Collector    │  │ Anti-entropy / Repair  │  │ Compaction       │  │
 │  │                      │  │                      │  │                        │  │                  │  │
 │  │ • Daily tier rules   │  │ • Scan tombstones    │  │ • Continuous scrub     │  │ • Reclaim blocks │  │
-│  │ • Standard → IA      │  │ • Find orphan chunks │  │ • Weekly corpus cover  │  │ • Rewrite sparse │  │
+│  │ • Standard → IA      │  │ • Find orphan chunks │  │ • 30-day scrub cycle   │  │ • Rewrite sparse │  │
 │  │ • IA → Glacier       │  │ • Version cleanup    │  │ • Detect checksum loss │  │   volumes        │  │
 │  │ • Glacier → Archive  │  │ • 48h reclaim target │  │ • Rebuild lost copy    │  │ • Update indexes │  │
 │  │ • Abort stale uploads│  │                      │  │ • Throttle rebuilds    │  │                  │  │

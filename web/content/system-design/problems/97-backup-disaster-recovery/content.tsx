@@ -6,112 +6,130 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total production data", calculation: "Given", value: "500 TB" },
-  { metric: "Daily change rate", calculation: "Given", value: "5% → 25 TB/day incremental" },
-  { metric: "Full backup size", calculation: "Given", value: "500 TB (compressed: ~200 TB)" },
-  { metric: "Full backup frequency", calculation: "Given", value: "Weekly" },
-  { metric: "Incremental backup frequency", calculation: "Given", value: "Hourly" },
-  { metric: "Retention", calculation: "Given", value: "30 days hot, 1 year warm, 7 years cold" },
-  { metric: "Total backup storage", calculation: "Given", value: "~5 PB (with retention + dedup)" },
-  { metric: "Restore throughput needed (RTO=15min)", calculation: "Given", value: "556 GB/sec" },
+  { metric: "Total production data", calculation: "Given, assumed split Tier 1 25 TB, Tier 2 175 TB, Tier 3 300 TB", value: "500 TB" },
+  { metric: "Daily change", calculation: "5% × 500 TB", value: "25 TB/day" },
+  { metric: "Hourly incremental", calculation: "25 TB ÷ 24", value: "about 1 TB/hour raw, about 0.4 TB compressed" },
+  { metric: "Compression", calculation: "Given", value: "500 TB to about 200 TB (2.5x)" },
+  { metric: "Weekly full backup", calculation: "500 TB × 0.4", value: "200 TB compressed" },
+  { metric: "Full backup throughput", calculation: "500 TB ÷ 86,400 s", value: "about 5.8 GB/s to finish in a day" },
+  { metric: "Hot (0 to 30 days)", calculation: "4 weekly fulls × 200 TB + 30 days × 25 TB × 0.4", value: "800 TB + 300 TB = 1.1 PB" },
+  { metric: "Warm (30 days to 1 year)", calculation: "11 monthly fulls × 200 TB", value: "2.2 PB" },
+  { metric: "Cold (1 to 7 years)", calculation: "6 yearly fulls × 200 TB", value: "1.2 PB" },
+  { metric: "Total backup storage", calculation: "1.1 + 2.2 + 1.2 PB, before dedup headroom", value: "4.5 PB, about 5 PB per copy (about 10 PB in two regions)" },
+  { metric: "Cross-region transfer", calculation: "10 TB incrementals + 200 TB ÷ 7 per day", value: "about 39 TB/day, about 450 MB/s (3.6 Gbps)" },
+  { metric: "Restore throughput to rebuild all data in 15 min (RTO)", calculation: "500 TB ÷ 900 s", value: "556 GB/s" },
 ];
 
-const drStrategyTiers = `| Strategy | RPO | RTO | Cost | Description |
-|---|---|---|---|---|
-| Backup & Restore | Hours | Hours | $ | Restore from S3 on demand |
-| Pilot Light | Minutes | 30 min | $$ | Minimal infra, scale on failover |
-| Warm Standby | Seconds | 15 min | $$$ | Reduced capacity, always running |
-| Active-Active | 0 | ~0 | $$$$ | Both regions serve traffic |`;
+const automatedFailover = `Detection: probes every 10 s from several vantage points, 3 consecutive failures = region down
 
-const automatedFailover = `Trigger: Primary region health check fails for > 60 seconds
-
-Automated sequence:
-  T=0s:   Health check failure detected (Route53 health checker)
-  T=5s:   Alert PagerDuty + Slack channel
-  T=10s:  Fence old primary (revoke DNS, block writes via security group)
-  T=15s:  Promote DR PostgreSQL replica to primary (pg_promote(), < 5s)
-  T=20s:  Update service discovery (Consul/etcd) → DR endpoints
-  T=25s:  Scale DR auto-scaling groups to full capacity
-  T=30s:  DNS failover: Route53 switches to DR region
-  T=60s:  Traffic flowing to DR region
-  T=120s: Run smoke tests
+Automated sequence (T=0 is the first failed probe):
+  T=0s:   First failed health probe (Route 53 fast health check, 10 s interval)
+  T=30s:  Third consecutive failure: declare the primary region down
+  T=35s:  Page on-call (PagerDuty) and post to the incident channel
+  T=40s:  Fence the old primary: revoke its credentials and block its endpoints from
+          the control plane, which lives outside the failed region
+  T=45s:  Promote the DR PostgreSQL replica to primary (pg_promote(), usually seconds)
+  T=50s:  Update service discovery (Consul or etcd) to the DR endpoints
+  T=55s:  Scale DR auto-scaling groups to full capacity (continues in the background)
+  T=60s:  DNS failover: Route 53 switches records to the DR region, TTL 60 s
+  T=120s: Clients have re-resolved, traffic is flowing to the DR region
+  T=150s: Run smoke tests
   T=180s: Declare DR active
 
-Total RTO: ~3 minutes (automated) vs 30+ minutes (manual)
+Total RTO: about 3 minutes automated, versus 30 minutes or more with a human in the loop
 
-CRITICAL: Fence old primary BEFORE promoting DR
-  If old primary comes back online → split-brain → data corruption`;
+CRITICAL: fence the old primary BEFORE promoting the DR replica.
+  If the old primary comes back online, you have two writers (split-brain) and corrupt data.`;
 
-const rpoVsRto = `RPO 0 (zero data loss):
-  Requires: synchronous replication to DR site
-  Sync replication: primary WAITS for DR to confirm write
-  Latency cost: +20-100ms per write
-  Use for: Financial transactions, ledger systems, payment data
+const rpoVsRto = `RPO 0 (zero data loss), Tier 1:
+  Requires: synchronous replication to the DR site.
+  The primary WAITS for the DR site to confirm each write.
+  Latency cost: one inter-region round trip per write, roughly 20 to 100 ms by distance.
+  Use for: financial transactions, ledgers, payment data.
+  If the DR site is unreachable, writes block or you degrade to async and lose the RPO promise.
 
-RPO 1 minute:
-  Requires: async replication + WAL shipping every minute
-  Primary writes freely → ships WAL logs to DR every 60 seconds
-  Async replication: no added write latency, but RPO = replication lag at the moment of failure
-  Use for: E-commerce orders, user data
+RPO about 1 minute, Tier 2:
+  Requires: asynchronous replication plus WAL archiving (archive_timeout = 60 s).
+  No added write latency, but RPO equals the replication lag at the moment of failure.
+  Alert when lag nears the RPO. In the worst case, when the replica and the WAL stream are lost
+  together, the hourly incrementals cap the loss at 1 hour.
+  Use for: e-commerce orders, user data.
 
-RPO 1 hour:
-  Requires: hourly backups to S3 (snapshot + incremental)
-  Cheapest approach: no replication, just scheduled backups
-  Use for: Analytics, non-critical data
+RPO 1 hour, Tier 3:
+  Requires: hourly incremental backups copied to the DR region, with no replication.
+  The cheapest approach. Use for: analytics and other rebuildable data.
 
-RTO → cost relationship:
-  RTO = 4 hours: ~$500/month (just S3 storage)
-  RTO = 15 minutes: ~$10,000/month (duplicate infrastructure)
-  RTO = 30 seconds: ~$50,000/month (full infra in 2+ regions)`;
+RTO and cost:
+  RTO of hours: backup and restore. Pay for storage only.
+  RTO of about 15 to 30 minutes: pilot light or warm standby. Pay for always-on replicas
+  and a reduced fleet.
+  RTO of seconds: active-active. Pay for full capacity in two or more regions.
+  Each step down in RTO multiplies the infrastructure bill, so assign tiers instead of
+  giving everything the strongest option.`;
 
 const splitBrainPrevention = `1. Fencing (STONITH, Shoot The Other Node In The Head):
-   Before promoting DR: revoke IAM write permissions, block traffic, shut DB
-   Only AFTER fencing succeeds → promote DR
+   Before promoting the DR site, revoke the old primary's credentials, block its traffic,
+   and shut its database down if reachable. Only AFTER fencing succeeds, promote the DR site.
 
-2. Witness/Quorum:
-   Deploy "witness" node in third region. Failover requires 2-of-3 agreement.
+2. Witness and quorum:
+   Deploy a witness node in a third region. Failover needs 2 of 3 to agree, so a region that
+   is merely partitioned from the others cannot promote itself.
 
 3. Lease-based leadership:
-   Primary holds lease in distributed lock, expires every 30s
-   If primary can't renew → safe to promote
+   The primary holds a lease in a distributed lock that expires after 30 seconds.
+   If the primary cannot renew it, it must stop accepting writes, so promotion is safe.
 
 4. Epoch-based writes:
-   Every write includes epoch number. On failover: new primary increments epoch.
-   Old primary's epoch < current: writes rejected.`;
+   Every write carries an epoch number. On failover the new primary increments the epoch,
+   and storage rejects writes carrying an older epoch.`;
 
 const restoreTesting = `"A backup that has never been tested is not a backup"
 
-Weekly automated restore test:
-1. Pick random recent backup
-2. Restore to isolated environment (separate VPC)
-3. Run validation checks:
-   a. Row counts match expected (within 0.1%)
-   b. Checksums of critical tables match
-   c. Application can connect and query
-   d. Measure actual restore time vs RTO target
-4. Report results → dashboard + alert on failure
-5. Tear down isolated environment`;
+Three cadences:
+  Weekly, automated: restore a random recent backup (sampled tables or one shard)
+  Monthly: restore one full database to a chosen timestamp using PITR and time it
+  Quarterly: regional game day, fail a tier over to the DR region with traffic shift
 
-const immutableBackups = `Solution: S3 Object Lock (WORM: Write Once Read Many)
-  COMPLIANCE mode: NOBODY can delete (not even root/admin) for 30 days
+Each automated restore test:
+1. Pick a random recent backup generation
+2. Restore into an isolated environment (separate VPC)
+3. Run validation checks:
+   a. Row counts match the source at the restore point (within 0.1%)
+   b. Checksums of critical tables match
+   c. The application can connect and run its smoke queries
+   d. Measure actual restore time against the RTO target
+4. Report to a dashboard and alert on any failure
+5. Tear down the isolated environment`;
+
+const immutableBackups = `Solution: S3 Object Lock (WORM: write once, read many) in COMPLIANCE mode
+  No user can delete or overwrite a locked version, including the root user, until its
+  retention date passes. Retention is at least 30 days and matches each generation's
+  tier (1 year warm, 7 years cold).
 
   Combined with:
-  - Cross-account replication: backups in separate AWS account
-  - MFA delete: require MFA token to delete any backup
-  - Separate KMS keys: backup encryption keys in different account`;
+  - Cross-account replication: backups copied to a separate AWS account
+  - Break-glass access: deleting anything in the backup account needs a separate role with MFA
+  - Separate KMS keys: backup encryption keys live in the backup account, not production
+  - Versioning, so an overwrite creates a new version and keeps the old one`;
 
-const cryptoshredding = `Problem: User requests data deletion, but data exists in 90 days of backups
+const cryptoshredding = `Problem: a user requests deletion, but their data sits in every retained backup
+  (up to 7 years of generations) that we are not allowed to modify.
 
 Crypto-shredding:
-  1. Each user's data encrypted with per-user key before backup
-  2. User deletion request → delete their encryption key from KMS
-  3. Backup data still exists but is unreadable (key is gone)
-  4. Effectively deleted without modifying backup files
-  5. Immutable backups + GDPR compliance = both satisfied`;
+  1. The application encrypts each user's sensitive fields with a per-user data key,
+     itself wrapped by a KMS key. Backups therefore contain ciphertext.
+  2. On a deletion request, delete that user's data key.
+  3. The backup bytes still exist but are unreadable.
+  4. The data is effectively erased without modifying any backup.
+  5. Immutable backups and the right to erasure are both satisfied.
+
+Limit: this protects only fields encrypted under the per-user key.
+  Keep metadata that could identify the user out of those backups or encrypt it too.`;
 
 const pgSchema = `CREATE TABLE backup_jobs (
     backup_id      UUID PRIMARY KEY,
     source_system  TEXT NOT NULL,
+    rpo_tier       SMALLINT NOT NULL,
     backup_type    TEXT NOT NULL,
     status         TEXT DEFAULT 'running',
     storage_path   TEXT,
@@ -121,6 +139,8 @@ const pgSchema = `CREATE TABLE backup_jobs (
     completed_at   TIMESTAMPTZ,
     retention_tier TEXT DEFAULT 'hot',
     expires_at     TIMESTAMPTZ,
+    immutable_until TIMESTAMPTZ,
+    last_restore_tested_at TIMESTAMPTZ,
     encrypted      BOOLEAN DEFAULT TRUE
 );
 
@@ -130,51 +150,49 @@ CREATE TABLE restore_jobs (
     target_system  TEXT NOT NULL,
     restore_point  TIMESTAMPTZ,
     status         TEXT DEFAULT 'running',
+    duration_sec   INTEGER,
     validated      BOOLEAN DEFAULT FALSE
 );`;
 
 const activeActive = `Instead of active-passive, run BOTH regions as active simultaneously.
 
-Why it's hard:
-  Conflict resolution: Last-write-wins (LWW), application-level merge, CRDTs, region-owned data
-  Referential integrity: route user + all related entities to same region
+Why it is hard:
+  Conflict resolution: last-write-wins (LWW), application-level merge, CRDTs, or region-owned data.
+  Referential integrity: route a user and all related entities to the same region.
 
 When active-active makes sense:
-  ✓ Read-heavy workloads (global CDN-like caching)
-  ✓ Partition-able data (each user assigned to home region)
-  ✓ CRDT-compatible operations (counters, sets, append-only logs)
+  - Read-heavy workloads (global CDN-like caching)
+  - Partitionable data (each user assigned a home region)
+  - CRDT-compatible operations (counters, sets, append-only logs)
 
 When active-passive is better:
-  ✓ Strong consistency required (financial, inventory)
-  ✓ Complex transactions spanning multiple entities
-  ✓ Write-heavy workloads
-  ✓ Simpler operations`;
-
-
-
+  - Strong consistency required (financial, inventory)
+  - Complex transactions spanning multiple entities
+  - Write-heavy workloads
+  - Simpler operations`;
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "97-backup-disaster-recovery",
   quickCard: {
     kind: "hld",
-    archetype: "A 500 TB data-protection problem where per-tier RPO and RTO set the cost, and tested restores plus fencing the old primary make recovery trustworthy.",
+    archetype: "A 500 TB data-protection problem where per-tier RPO and RTO set the cost, a promoted standby meets the RTO, and tested immutable backups cover corruption and ransomware.",
     decisions: [
-      { choice: "Weekly full, hourly incremental, PITR via WAL archiving", why: "`pg_basebackup` plus continuous WAL shipped to S3 lets a restore replay to an exact transaction timestamp." },
-      { choice: "Replication mode chosen per service tier", why: "Sync gives RPO 0 but adds 20-100ms per write, so only payments pay it. Orders use async plus WAL shipping every minute." },
-      { choice: "Fence the old primary, then promote the DR replica", why: "A returning primary means split-brain and corruption. Epoch numbers on writes let the new primary reject stale ones." },
-      { choice: "S3 Object Lock in COMPLIANCE mode, cross-account", why: "Nobody can delete for 30 days, so ransomware on live systems cannot erase backups." },
-      { choice: "Per-user encryption keys for crypto-shredding", why: "Deleting a user's KMS key makes their data in 90 days of immutable backups unreadable without rewriting any files." },
+      { choice: "Weekly full, hourly incremental, PITR via WAL archiving", why: "`pg_basebackup` plus WAL shipped to S3 at least every 60 seconds lets a restore replay to an exact transaction timestamp." },
+      { choice: "Replication mode chosen per service tier", why: "Sync gives RPO about 0 but adds an inter-region round trip per write, so only payments pay it. Orders use async." },
+      { choice: "Meet the 15 minute RTO by promoting a standby", why: "Restoring 500 TB in 15 minutes needs 556 GB/s, so backups serve corruption and ransomware instead." },
+      { choice: "Fence the old primary, then promote the DR replica", why: "A returning primary means split-brain. Epoch numbers on writes let the new primary reject stale ones." },
+      { choice: "S3 Object Lock in COMPLIANCE mode, cross-account", why: "Nobody can delete locked versions, so ransomware on live systems cannot erase the backups." },
     ],
     numbers: [
       { label: "daily incremental change", value: "25 TB/day" },
-      { label: "total backup storage with dedup", value: "~5 PB" },
-      { label: "restore throughput for the RTO", value: "556 GB/sec" },
-      { label: "RTO for critical services", value: "< 15 minutes" },
+      { label: "backup storage per copy", value: "~5 PB" },
+      { label: "restore rate for a 15 minute RTO", value: "556 GB/s" },
+      { label: "automated failover time", value: "~3 minutes" },
     ],
     failures: [
-      { what: "Old primary comes back during a failover", fix: "Revoke its IAM writes and block traffic before `pg_promote()`, and reject any write carrying an older epoch." },
-      { what: "A corrupt backup is found only during a real disaster", fix: "Restore into an isolated VPC, check row counts within 0.1% and table checksums, and time it against the RTO." },
-      { what: "Ransomware encrypts live systems and the backups", fix: "Object Lock COMPLIANCE mode, backups in a separate AWS account, MFA delete, and backup keys held in another account." },
+      { what: "Old primary comes back during a failover", fix: "Fence it before `pg_promote()` and reject any write carrying an older epoch." },
+      { what: "A corrupt backup is found only during a real disaster", fix: "Restore into an isolated VPC weekly, check row counts and table checksums, and time it against the RTO." },
+      { what: "Ransomware encrypts live systems and the backups", fix: "Object Lock COMPLIANCE mode, backups in a separate AWS account, break-glass deletion with MFA, and separate KMS keys." },
     ],
     followUps: [
       "Change volume grows 10x and the hourly job overruns its interval. What do you change?",
@@ -190,63 +208,71 @@ export const content: ProblemContent = {
     "slug": "97-backup-disaster-recovery",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "Define RPO/RTO per tier. Full weekly + hourly incremental. 3-2-1 backup rule.",
-      "arch50": "500 TB production data, 25 TB/day incremental, ~5 PB backup storage with dedup.",
-      "arch75": "Cross-region replication, automated failover, quarterly DR drills, 15-min RTO."
+      "arch25": "Define RPO and RTO per tier. Weekly full plus hourly incremental plus WAL for PITR. Promote a standby to meet the RTO, and use immutable cross-region backups for everything else.",
+      "arch50": "500 TB production data, 25 TB/day change, 200 TB compressed full, about 5 PB of retained backups per copy, and 556 GB/s as the proof that backups cannot meet a 15 minute RTO.",
+      "arch75": "Add fencing and epochs for split-brain, a 3 minute automated failover timeline, three restore-test cadences, Object Lock in a separate account, crypto-shredding for erasure, and a precise answer to what breaks first at 10x."
     },
     "preamble": {
-      "prompt": "Design a backup and disaster recovery system for 500 TB of production data with hourly incremental backups (25 TB/day change rate), 15-minute RTO, and ~5 PB total backup storage across hot/warm/cold tiers.",
+      "prompt": "Design backup and disaster recovery for 500 TB of production data that changes 5% per day (25 TB/day), with hourly incrementals, per-tier RPO and RTO (Tier 1 payments RPO about 0 and RTO 5 minutes, analytics RPO 1 hour and RTO 4 hours), and about 5 PB of retained backups across hot, warm and cold storage.",
       "clarifyingQuestions": [
-        { "question": "RPO and RTO per service tier: payments vs analytics?", "why": "Payments: RPO 0, RTO 5 min. Analytics: RPO 1 hour, RTO 4 hours. Drives cost." },
-        { "question": "Backup to same region or cross-region by default?", "why": "Regional failure destroys same-region backups; cross-region adds egress cost." },
-        { "question": "Restore testing frequency: automated or manual DR drills?", "why": "Untested backups are Schrödinger's backups; quarterly drills catch silent corruption." },
-        { "question": "Deduplication and compression for 5 PB storage?", "why": "500 TB full x weekly + 25 TB/day incremental without dedup exceeds 10 PB quickly." }
+        { "question": "What RPO and RTO does each service tier need, and how much data is in each?", "why": "The tiers decide the cost. Payments need synchronous replication (RPO about 0), orders can use async replication (RPO about 1 minute), and analytics can live on hourly backups (RPO 1 hour). The data split decides how large each standby has to be." },
+        { "question": "What are we protecting against: a lost region, a lost disk, or a bad write and ransomware?", "why": "Replication protects against the first two but copies a bad write immediately. Only immutable, versioned backups with PITR protect against deletes and corruption, so the answer decides whether we need both." },
+        { "question": "Must the 15 minute RTO hold for a full 500 TB, or only for critical services?", "why": "Rebuilding 500 TB in 15 minutes needs 556 GB/s, which no restore path delivers, so the RTO has to be met by promoting a standby for the critical tiers only." },
+        { "question": "How long must backups be kept, and do erasure requests apply to them?", "why": "Seven year retention drives the cold-tier storage math, and GDPR erasure against immutable backups forces crypto-shredding." }
       ],
       "inScope": [
-        "RPO/RTO definitions",
-        "Incremental backups",
-        "Cross-region replication",
-        "Failover orchestration",
-        "DR drills",
-        "Capacity estimation with shown math"
+        "Per-tier RPO and RTO and the replication mode for each",
+        "Full, incremental and WAL-based PITR backups",
+        "Hot, warm and cold retention with lifecycle policies",
+        "Cross-region copies and automated failover with fencing",
+        "Immutable backups, restore testing and DR game days",
+        "Crypto-shredding for the right to erasure"
       ],
       "outOfScope": [
-        "Detailed frontend/UI pixel implementation",
-        "Org structure, staffing, and hiring plan"
+        "Application-level high availability inside one region",
+        "Choosing a commercial backup product",
+        "Organization structure, staffing and hiring plan"
       ],
       "assumptions": [
-        "Clarify scale (DAU, QPS, data volume) for backup disaster recovery in the first 5 minutes",
-        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
-        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+        "500 TB of production data split into Tier 1 payments (25 TB), Tier 2 orders and user data (175 TB), and Tier 3 analytics (300 TB)",
+        "5% daily change gives 25 TB/day, about 1 TB per hour raw and about 0.4 TB compressed, with 2.5x compression (a 500 TB full becomes 200 TB)",
+        "Retention is 30 days hot, monthly fulls to 1 year warm, and yearly fulls to 7 years cold, which is about 4.5 PB or about 5 PB per copy, so about 10 PB across two regions",
+        "The primary region is us-east-1 and the DR region is us-west-2, with S3 cross-region replication for backups",
+        "Planning RPO and RTO per tier: Tier 1 about 0 and 5 minutes, Tier 2 about 1 minute (at most 1 hour) and 15 minutes, Tier 3 1 hour and 4 hours"
       ]
     },
     "probes": [
-      { "question": "How would you design RPO/RTO definitions?", "answer": "Invariant: each service tier has explicit recovery targets. Tier 1 (payments): RPO 0 (sync replication), RTO 5 min. Tier 2 (orders and user data): RPO about 1 minute with async replication and WAL shipping every minute, and never more than 1 hour because the hourly incrementals are the backstop, RTO 15 min. Tier 3 (analytics): RPO 1 hour from hourly backups with no replication, RTO 4 hours. Document in service catalog. 500 TB production data across tiers. DR runbook per tier with automated steps.", "level": "senior" },
-      { "question": "How would you design incremental backups?", "answer": "Invariant: backups alone never lose more than 1 hour of data for Tier 2 or Tier 3. Full backup weekly (500 TB compressed to ~200 TB). Incremental hourly (25 TB/day change rate = ~1 TB/hour compressed). Block-level dedup reduces storage 3-5x. Retention: 30 days hot, 1 year warm, 7 years cold. Total ~5 PB with dedup. Verify backup integrity via checksum on write.", "level": "senior" },
-      { "question": "How would you design cross-region replication?", "answer": "Invariant: a regional disaster never loses more data than each tier's RPO allows. Tier 1 replicates synchronously to the secondary region, so its RPO is about zero, at the cost of one inter-region round trip (about 20 to 100 ms) on every write. Tier 2 replicates asynchronously, so its RPO equals the replication lag at the moment of failure, up to about a minute with WAL shipping every minute, and the hourly incrementals cap the loss at 1 hour even if the replica is lost too. Tier 3 has no replication and relies on hourly backups copied to the secondary region, so its RPO is 1 hour. Alert when replication lag approaches the RPO. 3-2-1 rule: 3 copies, 2 media types, 1 offsite. Cross-region backup storage in separate cloud region. Restore throughput: 556 GB/sec needed for 15-min RTO on 500 TB.", "level": "senior" },
-      { "question": "How would you design failover orchestration?", "answer": "Invariant: failover completes within RTO without manual steps for Tier 1. Automated: health check failure → promote read replica → update DNS (Route 53 failover) → notify on-call. Runbook for Tier 2/3 with manual approval gate. Chaos engineering validates quarterly. DNS TTL 60s for fast cutover. Test failover monthly in staging.", "level": "staff" },
-      { "question": "How would you design DR drills?", "answer": "Invariant: backups are verified restorable, not just created. Quarterly full restore drill: pick random backup → restore to isolated environment → run smoke tests → measure actual RTO. Monthly incremental restore test. Document gaps between expected and actual RTO. Game day: simulate regional failure with traffic shift. Alert if drill RTO exceeds SLO.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Backup window exceeds interval: 25 TB/day incremental becomes 250 TB/day, so hourly backup takes > 1 hour, missing RPO. Mitigation: parallelize backup streams, incremental forever (no full after initial), snapshot-based backup (EBS and PD snapshots). Alert on backup duration > 80% of interval.", "level": "senior" }
+      { "question": "Your CTO says everything needs zero data loss and a 5 minute RTO. How do you respond?", "answer": "I would split the 500 TB into tiers with a cost per tier. Tier 1 (payments, 25 TB) gets synchronous replication for RPO about 0, which adds one inter-region round trip (roughly 20 to 100 ms) to every write, and a hot standby for a 5 minute RTO. Tier 2 (orders and user data, 175 TB) gets async replication plus WAL archived at least every 60 seconds, so its RPO equals the replication lag (about 1 minute normally, at most 1 hour from the hourly incrementals) and its RTO is 15 minutes on a warm standby. Tier 3 (analytics, 300 TB) uses hourly backups with RPO 1 hour and RTO 4 hours. Applying Tier 1 to all 500 TB would multiply the infrastructure bill and slow every write, and the failure mode of Tier 1 is that writes block if the DR site is unreachable.", "level": "senior" },
+      { "question": "Show the math for 25 TB per day, hourly incrementals and about 5 PB of storage.", "answer": "A 5% daily change on 500 TB is 25 TB per day, about 1 TB per hour raw and about 0.4 TB compressed at 2.5x. A weekly full compresses to 200 TB. Hot storage for 30 days holds 4 fulls (800 TB) plus 30 days of compressed incrementals (300 TB), which is 1.1 PB. Warm holds 11 monthly fulls (2.2 PB) and cold holds 6 yearly fulls (1.2 PB), so the total is about 4.5 PB, or about 5 PB per copy and about 10 PB across two regions. This is before dedup, so block-level dedup and incremental-forever chains are the headroom. The risk is that retained history dominates the bill, not daily change, so lifecycle rules matter more than backup speed.", "level": "senior" },
+      { "question": "Why can't you just restore from backup to meet a 15 minute RTO?", "answer": "Rebuilding 500 TB in 15 minutes (900 seconds) needs 556 GB per second, and even the 200 TB compressed copy needs about 222 GB per second, which is far beyond any network or storage restore path. Even a single 25 TB Tier 1 restore in 5 minutes needs about 83 GB per second. So the RTO is met by promoting an already-replicated standby, and backups answer different questions: recover from deletion, corruption or ransomware, and rewind to an exact timestamp. The trade-off is cost, because a warm standby pays for idle capacity, and the failure mode is that a standby replicates bad writes, which is why we keep PITR backups as well.", "level": "staff" },
+      { "question": "How does each tier replicate to the DR region, and what does each mode lose?", "answer": "Tier 1 replicates synchronously, so a commit is acknowledged only after the DR site confirms it and RPO is about 0, at the cost of one inter-region round trip per write and blocked writes if the DR link fails. Tier 2 replicates asynchronously, so RPO equals the replication lag at the instant of failure, and we alert when lag nears the RPO. Backups copy through S3 replication, which is also asynchronous, so the DR region's backup copy can trail by minutes. Tier 3 has no replica and relies on hourly backups copied to the DR region, which gives RPO 1 hour. Cross-region transfer is about 39 TB per day, or about 450 MB per second, which sets the link capacity.", "level": "senior" },
+      { "question": "Walk through an automated failover for Tier 2 and what can go wrong.", "answer": "Probes run every 10 seconds from several vantage points, and three consecutive failures at T=30s declare the region down. Then on-call is paged (T=35s), the old primary is fenced (T=40s), the DR replica is promoted with pg_promote (T=45s), service discovery is updated (T=50s), the fleet scales to full capacity (T=55s), and DNS flips with a 60 second TTL (T=60s). Traffic flows by about T=120s, smoke tests pass by T=150s, and DR is declared active at T=180s, so the RTO is about 3 minutes. The key rule is to fence before promoting, because an old primary that returns would cause split-brain. Because the failed region cannot be reached, fencing must run from a control plane outside it, and a stalled step is why we require a human gate for Tier 3 only.", "level": "staff" },
+      { "question": "How do you prevent split-brain, and how do you fail back afterwards?", "answer": "Combine fencing (revoke the old primary's credentials and block its endpoints before promotion), a witness node in a third region so that a partitioned region cannot promote itself with 2 of 3 agreeing, a 30 second leader lease that the primary must renew or stop writing, and epoch numbers on every write so storage rejects an older epoch. Failback is a planned event. Rebuild the old primary as a replica of the DR site (with pg_rewind if timelines diverged), verify row counts and checksums, then switch over in a maintenance window. It usually takes hours depending on the data to resync. Rushing it risks losing the transactions that the DR site accepted during the outage.", "level": "staff" },
+      { "question": "How do you know the backups actually work?", "answer": "Test at three cadences. Weekly, an automated job restores a random recent backup (or sampled tables) into an isolated VPC, checks row counts within 0.1% and critical table checksums, runs smoke queries, times the restore against the RTO, and tears everything down. Monthly, a full PITR restore of one database to a chosen timestamp. Quarterly, a regional game day that fails a tier over with a real traffic shift. Each test updates last_restore_tested_at in the control plane, and an alert fires if any backup has gone unverified for longer than its interval. The failure mode this catches is silent corruption that only shows up during a real disaster.", "level": "senior" },
+      { "question": "Ransomware gets admin access to production. What protects the backups, and why isn't RAID or replication enough?", "answer": "RAID, erasure coding and replication protect against hardware and site failures, and they copy a delete or an encryption within seconds, so they are not backups. We use S3 Object Lock in COMPLIANCE mode, which blocks deletion even by root until retention expires (at least 30 days, matching each tier), backups replicated into a separate AWS account, separate KMS keys, and a break-glass role with MFA for any deletion. The trade-off is that mistakes are expensive too, since a wrongly locked backup cannot be removed early. The failure to name is a compromised backup account, so access to it is tightly limited and monitored.", "level": "senior" },
+      { "question": "A user invokes the right to erasure, but their data is in 7 years of immutable backups. What do you do?", "answer": "Use crypto-shredding. The application encrypts each user's sensitive fields with a per-user data key that is wrapped by a KMS key, so every backup contains ciphertext. On an erasure request we delete that user's key, and the data in all retained generations becomes unreadable without modifying a single backup object. The limit is that it covers only the encrypted fields, so identifying metadata must be encrypted or kept out of the backups. The trade-off is key management at scale, and the failure mode is deleting the wrong key or losing the key store itself, which is why key backups follow the same immutability rules.", "level": "staff" },
+      { "question": "What breaks first when change volume grows 10x?", "answer": "The backup window breaks first. Change grows from 25 TB per day to 250 TB per day, so an hourly incremental holds about 10 TB raw and must finish in under an hour, which needs about 3 GB per second out of the source systems and competes with production IO. Mitigations are parallel backup streams, snapshot-based incrementals (EBS and similar snapshots are incremental by design), incremental-forever chains, and replica-based backups so production is not read. Alert when a backup takes more than 80% of its interval. The second problem is restore time, which grows with the chain length, so we add periodic synthetic fulls and keep re-measuring the restore against the RTO.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1: Basic backups", "description": "Nightly full backup to S3. Manual restore. No defined RPO/RTO.", "components": ["Nightly cron backup", "S3 storage", "Manual restore runbook"], "trigger": "Compliance audit requires defined RPO/RTO" },
-      { "phase": "Phase 2: Tiered DR", "description": "Hourly incremental, tiered RPO/RTO, cross-region replication. Automated failover for Tier 1.", "components": ["Incremental backup pipeline", "Cross-region replication", "Automated failover", "Dedup storage"], "trigger": "Backup storage exceeds 5 PB or restore test fails" },
-      { "phase": "Phase 3: DR maturity", "description": "Quarterly DR drills, chaos engineering, 15-min RTO. 5 PB managed storage with lifecycle policies.", "components": ["DR drill automation", "Chaos engineering", "Lifecycle tiering (hot/warm/cold)", "Restore throughput optimization"], "trigger": "Regulatory requirement for proven recoverability" }
+      { "phase": "Phase 1: Nightly backups", "description": "A nightly full backup to S3 with a manual restore runbook and no stated RPO or RTO.", "components": ["Nightly cron backup", "S3 storage", "Manual restore runbook"], "trigger": "A compliance audit requires stated RPO and RTO." },
+      { "phase": "Phase 2: Tiered DR", "description": "Hourly incrementals, WAL archiving for PITR, per-tier replication, cross-region copies, and automated failover with fencing for Tier 1 and Tier 2.", "components": ["Incremental backup pipeline", "WAL archive", "Cross-region replication", "Automated failover", "Dedup storage"], "trigger": "Backup storage approaches 5 PB or a restore test fails." },
+      { "phase": "Phase 3: Proven recoverability", "description": "Weekly, monthly and quarterly restore tests, Object Lock in a separate account, crypto-shredding, and lifecycle tiering from hot to warm to cold.", "components": ["Restore-test automation", "Object Lock account", "Chaos game days", "Lifecycle tiering", "Crypto-shredding"], "trigger": "A regulator or customer requires proof of recoverability." }
     ],
     "operational": {
       "slos": [
-        { "metric": "Backup success rate", "target": "100% per scheduled run", "rationale": "Failed backup = unknown RPO for affected data" },
-        { "metric": "RTO (Tier 1 services)", "target": "< 5 minutes", "rationale": "Automated failover with DNS cutover" },
-        { "metric": "RPO (Tier 2 services)", "target": "< 1 hour worst case (about 1 minute with replication)", "rationale": "Hourly incremental backups bound the loss, and WAL shipping every minute normally does better" },
-        { "metric": "DR drill success rate", "target": "100% quarterly", "rationale": "Untested backups are liability" }
+        { "metric": "Backup freshness", "target": "Every scheduled run succeeds or pages within 15 minutes of its deadline", "rationale": "A missed backup silently widens the RPO of the affected data." },
+        { "metric": "RTO (Tier 1 services)", "target": "< 5 minutes", "rationale": "Only automated failover to a hot standby can meet it." },
+        { "metric": "RPO (Tier 2 services)", "target": "About 1 minute normally, at most 1 hour", "rationale": "WAL archiving and async replication normally keep it near the lag, and hourly incrementals bound the worst case." },
+        { "metric": "Restore test pass rate", "target": "100% of weekly, monthly and quarterly tests", "rationale": "A backup that fails a restore test is not a backup, so any failure is an incident." }
       ],
       "incidents": [
-        { "scenario": "Backup corruption discovered during drill", "detection": "Quarterly restore test fails checksum verification", "mitigation": "Fall back to previous backup generation; investigate corruption source; re-backup from live data immediately" },
-        { "scenario": "Regional failure requires full DR activation", "detection": "All health checks fail in primary region", "mitigation": "Execute automated failover runbook; promote cross-region replica; DNS cutover; validate data integrity before traffic" },
-        { "scenario": "Backup storage cost exceeds budget", "detection": "Storage growth rate > projection; 5 PB approaching 8 PB", "mitigation": "Enforce retention policy (delete beyond 7yr cold); increase dedup ratio; move warm tier to cheaper storage class" }
+        { "scenario": "Backup corruption found by a restore test", "detection": "The weekly restore fails a checksum or row-count check.", "mitigation": "Fall back to the previous generation, find the source of corruption, and take a new backup from live data immediately." },
+        { "scenario": "Regional failure requires full DR activation", "detection": "Probes from several vantage points fail for 30 seconds.", "mitigation": "Run the automated failover with fencing first, promote the DR replica, flip DNS, verify with smoke tests, and track data loss against each tier's RPO." },
+        { "scenario": "Backup storage cost exceeds budget", "detection": "Storage growth outpaces the projection and the total approaches 8 PB.", "mitigation": "Enforce retention expiry, raise dedup and compression, and move warm data to a cheaper storage class." },
+        { "scenario": "Ransomware encrypts production", "detection": "Mass object overwrites or an unexpected spike in change volume.", "mitigation": "Isolate affected systems, restore from the last clean locked backup using PITR, and rotate credentials and keys before reconnecting." }
       ],
-      "costDrivers": ["Backup storage (~5 PB with dedup and retention)", "Cross-region replication bandwidth", "Restore infrastructure (556 GB/sec for 15-min RTO)", "DR drill compute (quarterly full restore tests)"],
-      "multiRegion": "Backups replicated to secondary region by default (3-2-1 rule). Primary region failure: promote secondary. Backup storage in 3 regions for Tier 1. Restore always from nearest region copy."
+      "costDrivers": ["Backup storage (about 5 PB per copy, 10 PB across two regions)", "Cross-region transfer (about 39 TB per day)", "Standby infrastructure for Tier 1 and Tier 2", "Restore-test and game-day compute"],
+      "multiRegion": "Backups replicate to a second region by default (the 3-2-1 rule). Tier 1 and Tier 2 keep a standby in the DR region and promote it on failure, while Tier 3 restores from the DR region's backup copy. Restores read from the nearest healthy copy, and backup replication lag is monitored because it bounds the RPO of the last hour."
     }
   },
   title: "Design a Backup and Disaster Recovery System",
@@ -258,17 +284,16 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer to define RPO and RTO, because every backup tier flows from those two numbers. Confirm which data classes are critical (databases, object storage, config) and whether automated failover is in scope.</p>
+          <p>Start by asking the interviewer to define RPO (how much data we may lose) and RTO (how long we may be down), because every backup tier flows from those two numbers. Then confirm which data classes are critical (databases, object storage, configuration) and whether automated failover is in scope.</p>
           <ul>
-            <li><strong>Full backups</strong>: Complete copy of all data (databases, object storage, config)</li>
-            <li><strong>Incremental backups</strong>: Only changes since last backup</li>
-            <li><strong>Point-in-time recovery (PITR)</strong>: Restore to any second within retention window</li>
-            <li><strong>Cross-region replication</strong>: Backups stored in geographically separate region</li>
-            <li><strong>Backup scheduling</strong>: Configurable policies (hourly incremental, daily full, weekly archive)</li>
-            <li><strong>Restore testing</strong>: Automated periodic restore verification</li>
-            <li><strong>Multi-tier storage</strong>: Recent on fast storage, older on cold/archive</li>
-            <li><strong>RPO and RTO enforcement</strong></li>
-            <li><strong>Disaster recovery runbook</strong>: Automated failover to DR region</li>
+            <li><strong>Full backups</strong>: a complete copy of every data source, weekly</li>
+            <li><strong>Incremental backups</strong>: only the changes since the last backup, hourly</li>
+            <li><strong>Point-in-time recovery (PITR)</strong>: restore a database to any second inside the retention window</li>
+            <li><strong>Cross-region copies</strong>: backups and replicas in a geographically separate region</li>
+            <li><strong>Backup scheduling and retention</strong>: configurable policies per data source, with automatic aging from hot to warm to cold storage</li>
+            <li><strong>Restore testing</strong>: automated, periodic verification that backups really restore</li>
+            <li><strong>RPO and RTO enforcement</strong>: per-tier targets with alerts when they are at risk</li>
+            <li><strong>Disaster recovery runbook</strong>: automated failover to the DR region for the critical tiers</li>
           </ul>
         </>
       ),
@@ -279,14 +304,14 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>RPO and RTO are not merely bullet points; they represent the core operational contract your interviewer will stress-test. A 1-minute RPO rules out daily full backups alone, while a 15-minute RTO pushes you past backup-and-restore toward pilot light or warm standby architectures.</p>
+          <p>RPO and RTO are the operational contract the interviewer will stress-test. A 1 minute RPO rules out nightly backups alone, and a 15 minute RTO rules out restoring from backup, so it pushes you toward a warm standby that is promoted rather than rebuilt.</p>
           <ul>
-            <li><strong>RPO</strong>: &lt; 1 minute for critical data</li>
-            <li><strong>RTO</strong>: &lt; 15 minutes for critical services</li>
-            <li><strong>Durability</strong>: 11 nines for backup data</li>
-            <li><strong>Consistency</strong>: Backup must represent a consistent point-in-time snapshot</li>
-            <li><strong>Encryption</strong>: All backups encrypted; key management via KMS</li>
-            <li><strong>Compliance</strong>: Retention policies per regulation (GDPR)</li>
+            <li><strong>RPO</strong>: about 0 for Tier 1, about 1 minute for Tier 2 (never more than 1 hour), and 1 hour for Tier 3</li>
+            <li><strong>RTO</strong>: 5 minutes for Tier 1, 15 minutes for Tier 2, and 4 hours for Tier 3</li>
+            <li><strong>Durability</strong>: 11 nines for backup objects, which comes from erasure-coded object storage and not from RAID on one machine. See <Link prefetch={false} href="/system-design/core-concepts/22-raid-and-durability-basics" className="content-internal-link">RAID &amp; Durability Basics</Link> for why disk-level redundancy is not a backup.</li>
+            <li><strong>Consistency</strong>: a backup must represent one consistent point in time</li>
+            <li><strong>Encryption</strong>: all backups encrypted, with keys managed in KMS</li>
+            <li><strong>Compliance</strong>: retention per regulation, plus the right to erasure under GDPR</li>
           </ul>
         </>
       ),
@@ -297,8 +322,9 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Backup storage cost often exceeds production, so calculate incremental vs full backup math and factor in cross-region replication egress bandwidth. Retention tiers (hot to cold to glacier) maintain 11-nines durability without exhausting operational budgets.</p>
+          <p>Backup storage is often larger than production, so the retention arithmetic matters as much as the daily volume. The table assumes 500 TB of production data split into three tiers, and it counts compressed bytes for everything that is stored.</p>
           <CapacityTable rows={capacityRows} />
+          <p>Two conclusions drive the design. First, the 556 GB per second needed to rebuild all 500 TB in 15 minutes is far beyond any realistic restore path, so a 15 minute RTO can only be met by promoting a replica, and backups serve a different purpose. Second, retention rather than daily change dominates storage, because only 1.1 PB of the 4.5 PB covers the last 30 days and the rest is long-term history, which is why the tiering policy is part of the design.</p>
         </>
       ),
     },
@@ -308,21 +334,22 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <p>Walk the diagram top-down: production workloads emit change data, backup agents capture full and incremental snapshots, and object storage in a separate region holds the durable copies. The restore orchestrator replays WAL segments for point-in-time recovery when RPO demands sub-hour precision.</p>
-          <p>DR strategy tiers map directly to cost: backup-and-restore is the most economical with RTO measured in hours, whereas warm standby costs significantly more while achieving a 15-minute RTO. The tier table illustrates these trade-offs before diving into PITR mechanics.</p>
-          <p>Cross-region replication is non-negotiable for Tier 1 data because a regional disaster that destroys same-region backups defeats the purpose of disaster recovery.</p>
+          <p>Walk the diagram top-down. Production systems feed backup agents that take full and incremental snapshots and ship WAL. The copies land in object storage that is replicated to a second region, and a control plane schedules, monitors and tests it all. The DR region also holds a standby that can take over traffic.</p>
+          <p>The DR strategy tiers map directly to cost. Backup and restore is the cheapest and its RTO is measured in hours, while a warm standby costs much more and reaches about 15 minutes. The table below shows these trade-offs before we go deeper into PITR.</p>
+          <p>Cross-region copies are non-negotiable for Tier 1 and Tier 2 data, because a regional disaster that also destroys the same-region backups defeats the purpose of disaster recovery.</p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Ask for RPO and RTO per service tier before drawing components, because payments at RPO 0 require synchronous replication whereas analytics at RPO 1 hour can leverage hourly incrementals.</p>
+            <p className="text-sm mt-1">Ask for RPO and RTO per service tier before drawing components. Payments at RPO 0 require synchronous replication, whereas analytics at RPO 1 hour can live on hourly incrementals.</p>
           </div>
           <section>
             <h3>DR Strategy Tiers</h3>
+            <p>These four strategies are the standard ladder from the AWS disaster recovery guidance. The figures are planning anchors that we confirm in drills, and one product can mix strategies across its tiers.</p>
             <ContentTable headers={["Strategy", "RPO", "RTO", "Cost", "Description"]} rows={[
-              { strategy: "Backup & Restore", rpo: "Hours", rto: "Hours", cost: "$", desc: "Restore from S3 on demand" },
-              { strategy: "Pilot Light", rpo: "Minutes", rto: "30 min", cost: "$$", desc: "Minimal infra, scale on failover" },
-              { strategy: "Warm Standby", rpo: "Seconds", rto: "15 min", cost: "$$$", desc: "Reduced capacity, always running" },
-              { strategy: "Active-Active", rpo: "0", rto: "~0", cost: "$$$$", desc: "Both regions serve traffic" },
+              { Strategy: "Backup & Restore", RPO: "Hours", RTO: "Hours", Cost: "$", Description: "Restore from S3 on demand" },
+              { Strategy: "Pilot Light", RPO: "Minutes", RTO: "30 min", Cost: "$$", Description: "Minimal infra, scale on failover" },
+              { Strategy: "Warm Standby", RPO: "Seconds", RTO: "15 min", Cost: "$$$", Description: "Reduced capacity, always running" },
+              { Strategy: "Active-Active", RPO: "0", RTO: "~0", Cost: "$$$$", Description: "Both regions serve traffic" },
             ]} />
           </section>
         </div>
@@ -334,32 +361,32 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Point-in-time recovery (PITR) is a core deep-dive topic: combining base backups with continuous WAL replay delivers second-level precision. Pair it with backup consistency guarantees to defend restore correctness under concurrent writes.</p>
+          <p>Point-in-time recovery is the core deep dive, because it turns a base backup plus a log stream into second-level precision. Pair it with a consistency guarantee so that the restored data is trustworthy.</p>
           <section>
             <h3>PITR (Point-in-Time Recovery) for PostgreSQL</h3>
-            <p>Base backups combine with continuous write-ahead log replay to provide second-level recovery precision without storing every intermediate state.</p>
-            <p>Base backups are captured via <code>pg_basebackup</code> alongside continuous WAL archiving to S3. To restore, the system deploys the latest base snapshot taken prior to the target time, then replays WAL segments up to the exact transaction timestamp.</p>
+            <p>Base backups combine with continuous write-ahead log (WAL) archiving to give second-level recovery without storing every intermediate state. For the log mechanics, see <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Logging (WAL)</Link>.</p>
+            <p>Base backups are taken with <code>pg_basebackup</code> while WAL segments are archived to S3 continuously. Setting <code>archive_timeout</code> to 60 seconds forces a segment switch at least once a minute, so even an idle database ships its log, and the archived loss window stays near 1 minute. To restore, the system deploys the latest base backup taken before the target time and replays WAL segments up to the exact transaction timestamp.</p>
           </section>
 
           <section>
             <h3>Backup Consistency</h3>
-            <p>Backup consistency determines whether your restore is trustworthy: crash-consistent snapshots are fast but require WAL replay, while application-quiesced backups are slower but ensure clean states.</p>
-            <p>Consistency options range from database-native serializable dumps and filesystem-level frozen LVM snapshots to cloud block volume snapshots and application-level write quiescing.</p>
+            <p>Consistency decides whether a restore is trustworthy. Crash-consistent snapshots are fast but need WAL replay on restore, while application-quiesced backups are slower but start clean.</p>
+            <p>The options range from database-native dumps and filesystem snapshots (such as LVM) to cloud block-volume snapshots and application-level write quiescing. Across several databases, a coordinated snapshot is rarely free, so we usually accept a small inconsistency window and reconcile it after the restore.</p>
           </section>
 
           <section>
             <h3>Backup Layout (S3)</h3>
-            <p>S3 key layout structures restore throughput and lifecycle tiering, placing hot backups on fast tiers for rapid restore while transitioning older archives to cold storage for long-term compliance.</p>
+            <p>The S3 key layout shapes restore throughput and lifecycle tiering. Hot backups stay on fast storage for quick restores, and older generations move to cold classes for compliance retention. Lifecycle rules do the moving, which fits S3&apos;s 30 day minimum before a transition to Standard-IA.</p>
             <CodeBlock language="text" code={`s3://backups/
 +-- postgresql/
-¦   +-- 2026-03-14/
-¦   ¦   +-- full/base.tar.gz.enc           (weekly full backup)
-¦   ¦   +-- wal/000000010000001A000000FF   (continuous WAL archive)
-¦   ¦   +-- manifest.json
+|   +-- 2026-03-14/
+|   |   +-- full/base.tar.gz.enc           (weekly full backup)
+|   |   +-- wal/000000010000001A000000FF   (continuous WAL archive)
+|   |   +-- manifest.json
 +-- cassandra/
-¦   +-- keyspace_orders/sstable-*.gz
+|   +-- keyspace_orders/sstable-*.gz
 +-- redis/
-¦   +-- rdb-snapshot.rdb.enc
+|   +-- rdb-snapshot.rdb.enc
 +-- config/
     +-- etcd-snapshot.db`} />
           </section>
@@ -372,14 +399,14 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Backup control-plane APIs are operator-facing rather than user-facing, governing triggers, statuses, restores, and manual failovers. Emphasize that restoration is a complex operation rehearsed quarterly rather than a casual one-click task.</p>
+          <p>The backup control-plane APIs are operator-facing rather than user-facing. They govern triggers, statuses, restores and manual failovers. Restoration is a rehearsed operation and not a casual one-click task, so the restore and failover calls require an authorized operator and write an audit record.</p>
           <section>
-            <CodeBlock language="http" code={`POST /api/backups/trigger        → Trigger manual backup {source, type}
-GET  /api/backups                → List backups with status
-GET  /api/backups/{id}/status    → Backup job status
-POST /api/restore                → Initiate restore {backup_id, target}
-POST /api/dr/failover            → Initiate DR failover (manual trigger)
-GET  /api/dr/status              → DR region health, replication lag`} />
+            <CodeBlock language="http" code={`POST /api/backups/trigger        -> Trigger manual backup {source, type}
+GET  /api/backups                -> List backups with status
+GET  /api/backups/{id}/status    -> Backup job status
+POST /api/restore                -> Initiate restore {backup_id, target, restore_point}
+POST /api/dr/failover            -> Initiate DR failover (manual trigger)
+GET  /api/dr/status              -> DR region health, replication lag`} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -396,6 +423,7 @@ GET  /api/dr/status              → DR region health, replication lag`} />
         <div className="stack-md">
           <section>
             <h3>PostgreSQL (Backup Metadata: Control Plane)</h3>
+            <p>The control plane records every backup and restore, so that it can prove RPO compliance, enforce retention and show when each backup was last verified by a real restore.</p>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
         </div>
@@ -408,22 +436,38 @@ GET  /api/dr/status              → DR region health, replication lag`} />
       content: (
         <div className="stack-md">
           <section>
+            <h3>Which Layer Protects Against What</h3>
+            <p>Durability comes in layers, and each layer covers a different failure. Candidates often stop at RAID or replication, but neither protects against a deleted table or ransomware. Only an independent, immutable backup does.</p>
+            <ContentTable headers={["Layer", "Protects against", "Does not protect against"]} rows={[
+              { Layer: "RAID or erasure coding", "Protects against": "A failed disk or a failed node inside a data center", "Does not protect against": "Deletes, corruption, ransomware and a lost site" },
+              { Layer: "Synchronous replica in another zone", "Protects against": "A failed machine or zone with no data loss", "Does not protect against": "Bad writes, which replicate instantly" },
+              { Layer: "Asynchronous cross-region replica", "Protects against": "A lost region, with RPO equal to replication lag", "Does not protect against": "Bad writes and corruption, which also replicate" },
+              { Layer: "Immutable, versioned backups with PITR", "Protects against": "Deletes, corruption and ransomware, back to an exact second", "Does not protect against": "Fast failover, because restore takes hours" },
+            ]} />
+            <p>For the mechanics, see <Link prefetch={false} href="/system-design/core-concepts/22-raid-and-durability-basics" className="content-internal-link">RAID &amp; Durability Basics</Link>, which explains why object stores use erasure coding instead of mirroring, and <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3)</Link> for how that gives 11 nines on the backup objects themselves. For leader promotion, see <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, &amp; Leader Election</Link>, and for the regional picture see <Link prefetch={false} href="/system-design/core-concepts/38-multi-region-and-disaster-recovery" className="content-internal-link">Multi-Region Architecture and Disaster Recovery</Link>.</p>
+          </section>
+
+          <section>
             <h3>Automated Failover Runbook</h3>
+            <p>This timeline is the RTO budget for Tier 1 and Tier 2 with a warm standby. It lasts about 3 minutes, and the worst delay is DNS clients that cache the old record.</p>
             <CodeBlock language="text" code={automatedFailover} />
           </section>
 
           <section>
             <h3>Restore Testing</h3>
+            <p>A backup that has never been restored is only a hope. We test at three cadences so that each failure mode is covered: weekly automated checks, monthly PITR restores, and quarterly regional game days.</p>
             <CodeBlock language="text" code={restoreTesting} />
           </section>
 
           <section>
             <h3>Immutable Backups (Ransomware Protection)</h3>
+            <p>Ransomware that gets admin access will try to delete or encrypt backups first, so backups need protection that even an administrator cannot lift.</p>
             <CodeBlock language="text" code={immutableBackups} />
           </section>
 
           <section>
             <h3>Crypto-Shredding (GDPR Right to Erasure from Backups)</h3>
+            <p>Immutable backups cannot be edited, so erasure requests are met by destroying the key instead of rewriting the backups.</p>
             <CodeBlock language="text" code={cryptoshredding} />
           </section>
         </div>
@@ -436,11 +480,11 @@ GET  /api/dr/status              → DR region health, replication lag`} />
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Cost optimization</strong>: Dedup + compression + lifecycle policies reduce storage 5-10x</li>
-            <li><strong>Chaos engineering</strong>: Regularly test DR failover (GameDay exercises)</li>
-            <li><strong>Multi-database consistency</strong>: Coordinated snapshot across systems (or accept small inconsistency window)</li>
-            <li><strong>Backup bandwidth</strong>: Use incremental + local snapshot + async replication</li>
-            <li><strong>Monitoring</strong>: Track backup success rate, size trends, replication lag, last successful restore test date</li>
+            <li><strong>Cost optimization</strong>: compression, block-level dedup and lifecycle policies keep the retained history near 5 PB and not several times that</li>
+            <li><strong>Chaos engineering</strong>: run regular failover game days to find the steps that only work on paper</li>
+            <li><strong>Multi-database consistency</strong>: use a coordinated snapshot across systems, or accept a small inconsistency window and document it</li>
+            <li><strong>Backup bandwidth</strong>: use incrementals, local snapshots and asynchronous replication, so production disks are not saturated</li>
+            <li><strong>Monitoring</strong>: track backup success rate, size trends, replication lag and the date of the last successful restore test</li>
           </ul>
           <section>
             <h3>Interview Walkthrough</h3>
@@ -448,20 +492,20 @@ GET  /api/dr/status              → DR region health, replication lag`} />
 
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip the arch50 and arch75 depth unless the interviewer pushes for staff level.</p>
                 <ul className="minute-cut-list">
-                  <li>RPO/RTO per tier (8 min)</li>
-                  <li>Full weekly + hourly incremental (9 min)</li>
-                  <li>3-2-1 backup rule (8 min)</li>
+                  <li>RPO and RTO per tier (8 min)</li>
+                  <li>Full weekly, hourly incremental, and WAL for PITR (9 min)</li>
+                  <li>3-2-1 rule, immutability and restore tests (8 min)</li>
                 </ul>
               </li>
               <li>Start by defining RPO (maximum acceptable data loss) and RTO (maximum acceptable downtime), because every architectural choice flows from these two numbers.</li>
-              <li>Apply the 3-2-1 backup rule (3 copies, 2 media types, 1 offsite): immutable and object-lock backups protect against ransomware that encrypts live systems.</li>
-              <li>Incremental backups and log archiving for databases: schedule full snapshots weekly, incrementals daily, and continuous log shipping for point-in-time recovery.</li>
-              <li>Active-passive DR with documented failover runbooks: execute DNS and load balancer switches, promote replicas, and validate data integrity before accepting traffic.</li>
-              <li>Quarterly restore tests are non-negotiable, because a backup never tested is a backup you cannot trust during an actual outage.</li>
-              <li>Crypto-shredding for GDPR: encrypt sensitive data with per-user keys and destroy keys upon erasure requests, rendering backup records cryptographically unreadable without rewriting storage archives.</li>
-              <li>Common pitfall: backing up without ever performing a full restore test, discovering corrupted or incomplete backups only during an active disaster.</li>
+              <li>Apply the 3-2-1 rule (3 copies, 2 media types, 1 offsite). Immutable, object-locked backups in a separate account protect against ransomware that encrypts live systems.</li>
+              <li>Schedule a weekly full, hourly incrementals and continuous WAL archiving for point-in-time recovery.</li>
+              <li>Meet the 15 minute RTO by promoting a warm standby with a documented runbook. State that backups cannot meet it, because 500 TB in 15 minutes needs 556 GB per second.</li>
+              <li>Restore tests are non-negotiable, because a backup never tested is a backup you cannot trust during an outage.</li>
+              <li>Use crypto-shredding for GDPR. Encrypt sensitive data with per-user keys and destroy the key on an erasure request, which makes every retained backup unreadable without rewriting it.</li>
+              <li>Common pitfall: backing up without ever doing a full restore test, and discovering corrupted or incomplete backups only during a real disaster.</li>
             </ul>
           </section>
         </div>
@@ -475,21 +519,24 @@ GET  /api/dr/status              → DR region health, replication lag`} />
         <div className="stack-md">
           <section>
             <h3>RPO vs RTO: The Fundamental Trade-off</h3>
+            <p>RPO is set by how data is copied, and RTO is set by how much infrastructure is waiting. Each step down in either one costs more, so we choose the cheapest option that meets each tier.</p>
             <CodeBlock language="text" code={rpoVsRto} />
           </section>
 
           <section>
             <h3>Split-Brain Prevention During Failover</h3>
+            <p>Split-brain means two nodes both believe they are the primary and accept writes. Several mechanisms exist, and a robust design uses more than one.</p>
             <CodeBlock language="text" code={splitBrainPrevention} />
           </section>
 
           <section>
             <h3>Failback: Returning to Primary After DR</h3>
-            <p>Step 1: Rebuild the primary as a replica. Step 2: Validate integrity through row counts and checksums. Step 3: Execute planned failover during a maintenance window. Step 4: Resume post-failback monitoring. Failback duration typically requires 2 to 12 hours depending on total data volume. Rushing failback without full synchronization risks losing transactions processed on the DR site during the outage.</p>
+            <p>Failback is a planned event and not an emergency. First rebuild the old primary as a replica of the DR site, using <code>pg_rewind</code> when timelines diverged or a fresh base backup if not. Then validate integrity through row counts and checksums, and execute a planned switchover in a maintenance window. Finally, keep monitoring closely after the switch. The duration depends on the data volume to resync and typically takes hours. Rushing failback without full synchronization risks losing the transactions that the DR site accepted during the outage.</p>
           </section>
 
           <section>
             <h3>Active-Active Multi-Region</h3>
+            <p>Active-active removes the cutover, but every region now accepts writes, so concurrent updates need a conflict rule.</p>
             <CodeBlock language="text" code={activeActive} />
           </section>
         </div>

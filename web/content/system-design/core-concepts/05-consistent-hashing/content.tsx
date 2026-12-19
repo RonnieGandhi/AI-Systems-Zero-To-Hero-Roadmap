@@ -11,27 +11,27 @@ const tableVnodes = [
   {
     "vnodes": "Low (10 vNodes)",
     "distribution": "Uneven (Hotspots likely)",
-    "memory": "Minimal (< 1 KB per server)",
-    "rebalance": "Ultra-fast"
+    "memory": "Minimal (well under 1 KB per server)",
+    "rebalance": "Few, large ranges move per change"
   },
   {
     "vnodes": "Optimal (100–200 vNodes)",
-    "distribution": "Near-Uniform (Skew < 5%)",
+    "distribution": "Near-Uniform (std dev about 7 to 10%)",
     "memory": "Small (A few KB per server)",
     "rebalance": "Highly manageable"
   },
   {
     "vnodes": "High (500+ vNodes)",
-    "distribution": "Flawlessly Uniform",
-    "memory": "Larger (Megabytes at scale)",
-    "rebalance": "Slower update times"
+    "distribution": "Tighter (std dev about 4% at 500, shrinking as 1/sqrt(V))",
+    "memory": "Larger (megabytes across a ring of thousands of servers)",
+    "rebalance": "Many small ranges move, so ring updates take longer"
   }
 ];
 
 const tableTradeoffs = [
   {
-    "benefit": "**Elastic Scaling** (adding or removing a node only remaps 1/N of total keys)",
-    "cost": "**Memory Lookup Overhead** (must traverse a sorted hash ring array in O(log S) time)"
+    "benefit": "**Elastic Scaling** (adding or removing a node only remaps about 1/N of total keys)",
+    "cost": "**Memory Lookup Overhead** (must traverse a sorted hash ring array in O(log V) time, where V is the total number of virtual nodes)"
   },
   {
     "benefit": "**Load Balancing via vNodes** (distributes keys uniformly even with low physical server counts)",
@@ -49,8 +49,8 @@ const tableUsage = [
     "usage": "Directing user chat sockets statefully to the exact same gateway server with minimum disconnects"
   },
   {
-    "problem": "DynamoDB / Cassandra Sharding",
-    "usage": "Deciding which database partition owns which primary key hash clockwise"
+    "problem": "Dynamo-style Stores (Cassandra, Riak)",
+    "usage": "Deciding which node owns which primary key hash clockwise on a token ring, as in the original Dynamo paper"
   }
 ];
 
@@ -94,7 +94,7 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⭕ The Shared Ring Space</p>
-              <p className="text-xs mt-1">Map both physical servers and keys onto the exact same circular hash ring (from 0 to 2^64 - 1).</p>
+              <p className="text-xs mt-1">Map both physical servers and keys onto the exact same circular hash ring (from 0 to 2^64 minus 1).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🧭 Clockwise Ownership</p>
@@ -102,7 +102,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🎭 Virtual Node Spans</p>
-              <p className="text-xs mt-1">Deploy 100-200 virtual points per physical machine to distribute keys uniformly across the ring.</p>
+              <p className="text-xs mt-1">Deploy 100-200 virtual points per physical machine to even out key distribution across the ring (load std dev falls roughly as 1/sqrt(V)).</p>
             </div>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
@@ -151,7 +151,7 @@ export const content: ConceptContent = {
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">When they ask what happens scaling from 10 to 11 nodes with modulo, draw the ring and say "about 1/11 of keys move." Then mention vNodes and hot-key mitigation, because the ring alone does not solve celebrity traffic.</p>
+            <p className="text-sm mt-1">When they ask what happens scaling from 10 to 11 nodes with modulo, say that modulo remaps about 10/11 (roughly 91%) of keys, then draw the ring and say only about 1/11 of keys move. Then mention vNodes and hot-key mitigation, because the ring alone does not solve celebrity traffic.</p>
           </div>
         </div>
       )
@@ -191,7 +191,7 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Consistent hashing does not eliminate hot keys or rebalance I/O, so we volunteer these mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🔥 Hot Key on One Ring Segment</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Even with uniform vNodes, a single hot key (e.g. <code>celebrity_tweet_100</code>) can concentrate all its traffic on one broker.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Even with uniform vNodes, a single hot key (e.g. <code>celebrity_tweet_100</code>) can concentrate all its traffic on one node.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Local caches on the hot path, or replicate the key under salted suffixes so reads spread across multiple ring positions.</p>
           </div>
 
@@ -224,7 +224,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Consistent Hashing When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>You are designing dynamic distributed key-value stores (e.g. Cassandra, DynamoDB).</li>
+              <li>You are designing dynamic distributed key-value stores (e.g. Cassandra, Riak, or anything modeled on the Dynamo paper).</li>
               <li>You must scale stateless or stateful websocket gateway arrays behind reverse proxies.</li>
               <li>You want to dynamically scale distributed cache node clusters without completely invalidating current entries.</li>
             </ul>
@@ -260,8 +260,8 @@ export const content: ConceptContent = {
             <li>If no vNode hash is greater than h, wrap around and select the first element in the array (index 0).</li>
           </ol>
           <h3>Non-Cryptographic Hashing Efficiency</h3>
-          <p className="text-sm">Never use heavy cryptographic hash functions like SHA-256 or MD5 for key routing on the ring. Consistent hashing is CPU bound. Production systems select ultra-fast, high-distribution non-cryptographic hashes like **Murmur3** or **xxHash** to execute routing lookups in under 10 nanoseconds.</p>
-          <p className="text-sm">**Rendezvous (Highest-Random-Weight) hashing** is an alternative when you want minimal key movement without maintaining a sorted ring: score each server as <code>hash(server, key)</code> and pick the highest score. Lookup is O(N) across servers but much simpler than vNode ring maintenance, which makes it common in small-to-medium cache clusters.</p>
+          <p className="text-sm">Key routing does not need cryptographic strength, only a well-mixed, fast hash. Some older clients (Libketama uses MD5) pay for a heavier hash, but modern systems favor non-cryptographic hashes like <strong>Murmur3</strong> (Cassandra&apos;s default partitioner) or <strong>xxHash</strong>, which keep the per-request hash cost tiny compared with the network hop.</p>
+          <p className="text-sm"><strong>Rendezvous (Highest-Random-Weight) hashing</strong> is an alternative when you want minimal key movement without maintaining a sorted ring: score each server as <code>hash(server, key)</code> and pick the highest score. Lookup is O(N) across servers but much simpler than vNode ring maintenance, which makes it common in small-to-medium cache clusters.</p>
         </div>
       )
     }

@@ -566,14 +566,53 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Value Object", where: "`Card` holds an immutable `Rank` and `Suit`, so it is safe to share across hands and threads." },
-      { pattern: "Strategy (rule engine)", where: "Flush, straight and rank-frequency checks are isolated rules inside `PokerHand.evaluate()`, avoiding one giant conditional chain." },
+      { pattern: "Natural Ordering (Comparable)", where: "`PokerHand.compareTo()` orders hands by `HandRank` score and then by the tie-breaker vector, so sorting a list of hands ranks the players." },
     ],
     keyIdea: "Reduce a hand to a flush flag and a rank-frequency table sorted by count, then rank. Every hand becomes a tier plus a tie-breaker vector, so comparing same-tier hands element by element resolves kickers with no special cases.",
-    hazard: "The ace-low straight `A,2,3,4,5` would otherwise rank ace-high. `checkStraight` special-cases it and `evaluate` overrides the tie-breakers to `5,4,3,2,1`. `Deck` methods are `synchronized` so two deals never draw one card.",
+    hazard: "The ace-low straight `A,2,3,4,5` is not consecutive by value and would rank ace-high. `checkStraight` special-cases it and `evaluate` sets tie-breakers to `5,4,3,2,1`. `Deck` methods are `synchronized` so two deals never draw one card.",
     extensions: [
       "Texas Hold'em: pick the best five of seven cards by building a `PokerHand` per combination.",
       "Rank many players by sorting their `PokerHand` values with `compareTo` and report equal hands as a split.",
       "Inject a seeded `Random` into `Deck.shuffle()` for reproducible tests.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does the sorted frequency list make kickers work without special cases?",
+        answer: "In PokerHand.evaluate the rank counts are sorted by count first and by rank second. So for four of a kind the quad rank lands at index 0 and the kicker at index 1, and for a full house the trips come before the pair. compareTo then walks tieBreakers from the start, so the most important rank is always compared first. The cost is that flush and high card must overwrite tieBreakers with all five ranks descending, since their counts are all one.",
+        level: "senior",
+      },
+      {
+        question: "Walk through the ace low straight. Where does the design handle it and where could it leak?",
+        answer: "checkStraight accepts TWO, THREE, FOUR, FIVE, ACE as a straight, and evaluate then replaces tieBreakers with 5, 4, 3, 2, 1 so the wheel loses to a six high straight. It reaches STRAIGHT_FLUSH correctly because the first card is TWO and not TEN. The risk is that the fix lives in two places. A new hand type that uses the sorted cards, such as a lowball game, would need the same override or it would rank the ace high.",
+        level: "senior",
+      },
+      {
+        question: "We want Texas Hold'em with seven cards. What changes and what does it cost?",
+        answer: "PokerHand throws unless it gets exactly five cards, so I would add a small HandEvaluator that tries all 21 five card combinations of seven, builds a PokerHand for each and keeps the maximum by compareTo. PokerHand itself stays unchanged, which is the benefit of the self evaluating design. The cost is 21 sorts and frequency maps per player per showdown. That is fine for a table, but at server scale I would cache or use a lookup table.",
+        level: "staff",
+      },
+      {
+        question: "How do you make shuffling and dealing testable?",
+        answer: "Deck.shuffle creates new Random() on every call, so a test cannot reproduce a deal. I would inject a Random into Deck, and tests pass a fixed seed to get the same order every run. For hand logic I skip the deck entirely and build PokerHand from explicit Card lists, such as the wheel, a full house and a flush with different kickers, then assert on getHandRank and the result of compareTo. Production would use SecureRandom if the game involves money.",
+        level: "senior",
+      },
+      {
+        question: "Two tables share one Deck. What does synchronized protect and what does it miss?",
+        answer: "The synchronized reset, shuffle and deal make each call atomic, so two threads never remove the same card and a shuffle never overlaps a deal. It does not make a sequence atomic. If table A calls deal(5) and table B calls shuffle between two deals for the same round, the order changes mid round. A real game should give each table its own Deck, or add a method that deals a whole round under one lock. Also deal silently returns fewer cards when the deck runs out.",
+        level: "staff",
+      },
+      {
+        question: "Why is hand evaluation an if else ladder and not a Strategy per hand type?",
+        answer: "The categories are not interchangeable behaviors chosen by a caller. They are ordered rules where the first match wins, and each one reads the same flush flag, straight flag and frequency table computed once. Separate strategy classes would recompute that data or need it passed in, and the precedence would be spread across files. The ladder in evaluate keeps the order visible. It is worth splitting only if different games need different rule sets, such as wild cards.",
+        level: "senior",
+      },
+      {
+        question: "Several players tie. How do you rank a whole table and report a split pot?",
+        answer: "PokerHand implements Comparable, so sorting a list of players by their hand puts the best last, and equal compareTo results of zero mean a split. Group the top players whose compareTo against the winner is zero. Note that suit never breaks a tie, because tieBreakers only holds rank values, which matches real poker rules. A pitfall is two hands built from overlapping cards. The constructor does not check duplicates, so the Deck must be the only source of cards.",
+        level: "staff",
+      },
     ],
   },
   title: "Deck of Cards / Poker",
@@ -672,11 +711,11 @@ Deck of Cards / Poker  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy/Rule Engine Pattern</strong>:
-              Delegates complex combination rules (Flush, Straight, Frequencies) to isolated checking loops, preventing colossal conditional chains.
+            <li><strong>Rule precedence (not a Strategy)</strong>:
+              <code>PokerHand.evaluate()</code> computes a flush flag, a straight flag and a rank-frequency table, then walks one ordered if-else ladder from straight flush down to high card. The rules are small helpers inside one class rather than interchangeable <code>Strategy</code> objects.
             </li>
             <li><strong>Value Object Pattern</strong>:
-              Defining <code>Card</code> as immutable prevents reference manipulation and safeguards structural rules of the card deck.
+              <code>Card</code> has only final fields (readonly in TypeScript), so a card can be shared between decks, hands and threads without defensive copies.
             </li>
           </ul>
         </div>
@@ -694,7 +733,7 @@ Deck of Cards / Poker  ·  UML Class Diagram
           <h3>Classifying By Precedence</h3>
           <ol>
             <li>Flush and straight together give a straight flush, or a royal flush when it tops out at the ace.</li>
-            <li>A top frequency of four is four-of-a-kind; a three paired with a two is a full house.</li>
+            <li>A top frequency of four is four-of-a-kind, and a three paired with a two is a full house.</li>
             <li>A flush or a straight alone slots in next.</li>
             <li>Otherwise the top counts resolve to trips, two pair, one pair, or high card.</li>
           </ol>
@@ -711,8 +750,9 @@ Deck of Cards / Poker  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Deck & Hand Evaluation Sequence</h3>
           <ol>
-            <li>Initialize 52-card deck and invoke Fisher-Yates: <code>deck.shuffle()</code>.</li>
-            <li>Deal cards to players: <code>deck.deal(5)</code>.</li>
+            <li>Build the 52-card deck and shuffle it with Fisher-Yates: <code>deck.shuffle()</code>.</li>
+            <li>Deal five cards to each player with <code>deck.deal(5)</code>, which removes cards from the end of the list. If fewer cards remain it returns fewer.</li>
+            <li>Wrap each dealt list in a <code>PokerHand</code>, which sorts the cards and evaluates them in its constructor.</li>
             <li>Classify combinations by evaluating:
               <ol type="a">
                 <li>Flush predicates (all suits uniform).</li>
@@ -720,7 +760,7 @@ Deck of Cards / Poker  ·  UML Class Diagram
                 <li>Group occurrences of card ranks to detect pairs, double-pairs, triplets, full houses, and quads.</li>
               </ol>
             </li>
-            <li>Apply high kickers to ties to identify ultimate winners.</li>
+            <li>Compare two hands with <code>compareTo</code>. Different tiers decide immediately, and equal tiers compare the tie-breaker vectors element by element. Equal vectors are a split pot.</li>
           </ol>
         </div>
       ),
@@ -732,11 +772,12 @@ Deck of Cards / Poker  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            When multiple matches process hand updates concurrently:
+            Several tables may deal from the same deck and compare hands at the same time, and only the deck carries shared mutable state.
           </p>
           <ul>
-            <li><strong>Immutable Hand Evaluation State</strong>: Keeps evaluation structures strictly read-only after construction, enabling concurrent thread comparisons.</li>
-            <li><strong>Stateless Deck Shuffling Actions</strong>: Protects deck pools with standard lock controls at deal stages.</li>
+            <li><strong>Locked deck</strong>: In Java, <code>reset</code>, <code>shuffle</code> and <code>deal</code> are <code>synchronized</code>, so two deals never draw the same card and a shuffle never overlaps a deal. Python guards the same three methods with a <code>Lock</code>.</li>
+            <li><strong>Read-only hands</strong>: <code>PokerHand</code> computes its rank and tie-breakers in the constructor and never changes them afterwards, and <code>Card</code> is immutable. Comparing hands from many threads therefore needs no lock.</li>
+            <li><strong>TypeScript</strong>: The TypeScript blueprint is single-threaded and has no lock.</li>
           </ul>
         </div>
       ),
@@ -771,8 +812,8 @@ Deck of Cards / Poker  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> frames hand classification as a swappable rule engine.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/prototype" className="content-internal-link">Prototype</Link> fits cloning immutable card value objects.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps shuffling and dealing in <code>Deck</code> and classification in <code>PokerHand</code>.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> is how you would plug in other poker variants, although this blueprint uses one fixed evaluation ladder.</li>
           </ul>
         </div>
       ),

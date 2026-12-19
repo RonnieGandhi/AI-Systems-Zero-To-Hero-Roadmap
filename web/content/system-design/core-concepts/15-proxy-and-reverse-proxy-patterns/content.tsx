@@ -187,7 +187,7 @@ export const content: ConceptContent = {
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 TLS Termination CPU</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Decrypting TLS at the gateway is CPU-heavy, and at very high QPS the proxy tier can become the latency bottleneck.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> TLS handshakes at the gateway cost CPU (the bulk encryption of established connections is comparatively cheap), and at very high new-connection rates the proxy tier can become the latency bottleneck.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Hardware SSL offload, or terminate TLS at CDN edge PoPs closer to users.</p>
           </div>
         </div>

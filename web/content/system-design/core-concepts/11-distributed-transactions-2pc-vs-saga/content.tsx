@@ -33,7 +33,7 @@ const tableSagaStyles = [
     "style": "Orchestration",
     "mechanic": "Centralized: A stateful orchestrator orders service actions and schedules compensations.",
     "pros": "Explicit workflows, with centralized error, retry, and timeout controls.",
-    "cons": "Orchestrator represents a single point of failure (requires active cluster failover)."
+    "cons": "Orchestrator is a central dependency, so it must persist its state and fail over (durable workflow engines do this)."
   }
 ];
 
@@ -45,8 +45,8 @@ const tableDecision = [
   },
   {
     "criterion": "Node Scale Span",
-    "use_2pc": "Few nodes (2-3 services max inside single region)",
-    "use_saga": "Many nodes (3+ services, cross-region arrays)"
+    "use_2pc": "Few participants, close together (for example one datacenter or region)",
+    "use_saga": "Many services, or participants spread across regions"
   },
   {
     "criterion": "Lock Tolerance",
@@ -196,8 +196,8 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Coordinator failure, poison messages, and duplicate delivery are saga interview staples, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🛑 Coordinator Lock Stall (2PC)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Workers hold row locks in the prepare phase. If the coordinator crashes before commit/abort, locks may never release.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Run coordinators in HA pairs, or prefer Saga orchestration on durable workflow engines (e.g. Temporal) for long-running flows.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Workers hold row locks in the prepare phase. If the coordinator crashes after participants have voted YES, they are in doubt and must keep holding locks until the coordinator recovers or an operator resolves the transaction, because a prepared participant cannot safely decide alone.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Persist the coordinator's decision log and run it with failover, or prefer Saga orchestration on durable workflow engines (e.g. Temporal) for long-running flows.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -232,7 +232,7 @@ export const content: ConceptContent = {
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Distributed Transactions When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
               <li>You are designing heavy checkout gateways, travel/flight bookings, or order fulfillment networks spanning independent microservices databases.</li>
-              <li>You must guarantee transaction safety across geographically isolated datacenter regions (AP Sagas).</li>
+              <li>You need a cross-region workflow that stays available during failures and reaches a consistent end state through retries and compensations (Sagas), accepting that intermediate states are visible.</li>
               <li>You are required to orchestrate a long-running, multi-step business workflow involving manual human reviews (Saga Orchestration).</li>
             </ul>
           </div>
@@ -256,15 +256,15 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>The Saga Lack of Isolation Problem</h3>
-          <p className="text-sm">Unlike 2PC which holds absolute transaction row locks, Sagas commit local database operations instantly. This means Sagas completely violate the **Isolation (I)** property of ACID. Two distinct anomalies can occur in production:</p>
+          <p className="text-sm">Unlike 2PC which holds absolute transaction row locks, Sagas commit local database operations instantly. This means Sagas give up the <strong>Isolation (I)</strong> property of ACID, keeping atomicity (through compensation), consistency and durability at the service level. Two distinct anomalies can occur in production:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li><strong>Dirty Reads (Intermediate State)</strong>: A customer queries their bank balance while a Saga money transfer is executing step 1 (Debit account) but before step 2 (Credit beneficiary). The reader sees a decreased balance that might rollback later if step 2 crashes.</li>
             <li><strong>Lost Updates (Overwriting writes)</strong>: Step 1 debits balance. A separate concurrent operation updates the account balance without reading the Saga locks. When the Saga rolls back, its compensation overwrites the concurrent update.</li>
           </ol>
-          <p className="text-sm">**Production Countermeasures**: Implement application-level safeguards like **Pending Flags** (e.g. mark order status as `PENDING_PAYMENT` to prevent shipping actions) or use **Semantic Locks** (e.g. decrement a user's *available* balance, but preserve their *actual* balance until the Saga fully completes).</p>
+          <p className="text-sm"><strong>Production Countermeasures</strong>: Implement application-level safeguards like <strong>Pending Flags</strong> (e.g. mark order status as <code>PENDING_PAYMENT</code> to prevent shipping actions) or use <strong>Semantic Locks</strong> (e.g. decrement a user's *available* balance, but preserve their *actual* balance until the Saga fully completes).</p>
 
           <h3>When 2PC Is Not Enough: TCC &amp; 3PC (Brief)</h3>
-          <p className="text-sm"><strong>TCC (Try-Confirm-Cancel)</strong> splits each service call into a reserve phase (Try), a commit (Confirm), and an undo (Cancel), which is common in payment holds where 2PC row locks are too heavy. <strong>3PC</strong> adds a pre-commit phase to reduce coordinator-failure blocking but is rarely implemented in production, and interviewers mention it mainly to check that you know the 2PC coordinator stall problem. The default recommendation remains to use 2PC inside one region with few participants, and Saga plus outbox for cross-service flows.</p>
+          <p className="text-sm"><strong>TCC (Try-Confirm-Cancel)</strong> splits each service call into a reserve phase (Try), a commit (Confirm), and an undo (Cancel), which suits payment holds and seat reservations where holding 2PC row locks across services is too heavy. <strong>3PC</strong> adds a pre-commit phase so participants can make progress after a coordinator failure, but it assumes bounded network delays and can still go wrong under partitions, so it is rarely used in production, and interviewers mention it mainly to check that you know the 2PC coordinator stall problem. The default recommendation remains to use 2PC (or a database's native distributed transactions) only when participants are few, close together and under one team's control, and Saga plus outbox for cross-service flows.</p>
         </div>
       )
     }

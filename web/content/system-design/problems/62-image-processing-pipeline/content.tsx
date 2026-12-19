@@ -68,7 +68,7 @@ Consumer groups:
 
 Sync path: presigned PUT ACK < 200ms; return image_id immediately
 Async path: 5 pre-gen variants + CDN redirect on read; workers idempotent by image_id
-DLQ: image-processing-dlq after 3 retries; alert when consumer lag > 120s`;
+DLQ: image-processing-dlq after 3 retries. Alert when consumer lag > 120s`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -110,7 +110,7 @@ export const content: ProblemContent = {
     "targetLevel": "senior",
     "sheetGuidance": {
       "arch25": "Presigned S3 upload, Kafka workers, 5 pre-gen variants, CDN redirect on read.",
-      "arch50": "On-demand ?w=&h=&format= with CDN cache keys; async NSFW moderation gate.",
+      "arch50": "On-demand ?w=&h=&format= with CDN cache keys. Async NSFW moderation gate.",
       "arch75": "Staff: 100M images/day, 50K transforms/sec, 750 TB/day storage, hot-key coalescing."
     },
     "preamble": {
@@ -126,7 +126,7 @@ export const content: ProblemContent = {
       "assumptions": ["100M images/day, 3 MB avg, 50K on-demand transforms/sec, 500 Gbps CDN"]
     },
     "probes": [
-      { "question": "Why presigned S3 upload?", "answer": "3 MB x 1,200 uploads/sec = 3.6 GB/s through API servers. Presigned PUT sends bytes direct to S3; API only authorizes and emits Kafka image-uploaded. Upload ACK < 200ms.", "level": "senior" },
+      { "question": "Why presigned S3 upload?", "answer": "3 MB x 1,200 uploads/sec = 3.6 GB/s through API servers. Presigned PUT sends bytes direct to S3, and the API only authorizes and emits Kafka image-uploaded. Upload ACK < 200ms.", "level": "senior" },
       { "question": "Walk through the async pipeline.", "answer": "The worker fetches the original, strips EXIF, writes 5 variants (thumb through large, WebP) to the S3 variants/ prefix, runs UPDATE processing_status=completed, purges the CDN, and then fires the webhook. Idempotent on image_id. Three retries then DLQ.", "level": "senior" },
       { "question": "On-demand transforms at 50K/sec?", "answer": "GET ?w=720&format=webp goes through the CDN, whose cache key is the full query string. Miss: transform worker resizes, stores S3, 302 to CDN. Allowlist dimensions (max 4096) blocks abuse. Target >95% CDN hit at 500 Gbps.", "level": "senior" },
       { "question": "Storage per day?", "answer": "Originals: 100M x 3 MB = 300 TB. Variants ≈ 450 TB at ~30% of original each x 5. Unbounded unique transform URLs are a cost trap, so normalize requests to a preset ladder on cache misses.", "level": "staff" },
@@ -145,11 +145,11 @@ export const content: ProblemContent = {
         { "metric": "CDN hit ratio", "target": "> 95%", "rationale": "500 Gbps edge vs origin" }
       ],
       "incidents": [
-        { "scenario": "Worker lag", "detection": "pending > 5 min", "mitigation": "Scale pool; temporary placeholder thumb" },
-        { "scenario": "Transform dimension abuse", "detection": "Miss rate spike", "mitigation": "Enforce allowlist; rate limit" }
+        { "scenario": "Worker lag", "detection": "pending > 5 min", "mitigation": "Scale pool. Temporary placeholder thumb" },
+        { "scenario": "Transform dimension abuse", "detection": "Miss rate spike", "mitigation": "Enforce allowlist. Rate limit" }
       ],
       "costDrivers": ["S3 ~750 TB/day", "CDN 500 Gbps", "Transform workers"],
-      "multiRegion": "Regional upload and processing; global CDN."
+      "multiRegion": "Regional upload and processing. Global CDN."
     }
   },
   title: "Design an Image Processing Pipeline",
@@ -183,8 +183,8 @@ export const content: ProblemContent = {
           <p>Emphasize the read/write asymmetry: uploads are bursty and async-tolerant, but CDN cache misses on transforms need sub-200ms responses. Original durability (11 nines) is non-negotiable, because losing a source image is far worse than temporary variant generation delays.</p>
           <ul>
             <li><strong>High Throughput</strong>: Handle 100M image uploads per day (~1,200/sec avg, 3,000/sec peak)</li>
-            <li><strong>Low Latency</strong>: On-demand transform &lt; 200ms p99; upload confirmation &lt; 200ms</li>
-            <li><strong>Durability</strong>: 11 nines (originals must NEVER be lost); variants can be re-generated</li>
+            <li><strong>Low Latency</strong>: On-demand transform &lt; 200ms p99. Upload confirmation &lt; 200ms</li>
+            <li><strong>Durability</strong>: 11 nines (originals must NEVER be lost). Variants can be re-generated</li>
             <li><strong>Availability</strong>: 99.99% for image serving via CDN</li>
             <li><strong>Cost Efficiency</strong>: Minimize storage (WebP/AVIF save 30-50%) and compute (cache aggressively)</li>
             <li><strong>Scalability</strong>: Handle viral spikes with request coalescing (single-flight)</li>
@@ -213,8 +213,8 @@ export const content: ProblemContent = {
             <p className="text-sm text-muted">In the room: say presigned S3 upload before drawing workers, and never route 3 MB image bytes through API servers at 1,200 requests per second.</p>
           </div>
 
-          <p>Draw the upload path and read path separately. Uploads land in object storage and fan out to async workers; reads hit immutable CDN URLs first, with transform workers only on cache miss. In the interview, state this out loud before drawing boxes to prevent the common mistake of placing image transformations on the synchronous upload response.</p>
-          <p>Uploads go straight to object storage; workers generate variants asynchronously while the read path serves immutable CDN URLs, with transform workers only on cache miss.</p>
+          <p>Draw the upload path and read path separately. Uploads land in object storage and fan out to async workers. Reads hit immutable CDN URLs first, with transform workers only on cache miss. In the interview, state this out loud before drawing boxes to prevent the common mistake of placing image transformations on the synchronous upload response.</p>
+          <p>Uploads go straight to object storage. Workers generate variants asynchronously while the read path serves immutable CDN URLs, with transform workers only on cache miss.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -226,7 +226,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>We cover the async worker queue first because that is where throughput lives, then the hybrid pre-process vs on-demand strategy that keeps CDN hit rates high without pre-generating every possible size.</p>
-          <p>Writes are async and idempotent; reads are CDN-first. Moderation and smart crop are post-upload concerns that never block the presigned PUT.</p>
+          <p>Writes are async and idempotent. Reads are CDN-first. Moderation and smart crop are post-upload concerns that never block the presigned PUT.</p>
           <section>
             <h3>Async Processing Queue: Kafka + Worker Pool</h3>
             <p>The S3 upload completion event is published to Kafka topic <code>image-processing</code> (partition by image_id for ordering). Workers pull jobs, process, ACK on success.</p>
@@ -321,11 +321,11 @@ Bucket: image-processed (CDN-served)
           headers={["Concern", "Solution"]}
           rows={[
             { concern: "Original image lost", solution: "S3 cross-region replication; 11 nines durability" },
-            { concern: "Processing worker crash", solution: "Retry from Kafka; idempotent processing" },
+            { concern: "Processing worker crash", solution: "Retry from Kafka. Idempotent processing" },
             { concern: "Corrupt image upload", solution: "Validate header + decode test before processing" },
             { concern: "ML moderation error", solution: "Human review queue for borderline scores" },
-            { concern: "Decompression bomb", solution: "Check dimensions before decode; use libvips streaming" },
-            { concern: "EXIF GPS leak", solution: "Strip GPS in all processed variants; keep in originals" },
+            { concern: "Decompression bomb", solution: "Check dimensions before decode. Use libvips streaming" },
+            { concern: "EXIF GPS leak", solution: "Strip GPS in all processed variants. Keep in originals" },
           ]}
         />
       ),
@@ -346,7 +346,7 @@ Bucket: image-processed (CDN-served)
                 <ul className="minute-cut-list">
                   <li>Presigned S3 upload and Kafka async pipeline (5 min)</li>
                   <li>Worker path: validate, libvips resize, and 5 WebP variants (6 min)</li>
-                  <li>CDN redirect on read; on-demand transform on cache miss (5 min)</li>
+                  <li>CDN redirect on read. On-demand transform on cache miss (5 min)</li>
                   <li>ML moderation parallel step: never block resize path (5 min)</li>
                   <li>Security: strip EXIF GPS and reject decompression bombs (4 min)</li>
                 </ul>
@@ -378,7 +378,7 @@ Bucket: image-processed (CDN-served)
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Image pipelines trade memory, CPU, and storage cost; choosing libvips vs ImageMagick and pre-generation vs on-demand are the primary pivots.</p>
+          <p>Image pipelines trade memory, CPU, and storage cost. Choosing libvips vs ImageMagick and pre-generation vs on-demand are the primary pivots.</p>
           <section>
             <h3>ImageMagick vs libvips vs Pillow</h3>
             <p><strong>libvips ⭐</strong>: 10x faster than ImageMagick, 10x less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>

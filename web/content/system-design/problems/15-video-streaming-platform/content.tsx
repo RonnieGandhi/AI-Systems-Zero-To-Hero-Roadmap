@@ -29,7 +29,7 @@ const capacityRows = [
 
 const ftRows = [
   { concern: "Upload failure", solution: "Resumable S3 multipart upload where the client retries from the last verified chunk with idempotent part numbers" },
-  { concern: "Transcoding failure", solution: "Task-level retries on GOP-aligned chunks with dead-letter queue routing; optional degraded publish of ready renditions while failed tiers retry" },
+  { concern: "Transcoding failure", solution: "Task-level retries on GOP-aligned chunks with dead-letter queue routing, with optional degraded publish of ready renditions while failed tiers retry" },
   { concern: "CDN edge failure", solution: "Anycast routing and DNS health checks redirect viewer traffic to adjacent healthy edge PoPs or alternate CDN providers" },
   { concern: "Origin failure", solution: "S3 cross-region replication with multi-region origin shield caches absorbing traffic during regional failover" },
   { concern: "Video corruption", solution: "End-to-end cryptographic checksum verification at each ingest and transcode stage, re-transcoding from preserved raw source on mismatch" },
@@ -404,7 +404,7 @@ export const content: ProblemContent = {
         "Baseline transcode workload: 58 video-hours/minute, with 500 video-hours/minute platform peak ingest capacity headroom (~8.6x average)",
         "200M DAU, 25M peak concurrent viewers, 1 hour average watch time/day",
         "Platform SLOs: 99.99% metadata/control-plane API availability, 99.9% playback streaming success, < 0.5% rebuffer ratio, p95 startup latency < 1.5s (p99 < 2.0s)",
-        "Canonical rendition ladder: 5 baseline video renditions (240p, 360p, 480p, 720p, 1080p) plus 1 independent 128 Kbps audio track; conditional 4K produced only if source is native 4K",
+        "Canonical rendition ladder: 5 baseline video renditions (240p, 360p, 480p, 720p, 1080p) plus 1 independent 128 Kbps audio track, and conditional 4K produced only if source is native 4K",
         "Storage: 250 TB/day raw master ingest, 750 TB/day transcoded assets, 1 PB/day total new media growth before multi-region replication (~1 EB cumulative archive)",
         "Egress: 25M peak concurrent viewers x 5 Mbps = 125 Tbps peak CDN egress, 6.25 Tbps logical origin-bound bandwidth at 5% edge cache miss before origin-shield coalescing, and 225 PB/day (~6.75 EB/month) total edge egress"
       ]

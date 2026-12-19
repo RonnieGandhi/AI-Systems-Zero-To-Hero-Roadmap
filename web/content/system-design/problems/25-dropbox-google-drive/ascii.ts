@@ -35,7 +35,7 @@ export const architectureAscii = `
 │                  │               │                         └──────────────────────┘
 │ • File tree      │               │
 │ • File versions  │               │                         ┌──────────────────────┐
-│ • Chunk refs     │               └────────────────────────►│ Block Storage Gateway│
+│ • Chunk refs     │               └────────────────────────►│ Chunk Storage Gateway│
 │ • Sharing ACLs   │                                         │  (control / verify)  │
 │ • Legal holds    │                                         │                      │
 │ • Sync journal   │                                         │ • Issues / validates │
@@ -51,14 +51,15 @@ export const architectureAscii = `
 │                           │                                            │
 │ • files                   │                                            │
 │ • file_versions           │                                            │
-│ • chunks / ref counts     │                                            │
+│ • 256 shards by owner_id  │                                            │
 │ • sharing ACLs            │                                            │
-│ • durable sync journal    │                                            │
+│ • sync journal (90d min)  │                                            │
 │ • legal holds / tombstones│                                            │
 │                           │                                            │
-│ Authoritative metadata    │                                            │
+│ Chunk index is separate,  │                                            │
+│ sharded by chunk_hash     │                                            │
 └────────────┬──────────────┘                                            │
-             │ binlog / CDC                                              │
+             │ WAL / CDC                                                 │
              ▼                                                           │
 ┌──────────────────────────┐                                             │
 │ Debezium CDC             │                                             │
@@ -71,12 +72,12 @@ export const architectureAscii = `
 ┌───────────────────────────────────────────────────────────────────┐    │
 │                               KAFKA                               │    │
 │                                                                   │    │
-│  file changed • sync events                                       │    │
+│  file-changed • sync-events (fan out per user)                    │    │
 │  partition key: owner_id / user_id                                │    │
 │                                                                   │    │
 │  Consumers:                                                       │    │
-│    ├─► Notification Service                                       │    │
-│    ├─► Sync Workers                                               │    │
+│    ├─► Notification Service ► delivery workers ► gateways         │    │
+│    ├─► Sync Workers (chunk ref deltas, shared scope journal)      │    │
 │    └─► Elasticsearch Indexer                                      │    │
 └────────────┬───────────────────────────────┬──────────────────────┘    │
              │                               │                           │
@@ -92,19 +93,19 @@ export const architectureAscii = `
 └─────────────────────┘           └───────────────────────┘              │
                                                                          ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                              OBJECT STORAGE                                 │
+│                         OBJECT STORAGE AND CACHE                            │
 │                                                                             │
 │  ┌──────────────────────────────┐       ┌────────────────────────────────┐  │
 │  │ S3 Content Addressed Chunks  │       │ Redis Cache Aside              │  │
 │  │                              │       │                                │  │
-│  │ /chunks/{sha256}/            │       │ • Hot directory listings       │  │
+│  │ chunks/{2 chars}/{sha256}    │       │ • Hot directory listings       │  │
 │  │ • Immutable chunk objects    │       │ • File lookup paths            │  │
 │  │ • SHA 256 of canonical       │       │ • Permission / metadata cache  │  │
 │  │   uncompressed content       │       │                                │  │
 │  │ • Optional zstd / LZ4        │       │ • Not authoritative            │  │
 │  │   canonical representation   │       │                                │  │
 │  │ • AES 256 + KMS at rest      │       └────────────────────────────────┘  │
-│  │ • Standard → IA → Glacier    │                                           │
+│  │ • Standard → IA → Glacier IR │                                           │
 │  └──────────────────────────────┘                                           │
 │                                                                             │
 │  Cross user deduplication: identical canonical hashes reference one chunk   │
@@ -122,7 +123,7 @@ DIRECT DATA PATHS:
     Client ──signed GET────────► S3 chunk objects
 
   Important:
-    Large chunk payloads bypass application servers. The Block Storage Gateway
+    Large chunk payloads bypass application servers. The Chunk Storage Gateway
     handles authorization and verification rather than proxying the payload.
 
 CONFLICT RESOLUTION:

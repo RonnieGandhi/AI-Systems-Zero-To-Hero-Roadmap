@@ -519,15 +519,54 @@ export const content: ProblemContent = {
       "PackageVersion",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`DependencyConstraint` owns version matching, so caret and tilde semver could be swapped for commit-hash matching." },
-      { pattern: "Composite", where: "Packages and their constraints form a nested dependency tree that `DependencyResolver` walks recursively." },
+      { pattern: "Repository", where: "`Registry` hides storage behind `register()` and `getVersions()`, which returns candidates newest first." },
+      { pattern: "Immutable Value Object", where: "`PackageVersion` has only final fields and compares by major, minor and patch." },
     ],
     keyIdea: "Resolve by depth-first search, pinning the highest version that satisfies each constraint. A shared package is pinned once, and every revisit must still satisfy the new constraint or resolution fails. The output is a flat name-to-version map, the lock file.",
-    hazard: "A cycle recursing forever, or being mistaken for a diamond revisit. `visiting` holds the live DFS path and is checked before the pinned map, so a back edge aborts. It stays local to `resolve()`, over a read-only `Registry`.",
+    hazard: "A cycle recursing forever, or being mistaken for a diamond revisit. `visiting` holds the live DFS path and is checked before the pinned map, so a back edge aborts. It is local to each `resolve()` call.",
     extensions: [
       "Backtrack to an older version when the greedy highest pick causes a conflict, instead of failing straight away.",
       "Add `>=` or `||` ranges as new `DependencyConstraint` forms without touching the resolver.",
       "Reuse a written lock file by verifying each pinned version still satisfies its constraints rather than searching again.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does resolve check visiting before the resolved map?",
+        answer: "A back edge and a diamond both reach a name that is already pinned. In resolveHelper a package goes into resolved before its children run, so checking resolved first would treat pkg-a returning from pkg-c as a harmless revisit and skip the cycle. Because visiting holds only the live DFS path, it is checked first and throws. A finished package leaves visiting, so a true diamond falls to the resolved check and only compares the constraint.",
+        level: "senior",
+      },
+      {
+        question: "app needs left-pad ^1.0.0 first and another package needs ~1.1.0. Why does it fail and how do you fix it?",
+        answer: "The resolver is greedy. The first constraint pins left-pad to 1.2.0, the highest match, then the tilde constraint rejects 1.2.0 and resolveHelper throws a version conflict even though 1.1.0 satisfies both. The result depends on declaration order. To backtrack I would loop over candidates from getVersions, pin one, recurse, and on failure remove the pins added since and try the next. The cost is exponential worst cases, so cache failed name and version pairs.",
+        level: "staff",
+      },
+      {
+        question: "Product asks for greater than or equal ranges and or ranges. What do you touch?",
+        answer: "All matching lives in the if else chain inside DependencyConstraint.isSatisfiedBy, keyed on the caret and tilde prefixes, and it reparses the base version on every call. The resolver does not change. I would parse the string once into a small VersionRange interface with caret, tilde, exact, minimum and union implementations, and keep DependencyConstraint as a holder. That removes the growing branch. The cost is a parser, and bad strings must fail at registration instead of at resolve time.",
+        level: "senior",
+      },
+      {
+        question: "Registration happens while resolutions run. What can go wrong?",
+        answer: "Each Registry method is synchronized and getVersions returns a copy, so no thread sees a half sorted list. But one resolve calls getVersions many times, so a register between two calls can give package A the old list and package B the new one, and the lock file mixes registry states. I would snapshot the registry at the start of resolve, either by copying the map or by stamping a version number. Per call state in resolved and visiting is already unshared.",
+        level: "senior",
+      },
+      {
+        question: "The registry grows to millions of versions and moves behind a network. What breaks first?",
+        answer: "Registry.register sorts the whole list on every insert and getVersions copies it on each call, which is fine in memory but wasteful at scale. With a remote registry each getVersions becomes a call, and the same package can be fetched repeatedly in one resolve. I would memoize metadata per resolve call, fetch lazily, and keep versions in a sorted tree. Reusing a written lock file would skip the search, but must still verify each pin satisfies its constraints.",
+        level: "staff",
+      },
+      {
+        question: "How would you test the version rules and the resolve output deterministically?",
+        answer: "Everything is pure in memory logic, so no clock or threads are needed. I build a Registry with fixed packages and assert the LinkedHashMap from resolve, whose order is the depth first order, so the test pins it. A table test covers isSatisfiedBy for caret, tilde and exact at the edges, such as 1.9.9 against ^1.0.0 and 2.0.0 against it. A prerelease string like 1.0.0-beta currently throws NumberFormatException in PackageVersion, which a test would expose.",
+        level: "senior",
+      },
+      {
+        question: "Why this greedy depth first walk and not a SAT or PubGrub style solver?",
+        answer: "The DFS in resolveHelper is easy to read, keeps one flat name to version map, and is correct when constraints are compatible. It is not complete, because it never revisits a pick, so it can reject a satisfiable graph. A solver gives completeness and good conflict explanations but costs far more code and a clause database. I would keep the DFS for small graphs and add bounded backtracking first, moving to a solver only if real graphs hit conflicts often.",
+        level: "staff",
+      },
     ],
   },
   title: "Package Manager",
@@ -543,8 +582,8 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Semantic Version Constraint Parsing</strong>: Parses constraints such as caret (<code>^</code>) and tilde (<code>~</code>) to establish semantic version boundaries.</li>
-              <li><strong>Topological Dependency Resolution</strong>: Uses depth-first recursive searching to select the highest compatible package version.</li>
-              <li><strong>Version Conflict Mitigation</strong>: Evaluates incoming version boundaries and detects conflicting restrictions within overlapping branches.</li>
+              <li><strong>Depth-First Dependency Resolution</strong>: Uses depth-first recursive searching to select the highest compatible package version.</li>
+              <li><strong>Version Conflict Detection</strong>: Rechecks the pinned version against each new constraint and fails when they disagree. There is no backtracking.</li>
               <li><strong>Circular Dependency Interception</strong>: Identifies cyclic dependencies using graph back-edge detection during tree traversal.</li>
             </ul>
           </section>
@@ -564,7 +603,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The resolver queries a registry of package versions and walks each package&rsquo;s dependency constraints via depth-first search, emitting a flat resolved map. Versions compare by major, minor, and patch; constraints test candidate versions. Field and method names mirror the code blueprint.</p>
+          <p>The resolver queries a registry of package versions and walks each package&rsquo;s dependency constraints via depth-first search, emitting a flat resolved map. Versions compare by major, minor, and patch, and constraints test candidate versions. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Package Manager  ·  UML Class Diagram
 ================================================================================================================
@@ -620,9 +659,9 @@ Package Manager  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Composite Pattern</strong>: Utilized to structure the dependency tree where package constraints and packages share deep compositional nodes.</li>
-            <li><strong>Strategy Pattern</strong>: Enables swappable version matching algorithms for different package management engines (e.g. semantic version vs arbitrary commit hashes).</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples the constraint evaluation strategy (<code>DependencyConstraint</code>) from the topological tree traverser (<code>DependencyResolver</code>).</li>
+            <li><strong>Repository</strong>: <code>Registry</code> hides how packages are stored behind <code>register()</code> and <code>getVersions()</code>, so the resolver never touches the underlying map.</li>
+            <li><strong>Immutable Value Object</strong>: <code>PackageVersion</code> has only final fields and compares by major, minor and patch, so it is safe to share and to sort.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>DependencyConstraint</code> evaluates one range check while <code>DependencyResolver</code> only walks the graph and pins versions.</li>
           </ul>
         </div>
       ),
@@ -637,7 +676,7 @@ Package Manager  ·  UML Class Diagram
           <h3>Depth-First Resolution With A Highest-Compatible Pick</h3>
           <p>Starting from the root, the resolver visits each package depth-first. For a package it has not yet pinned, it scans available versions newest-first and takes the first one that satisfies the current constraint, then recurses into that version&rsquo;s own dependencies. Choosing the highest compatible version greedily is what keeps a lock file fresh without an exhaustive search.</p>
           <h3>The Diamond Problem And Conflict Detection</h3>
-          <p>The aha moment is how shared dependencies are handled. When two packages both depend on a third, that third is reached twice. The resolver pins it once; the second time it arrives, it does not re-resolve but instead checks that the already-pinned version still satisfies the new constraint. If it does, the diamond collapses cleanly to one version; if it does not, that is a genuine version conflict and resolution fails loudly rather than silently installing two incompatible copies.</p>
+          <p>The aha moment is how shared dependencies are handled. When two packages both depend on a third, that third is reached twice. The resolver pins it once. The second time it arrives, it does not re-resolve and instead checks that the already-pinned version still satisfies the new constraint. If it does, the diamond collapses cleanly to one version. If it does not, that is a genuine version conflict and resolution fails loudly rather than silently installing two incompatible copies. Because the first pin is never revisited, a different earlier choice might have avoided the conflict, which is why backtracking is listed as an extension.</p>
           <h3>Cycle Detection Via The Recursion Stack</h3>
           <p>A separate visiting set tracks packages currently on the recursion stack. If resolution reaches a package already in that set, it has found a back edge, a circular dependency, and aborts. Packages are removed from the visiting set as their subtree completes, so the set is the live DFS path, not the set of everything ever seen.</p>
           <ol>
@@ -660,7 +699,7 @@ Package Manager  ·  UML Class Diagram
             <li>Initialize the resolver with a target root package name and constraint.</li>
             <li>Recursively traverse dependencies via DFS:
               <ol type="a">
-                <li>Assert if the current node is already in the recursion stack (triggers cyclic dependency error).</li>
+                <li>Assert if the current node is already in the recursion stack (a hit means a cyclic dependency error).</li>
                 <li>Verify if package is already in the resolved registry (asserts constraint compliance to prevent diamond conflicts).</li>
               </ol>
             </li>
@@ -678,11 +717,11 @@ Package Manager  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Architecting concurrent systems safe for real-world high volume resolutions:
+            One <code>resolve()</code> call is a single-threaded depth-first walk, so thread safety comes from where state lives.
           </p>
           <ul>
-            <li><strong>Read-Only Immutable Registry Database</strong>: Share the global packages registry map safely by treating it as an immutable query object.</li>
-            <li><strong>Thread-Localized Traversal Stacks</strong>: Maintain resolution stacks and visitor maps as local stack variables rather than global class members to keep operations thread-safe.</li>
+            <li><strong>Per-call state</strong>: <code>resolved</code> and <code>visiting</code> are local to each <code>resolve()</code> call in all three languages, so concurrent resolutions never share them.</li>
+            <li><strong>Registry</strong>: In Java, <code>register()</code> and <code>getVersions()</code> are <code>synchronized</code> and <code>getVersions()</code> returns a copy. The TypeScript and Python registries have no lock and hand out their internal list, which is acceptable only while registration finishes before resolution starts.</li>
           </ul>
         </div>
       ),
@@ -720,11 +759,6 @@ Package Manager  ·  UML Class Diagram
             <li><Link prefetch={false} href="/machine-coding/problems/47-workflow-engine" className="content-internal-link">Workflow Engine</Link> shares DAG traversal and dependency ordering.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/28-linkedin-social-graph" className="content-internal-link">LinkedIn Social Graph</Link> shares graph traversal and cycle reasoning.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/39-in-memory-db-sql" className="content-internal-link">In-Memory Database with SQL</Link> shares constraint evaluation over structured records.</li>
-          </ul>
-          <h3>Design Patterns Used Here</h3>
-          <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps version-matching schemes.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> models the nested dependency tree.</li>
           </ul>
         </div>
       ),
@@ -838,19 +872,19 @@ function Simulator() {
   };
 
   // State hooks
-  const [registry, setRegistry] = useState<SimPackage[]>(presets.happyPath.registry);
-  const [rootPackageName, setRootPackageName] = useState<string>("app");
-  const [rootConstraint, setRootConstraint] = useState<string>("^1.0.0");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [registry, setRegistry] = useState(presets.happyPath.registry);
+  const [rootPackageName, setRootPackageName] = useState("app");
+  const [rootConstraint, setRootConstraint] = useState("^1.0.0");
+  const [searchQuery, setSearchQuery] = useState("");
 
   // Resolution results
   const [result, setResult] = useState<{ success: boolean; resolved: Record<string, string>; error?: string; trace: ResolutionStep[] } | null>(null);
-  const [traceIndex, setTraceIndex] = useState<number>(0);
+  const [traceIndex, setTraceIndex] = useState(0);
 
   // Custom package builder form
-  const [showAddForm, setShowAddForm] = useState<boolean>(false);
-  const [newPkgName, setNewPkgName] = useState<string>("");
-  const [newPkgVersion, setNewPkgVersion] = useState<string>("1.0.0");
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newPkgName, setNewPkgName] = useState("");
+  const [newPkgVersion, setNewPkgVersion] = useState("1.0.0");
   const [newPkgDeps, setNewPkgDeps] = useState<{ packageName: string; constraint: string }[]>([
     { packageName: "", constraint: "^1.0.0" }
   ]);
@@ -900,7 +934,7 @@ function Simulator() {
           addTrace(`Enter resolution for package '${name}' with constraint '${constraint}'`, "visiting", name);
 
           if (visiting.has(name)) {
-            const errorMsg = `Circular dependency detected: '${name}' is already in the visiting path! Stack: ${stack.join(" -> ")}`;
+            const errorMsg = `Circular dependency detected: '${name}' is already in the visiting path! Stack: ${stack.join(" > ")}`;
             addTrace(errorMsg, "error", name);
             throw new Error(errorMsg);
           }
@@ -959,7 +993,7 @@ function Simulator() {
 
           visiting.delete(name);
           stack.pop();
-          addTrace(`Completed resolution for package '${name}' -> resolved to '${selected.version}'`, "resolved", name);
+          addTrace(`Completed resolution for package '${name}' and resolved to '${selected.version}'`, "resolved", name);
         };
 
         resolveHelper(rootPackageName.trim(), rootConstraint.trim());
@@ -1040,7 +1074,7 @@ function Simulator() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "16px" }}>
         <div>
           <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ color: "#a5b4fc" }}>❖</span> Topological Package Dependency Resolver
+            <span style={{ color: "#a5b4fc" }}>❖</span> Package Dependency Resolver
           </h2>
           <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
             Investigate deep package constraint matching, topological traversal paths, version boundary conflicts, and cyclic dependency failures.

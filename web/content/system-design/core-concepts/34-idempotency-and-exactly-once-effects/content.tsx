@@ -39,7 +39,7 @@ const tableDedupStores = [
   {
     store: "Bloom filter (probabilistic)",
     lookup: "Fixed memory, with false positives only",
-    best: "High-volume stream dedup where rare double-process is tolerable",
+    best: "High-volume stream dedup where a rare false positive (a new event wrongly skipped as a duplicate) is tolerable",
   },
 ];
 
@@ -67,8 +67,8 @@ const tableUsage = [
   },
   {
     system: "Temporal / workflow engines",
-    pattern: "Activity idempotency key = hash(workflow_id, activity_id, attempt)",
-    rationale: "Activities run at-least-once, and downstream APIs receive deterministic keys so replays return cached results.",
+    pattern: "Activity idempotency key = hash(workflow_id, activity_id), stable across retry attempts",
+    rationale: "Activities run at-least-once, and downstream APIs receive the same deterministic key on every retry so a replay returns the cached result. Including the attempt number would make each retry look like a new request.",
   },
 ];
 
@@ -163,21 +163,28 @@ export const content: ConceptContent = {
           <p className="text-sm">Walk payment retry as interview steps. <strong>Step 1 (client sends):</strong> POST with an Idempotency-Key UUID. <strong>Step 2 (server check):</strong> look up the key in the idempotency store. <strong>Step 3 (first seen):</strong> process the payment and store the result keyed by the idempotency key. <strong>Step 4 (duplicate):</strong> return the cached result without re-charging. <strong>Step 5 (TTL):</strong> expire keys after 24h, and state the at-least-once plus idempotent consumer model.</p>
           <AsciiDiagram diagram={diagram1} />
           <h3>Idempotent handler skeleton</h3>
-          <CodeBlock language="python" code={`def charge_payment(idempotency_key: str, amount: int):
-    cached = dedup_store.get(idempotency_key)
-    if cached:
-        return cached  # duplicate request, return the same response
+          <CodeBlock language="typescript" code={`async function chargePayment(idempotencyKey: string, amount: number) {
+  // Atomically claim the key. Only one concurrent request wins (SET NX EX).
+  const claimed = await dedupStore.setNx(idempotencyKey, { status: "processing" }, { ttlSec: 86400 });
 
-    if not dedup_store.setnx(idempotency_key, "processing", ttl=86400):
-        return wait_for_inflight(idempotency_key)  # concurrent duplicate
+  if (!claimed) {
+    const existing = await dedupStore.get(idempotencyKey);
+    if (existing.status === "completed") return existing.response; // duplicate, same response
+    return waitForInflight(idempotencyKey); // concurrent duplicate, poll or return 409
+  }
 
-    try:
-        result = payment_processor.charge(amount)
-        dedup_store.set(idempotency_key, result, ttl=86400)
-        return result
-    except Exception:
-        dedup_store.delete(idempotency_key)  # allow retry on failure
-        raise`} />
+  try {
+    // Pass the same key to the processor so it can dedupe on its side too.
+    const result = await paymentProcessor.charge(amount, { idempotencyKey });
+    await dedupStore.set(idempotencyKey, { status: "completed", response: result }, { ttlSec: 86400 });
+    return result;
+  } catch (err) {
+    // Only release the key on a definite failure (for example a declined card).
+    // On a timeout the charge may have succeeded, so keep the marker and reconcile.
+    if (isDefiniteFailure(err)) await dedupStore.delete(idempotencyKey);
+    throw err;
+  }
+}`} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
@@ -202,7 +209,7 @@ export const content: ConceptContent = {
           </ul>
           <ContentTable headers={["Store", "Lookup", "Best For"]} rows={tableDedupStores} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>Idempotency key rules</strong>: use a client-generated UUID v4 or a deterministic hash of (user_id + operation + payload fingerprint), scope keys per tenant, and set the TTL to at least the maximum client retry window (typically 24h for payments).</li>
+            <li><strong>Idempotency key rules</strong>: use a client-generated UUID v4 or a deterministic hash of (user_id + operation + payload fingerprint) when the client cannot persist a key (note that this treats two intentionally identical requests as one), scope keys per tenant, and set the TTL to at least the maximum client retry window (typically 24h for payments).</li>
             <li><strong>Concurrent duplicates</strong>: when two requests with the same key are in flight, use a SETNX &quot;processing&quot; state or a DB unique constraint to serialize them, and the second waiter polls or blocks briefly.</li>
           </ul>
         </div>
@@ -239,7 +246,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">📈 Dedup Store Hot Keys</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Flash sale concentrates millions of distinct idempotency keys on one Redis shard during checkout burst.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Flash sale concentrates a very high rate of idempotency key writes on a single Redis instance during a checkout burst.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Shard dedup store by key hash, cap key cardinality per user, or use local in-process dedup for ultra-short windows plus DB unique index for durability.</p>
           </div>
         </div>
@@ -313,13 +320,13 @@ export const content: ConceptContent = {
           <CodeBlock language="sql" code={`CREATE TABLE idempotency_keys (
   key           VARCHAR(64) PRIMARY KEY,
   request_hash  VARCHAR(64) NOT NULL,  -- reject key reuse with different body
-  status        ENUM('processing','completed','failed'),
+  status        TEXT NOT NULL CHECK (status IN ('processing','completed','failed')),
   response_body JSONB,
   created_at    TIMESTAMPTZ DEFAULT now(),
   expires_at    TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX idx_idempotency_expires ON idempotency_keys(expires_at);`} />
-          <p className="text-sm">Reject requests where the same key arrives with a different payload hash (HTTP 422). Background job deletes expired rows. For high QPS, front Redis with <code>SETEX idempotency:{'{key}'}</code> and async flush to Postgres for audit.</p>
+          <p className="text-sm">Reject requests where the same key arrives with a different payload hash (HTTP 422). Background job deletes expired rows. For high QPS, front Redis with <code>SET idempotency:{'{key}'} ... NX EX 86400</code> (so only the first request claims the key) and async flush to Postgres for audit.</p>
 
           <h3>Non-Idempotent Operations Made Safe</h3>
           <ul className="list-disc pl-4 text-xs space-y-1">
@@ -330,7 +337,7 @@ CREATE INDEX idx_idempotency_expires ON idempotency_keys(expires_at);`} />
           </ul>
 
           <h3>Kafka Exactly-Once Processing (When to Mention)</h3>
-          <p className="text-sm">Kafka&apos;s transactional producer (<code>enable.idempotence=true</code>) + transactional consume-process-produce gives EOS <em>within the Kafka cluster</em>. External side effects (DB, HTTP) still need idempotent handlers. Interview framing: &quot;EOS in Kafka prevents duplicate writes to output topics; we still idempotency-key external API calls.&quot;</p>
+          <p className="text-sm">Kafka&apos;s idempotent producer (<code>enable.idempotence=true</code>) removes duplicates caused by producer retries within one partition, and the transactional API (a <code>transactional.id</code> plus a consume-process-produce loop with <code>read_committed</code> consumers) gives EOS <em>within the Kafka cluster</em>. External side effects (DB, HTTP) still need idempotent handlers. Interview framing: &quot;EOS in Kafka prevents duplicate writes to output topics; we still idempotency-key external API calls.&quot;</p>
         </div>
       ),
     },

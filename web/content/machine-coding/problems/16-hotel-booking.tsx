@@ -140,7 +140,7 @@ class HotelBookingService {
             String resId = "RES-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
             Reservation reservation = new Reservation(resId, guest, room, checkIn, checkOut, totalCost);
             reservations.add(reservation);
-            System.out.println("[Booking Success] Guest " + guest + " booked room " + roomId + " (Cost: $" + totalCost + ")");
+            System.out.println("[Booking Success] Room " + roomId + " booked (Cost: $" + totalCost + ")");
             return reservation;
         } finally {
             room.getLock().unlock();
@@ -211,6 +211,12 @@ export class FlexibleCancellationStrategy implements CancellationStrategy {
       return paidAmount * 0.5; // 50%
     }
     return 0;
+  }
+}
+
+export class NonRefundableCancellationStrategy implements CancellationStrategy {
+  calculateRefund(paidAmount: number, checkInTime: number, cancelTime: number): number {
+    return 0; // Always 0% refund
   }
 }
 
@@ -348,6 +354,10 @@ class FlexibleCancellationStrategy(CancellationStrategy):
             return paid_amount * 0.5
         return 0.0
 
+class NonRefundableCancellationStrategy(CancellationStrategy):
+    def calculate_refund(self, paid_amount: float, check_in_time: int, cancel_time: int) -> float:
+        return 0.0  # Always 0% refund
+
 class Room:
     def __init__(self, room_id: str, room_type: RoomType, base_price: float):
         self.id = room_id
@@ -376,6 +386,15 @@ class HotelBookingService:
 
     def add_room(self, r: Room):
         self.rooms[r.id] = r
+
+    def find_available_rooms(self, check_in: int, check_out: int, room_type: RoomType) -> list:
+        return [
+            room for room in self.rooms.values()
+            if room.type == room_type and not any(
+                res.room.id == room.id and res.overlaps(check_in, check_out)
+                for res in self.reservations
+            )
+        ]
 
     def book_room(self, guest: str, room_id: str, check_in: int, check_out: int) -> Reservation:
         room = self.rooms.get(room_id)
@@ -457,6 +476,45 @@ export const content: ProblemContent = {
       "Multi-room bookings: lock the rooms in sorted id order to avoid deadlock, as the wallet design does.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Alice and Bob book the same suite for the same dates at the same moment. What guarantees only one succeeds?",
+        answer: "bookRoom() takes the per room ReentrantLock from Room.getLock(), then rescans the reservations list with Reservation.overlaps() inside that lock before adding. The first thread finds no overlap and adds its Reservation. The second waits for the lock, rescans, sees the new reservation overlap, prints the booking error and returns null. The earlier findAvailableRooms() call is only advisory, so the rescan under the lock is what really protects the room.",
+        level: "senior",
+      },
+      {
+        question: "A guest checks out on the 5th and another checks in on the 5th. Why is that allowed, and how would you test the boundary?",
+        answer: "Reservation.overlaps() uses a half open range, so it returns checkIn < end && start < checkOut. With a checkout equal to the new start, the second test is false and there is no conflict. A unit test books one room for days 3 to 5, then 5 to 7, and expects both to succeed. A third test books 4 to 6 and expects null. Also test a cancelled reservation, because overlaps() ignores cancelled ones.",
+        level: "senior",
+      },
+      {
+        question: "How do you test the refund tiers without waiting for real days to pass?",
+        answer: "cancelReservation() takes cancelTime as an argument and passes it with getCheckIn() into CancellationStrategy.calculateRefund(), so no clock is read there. A test books a stay, then cancels at 50 hours before, 30 hours before and 10 hours before, and expects 100 percent, 50 percent and zero from FlexibleCancellationStrategy. The same test with NonRefundableCancellationStrategy expects zero every time. Booking still reads real time in the driver, but the tests build checkIn values directly.",
+        level: "senior",
+      },
+      {
+        question: "Two threads cancel the same reservation at once, and a third books the same dates right after. Walk through what each sees.",
+        answer: "cancelReservation() locks res.getRoom().getLock() before checking isCancelled(). The first thread sets cancelled and computes the refund. The second then sees cancelled true and returns 0.0 with an already cancelled message, so the refund is paid once. The booking thread needs the same room lock, so it either runs before the cancel and fails the overlap check, or after and succeeds. It can never see a half cancelled state.",
+        level: "staff",
+      },
+      {
+        question: "Overlap checks scan the whole reservations list. What breaks at 10x, and how would you fix it?",
+        answer: "bookRoom() and findAvailableRooms() both loop over the global CopyOnWriteArrayList and compare room ids, so each call costs O of all reservations, including cancelled ones. Every add also copies the whole array. Keep a per Room sorted map by check in, like a TreeMap, and check only the floor and higher neighbors in O of log n. Then the lock only covers one room's map. Cancelled entries could be removed there. Migration means moving the ledger into Room.",
+        level: "staff",
+      },
+      {
+        question: "Add multi room bookings, such as two adjoining suites for a family. What changes and what is the failure mode?",
+        answer: "Add a bookRooms() method that takes a list of room ids, sorts them by id and locks each Room in that order, then rescans for each room and adds all reservations or none. Sorting is what prevents two guests booking the same pair in opposite order from deadlocking. The failure mode without sorting is a cycle where each holds one lock and waits for the other. Partial success must roll back before unlocking.",
+        level: "staff",
+      },
+      {
+        question: "Why is refund policy a CancellationStrategy and not an enum switch in the service?",
+        answer: "FlexibleCancellationStrategy and NonRefundableCancellationStrategy differ only in turning paid amount and the time gap into a refund. HotelBookingService receives one in its constructor, so cancelReservation() stays the same when a seven day tier or a loyalty rule is added as a new class. The limit is that the strategy is chosen per service, not per reservation, so a rate plan chosen at booking time would require storing the strategy on the Reservation.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Hotel Booking System",
   order: 16,
   sections: [
@@ -471,7 +529,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Room Search & Filters</strong>: Fetch available room items matching active date ranges and type selections.</li>
               <li><strong>Overlap Interval Checker</strong>: Accurately verify check-in check-out ranges to avoid booking collisions.</li>
-              <li><strong>Concurrent Booking Prevents</strong>: Optimistically or pessimistically lock rooms during reservation pipelines using fine-grained locks to prevent double-booking.</li>
+              <li><strong>Concurrent Booking Prevention</strong>: Lock each room pessimistically during booking with a fine-grained lock to prevent double-booking.</li>
               <li><strong>Structured Cancellation Strategy</strong>: Tiered cancellation refund strategies matching flexible vs non-refundable structures.</li>
             </ul>
           </section>
@@ -607,7 +665,7 @@ Hotel Booking System  ·  UML Class Diagram
             <li>Caller requests booking: <code>bookRoom(guest, roomId, checkIn, checkOut)</code>.</li>
             <li>Acquire fine-grained room lock.</li>
             <li>Re-evaluate overlap safety on target room (preventing check-to-act race conditions).</li>
-            <li>Deduct dynamic fees, create <code>Reservation</code> instance, release lock, and return.</li>
+            <li>Price the stay as whole nights times the room's base price, create the <code>Reservation</code>, release the lock, and return it.</li>
           </ol>
         </div>
       ),
@@ -623,8 +681,10 @@ Hotel Booking System  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Fine-Grained Room Locks</strong>: Acquire locks dedicated per room instead of system-wide global block monitors, which maximizes multi-core throughput and avoids performance bottlenecks.</li>
-            <li><strong>Double-Checked Lock Guard for Cancellations</strong>: Wrap cancellation validations and check-in refund processing inside active locking blocks to prevent concurrent thread double-refunding races.</li>
+            <li><strong>Locked Cancellation Guard</strong>: Cancellation checks the <code>cancelled</code> flag and sets it while holding the room's lock, so two concurrent cancels cannot both pay out a refund.</li>
             <li><strong>Thread-Safe Visibility (Volatile)</strong>: Declare properties like <code>cancelled</code> as <code>volatile</code> in Java to guarantee instant memory visibility across thread caches.</li>
+            <li><strong>Lock-free searches</strong>: <code>findAvailableRooms</code> takes no lock, so its answer can be stale by the time a guest books, which is why <code>bookRoom</code> re-checks under the lock.</li>
+            <li><strong>Other languages</strong>: the Python blueprint uses a <code>threading.Lock</code> per room like Java. The TypeScript blueprint has no locks because a single-threaded event loop runs each method to completion.</li>
           </ul>
         </div>
       ),

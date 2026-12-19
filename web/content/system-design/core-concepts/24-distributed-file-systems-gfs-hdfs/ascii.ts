@@ -24,4 +24,4 @@ export const diagram1 = `
                                                      ┌──────────────┐
                                                      │ DataNode 3   │
                                                      └──────────────┘
-  Block size: 64–128 MB  |  Default replication factor: 3  |  Append-only files`;
+  Block size: 64 MB (GFS), 128 MB (HDFS default)  |  Replication: 3  |  Append-oriented`;

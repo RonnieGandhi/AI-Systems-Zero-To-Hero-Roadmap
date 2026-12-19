@@ -137,8 +137,8 @@ export const content: ProblemContent = {
       { choice: "Clicks flow through Kafka to Flink and ClickHouse", why: "Analytics never sit on the redirect path." },
     ],
     numbers: [
-      { label: "peak redirect reads per second", value: "190,000" },
-      { label: "URL creations per second", value: "380" },
+      { label: "peak redirect reads per second", value: "19K" },
+      { label: "URL creations per second", value: "38" },
       { label: "keys in a 7-character Base62 space", value: "3.5 trillion" },
       { label: "redirect latency target", value: "< 10ms" },
     ],
@@ -240,7 +240,7 @@ export const content: ProblemContent = {
       {
         question: "What components fail first when traffic scales tenfold?",
         answer:
-          "The read path encounters bottlenecks first. At peak loads of 190,000 reads per second, Redis network bandwidth and connection limits saturate before Cassandra storage. To resolve this, introduce an L1 in-memory cache on each application node, enable connection pooling, and scale Redis read replicas. Write traffic remains modest at roughly 380 requests per second, which the pre-fetched KGS key batches handle without database strain.",
+          "The read path encounters bottlenecks first. Today's peak is about 19K reads per second, which a replicated Redis tier absorbs comfortably. At ten times that, 190,000 reads per second, Redis network bandwidth and connection limits saturate before Cassandra storage. To resolve this, introduce an L1 in-memory cache on each application node, enable connection pooling, and scale Redis read replicas. Write traffic remains modest at roughly 380 requests per second even at 10x (about 38 today), which the pre-fetched KGS key batches handle without database strain.",
         level: "senior",
       },
       {

@@ -588,6 +588,45 @@ export const content: ProblemContent = {
       "Raise an alarm when `getRpoStatusMs()` passes `rpoThresholdMs` and trigger an incremental.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "A file is deleted between two backups. What does a restore of the incremental give you?",
+        answer: "It brings the file back. performBackup only compares the files it is given against the resolved parent state, so a path missing from activeFiles is never noticed, and resolveState replays the older manifest that still lists it. I would add a deleted flag to FileMetadata and have the incremental branch write a tombstone for every path in the parent state that is absent now. resolveState then removes the path when it replays a tombstone. The cost is a slightly larger incremental, and a new FULL naturally drops the tombstones.",
+        level: "senior",
+      },
+      {
+        question: "Restore time keeps growing as incrementals pile up. What do you change?",
+        answer: "Each incremental names the latest backup as its parent, so resolveState replays the whole chain back to the FULL, and so does every incremental diff. I would count the chain depth on BackupManifest and let BackupManager.performBackup promote the next request to a FULL after a set number of incrementals. This bounds restore time. The cost is storage, and one retention surprise remains. applyRetention keeps every ancestor of a kept backup, so with a long chain even keepCount of 1 retains the whole chain until a new FULL arrives.",
+        level: "senior",
+      },
+      {
+        question: "Retention runs while someone restores an old backup. What can go wrong?",
+        answer: "applyRetention takes no lock and removes a manifest from backupRegistry before backupHistory. resolveState stops when a parent lookup returns null, and it never checks that the chain started at a FULL. So a restore can silently return a partial state. Two fixes belong together. First, resolveState should throw unless the first manifest in the chain is a FULL. Second, a restore should pin the ids it uses so applyRetention skips them. Without the pin, the restore fails loudly but still fails.",
+        level: "staff",
+      },
+      {
+        question: "performBackup is synchronized on the whole manager. What breaks at scale and what replaces it?",
+        answer: "The one monitor serializes backups of every source, although chains never cross sources, and it is held while the incremental path runs resolveState and the full file comparison. I would keep a lock per sourceId, created with computeIfAbsent, so unrelated sources proceed together and one source still forms a straight chain. Across several processes the lock does not help, so the latest manifest id per source needs a compare and set in a shared store. The cost is a stale parent retry when two workers race for the same source.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the RPO alarm without waiting?",
+        answer: "getRpoStatusMs subtracts the manifest timestamp from System.currentTimeMillis, and performBackup stamps manifests the same way, so a test would have to sleep. I would inject a clock into BackupManager and into the manifest creation, then advance a fake clock past rpoThresholdMs and assert the alarm. One more fact helps the test. The field rpoThresholdMs is stored but nothing reads it today, and a source with no backup returns Long.MAX_VALUE, which would always breach the threshold and should be treated as its own state.",
+        level: "senior",
+      },
+      {
+        question: "How would you prove that per source retention is correct?",
+        answer: "Build two sources. Give source one a FULL then several incrementals, and give source two a single FULL. Run applyRetention with a keepCount of 1 and then call resolveState on the latest manifest of each source and compare the file counts to the expected state. Source two must still resolve, which fails if the last N are counted over the shared backupHistory. Source one must still resolve through its parents, which fails if ancestors are not marked. Finally assert that applyRetention(0) throws IllegalArgumentException.",
+        level: "senior",
+      },
+      {
+        question: "Why chain each incremental to the previous backup and not to the last FULL?",
+        answer: "A chain keeps every incremental tiny, because it holds only changes since the previous backup. A differential design would set parentBackupId to the latest FULL and diff against resolveState of that FULL. Restore then replays just two manifests and one broken link cannot ruin later backups. The change is a few lines in performBackup. The cost is that each differential grows with all churn since the FULL, so storage climbs between FULLs. The existing applyRetention works for both shapes, because it only follows parent links.",
+        level: "staff",
+      },
+    ],
+  },
   title: "Backup Manager",
   order: 98,
   sections: [

@@ -10,7 +10,7 @@ export const summary = "Stream processing computes aggregations and alerts over 
 const tableWindows = [
   {
     "window": "Tumbling (Fixed-size)",
-    "mechanic": "Non-overlapping time brackets (e.g. every 5 minutes: [10:00, 10:05], [10:05, 10:10]).",
+    "mechanic": "Non-overlapping time brackets (e.g. every 5 minutes: [10:00, 10:05), [10:05, 10:10)).",
     "use": "Hourly active user counts, summary billing aggregations."
   },
   {
@@ -27,14 +27,14 @@ const tableWindows = [
 
 const tableUsage = [
   {
-    "system": "Uber Ride ETA Calculator",
+    "system": "Ride ETA calculator (illustrative)",
     "engine": "Apache Flink (Streaming)",
-    "rationale": "Continuous GPS coordinates telemetry streams must be aggregated inside tumbling windows to emit real-time driver ETA updates."
+    "rationale": "Continuous GPS telemetry streams can be aggregated in windows to emit real-time driver ETA updates."
   },
   {
-    "system": "Financial Fraud Detector",
+    "system": "Financial fraud detector (illustrative)",
     "engine": "Kafka Streams / Spark",
-    "rationale": "Evaluating transactions within sliding 1-minute windows to spot rapid multi-charge card usage attempts."
+    "rationale": "Evaluating transactions within sliding windows (for example 1 minute) to spot rapid multi-charge card usage."
   }
 ];
 
@@ -78,7 +78,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">Real-time processing engines (Apache Flink, Spark Streaming) that aggregate and transform infinite message streams continuously.</p>
+              <p className="text-sm mt-1">Real-time processing engines (Apache Flink, Kafka Streams, Spark Structured Streaming) that aggregate and transform infinite message streams continuously.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
@@ -102,7 +102,7 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🕰️ Event vs Processing Time</p>
-              <p className="text-xs mt-1">Event Time is when the update occurred on the client. Processing Time is when it reaches the server. Always process using Event Time.</p>
+              <p className="text-xs mt-1">Event Time is when the update occurred on the client. Processing Time is when it reaches the server. Prefer Event Time for windowing so results do not depend on delivery delays.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🌊 Watermark advancement</p>
@@ -110,12 +110,12 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🗄️ Stateful RocksDB Cache</p>
-              <p className="text-xs mt-1">Store running aggregate counters (e.g. click counts) inside local RocksDB key-value stores to enable micro-second local state updates.</p>
+              <p className="text-xs mt-1">Store running aggregate counters (e.g. click counts) inside local RocksDB key-value stores to enable fast local state updates without a network hop.</p>
             </div>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Candidates confuse stream processing with batch. Say whether you need sub-second latency (Flink or Spark Streaming) or minute-level is fine. Watermarks and late-arriving events trip people up, so mention allowed lateness if ordering matters.</p>
+            <p className="text-sm mt-1">Candidates confuse stream processing with batch. Say whether you need sub-second latency (Flink or Kafka Streams) or whether micro-batch or minute-level latency is fine. Watermarks and late-arriving events trip people up, so mention allowed lateness if ordering matters.</p>
           </div>
         </div>
       )
@@ -170,7 +170,7 @@ export const content: ConceptContent = {
             <li><strong>Flink versus Kafka Streams</strong>, meaning when to name which in an interview:</li>
           </ul>
           <ContentTable headers={["Engine", "Strength", "Tradeoff"]} rows={tableEngines} />
-          <p className="text-sm mt-3"><strong>Exactly-once processing (EOS) summary:</strong> At-least-once delivery plus idempotent sinks is often enough. True EOS requires an atomic checkpoint of operator state <em>and</em> output offsets together. Flink injects checkpoint barriers and replays from the last consistent snapshot on failure, while Kafka Streams uses transactional writes with <code>processing.guarantee=exactly_once_v2</code>. Mention EOS when money or billing aggregates are at stake, since at-least-once plus idempotent counters suffices for dashboards.</p>
+          <p className="text-sm mt-3"><strong>Exactly-once processing (EOS) summary:</strong> At-least-once delivery plus idempotent sinks is often enough. Exactly-once state updates require checkpointing operator state <em>and</em> input offsets together. Flink injects checkpoint barriers and replays from the last consistent snapshot on failure, while Kafka Streams commits output records and offsets in one Kafka transaction with <code>processing.guarantee=exactly_once_v2</code>. End to end, the sink must also be transactional or idempotent, otherwise external side effects can repeat after a replay. Watermarks are a Flink term, and Kafka Streams expresses the same idea with stream time and a grace period. Mention EOS when money or billing aggregates are at stake, since at-least-once plus idempotent counters suffices for dashboards.</p>
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
@@ -204,8 +204,14 @@ export const content: ConceptContent = {
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🚰 Backpressure from a Slow Operator or Sink</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> If one operator or the sink processes records more slowly than they arrive, its input buffers fill up. Without a control mechanism, memory grows without bound until workers crash.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Stream engines propagate backpressure upstream. In Flink, a full downstream buffer stops the upstream operator from sending, and ultimately the source slows its reads from Kafka, so the backlog sits safely in the log as consumer lag. Watch lag, find the slow operator, then scale it out or fix the sink. Checkpoints also slow down under backpressure, since barriers travel with the data. See <Link prefetch={false} href="/system-design/core-concepts/37-backpressure-and-load-shedding" className="content-internal-link">Backpressure and Load Shedding</Link> for the general patterns, including when to shed load instead.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 State Size Memory Bloat (OOM crashes)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Session windows tracking user states without strict expiry limits accumulate infinite RocksDB states, eventually triggering JVM Out-Of-Memory crashes.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Session windows tracking user states without strict expiry limits accumulate unbounded state, eventually exhausting local disk or memory and crashing the workers.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Set TTL on state entries, cap session idle timeouts, and checkpoint state to durable storage (e.g., S3) so workers can recover after restarts.</p>
           </div>
         </div>
@@ -233,7 +239,7 @@ export const content: ConceptContent = {
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Stream Processing When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
               <li>You are designing telemetry monitors, ride ETA calculators, financial trade alerts, or sliding rate limiters.</li>
-              <li>Your processing latency requirements are strictly under 5 seconds (invalidating overnight batch engines).</li>
+              <li>Your latency requirement is seconds rather than hours, which rules out overnight batch engines.</li>
               <li>You must evaluate event logs that arrive out-of-order due to variable mobile network latencies.</li>
             </ul>
           </div>
@@ -256,16 +262,16 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
-          <h3>Stream Processing Fault Tolerance: Chandy-Lamport Distributed Checkpointing</h3>
-          <p className="text-sm">To guarantee **Exactly-Once Processing** under node failures, Flink uses a variation of the **Chandy-Lamport algorithm** for asynchronous state checkpointing:</p>
+          <h3>Stream Processing Fault Tolerance: Chandy-Lamport Style Checkpointing</h3>
+          <p className="text-sm">To get <strong>exactly-once state updates</strong> under node failures, Flink uses asynchronous barrier snapshotting, a variation of the Chandy-Lamport distributed snapshot algorithm:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li>The stream source periodically injects a **Checkpoint Barrier** (metadata packet) into the event stream.</li>
-            <li>As the barrier flows through processing operators, each operator pauses its stream processing.</li>
-            <li>The operator copies its active state (e.g. running click counters) asynchronously to a durable backup store (e.g. AWS S3).</li>
-            <li>Once the operator finishes saving its checkpoint, it forwards the barrier down-stream.</li>
-            <li>If a worker node crashes mid-stream, Flink rolls back *all* operators to the last successful checkpoint barrier index and replays logs from the Kafka event offsets.</li>
+            <li>The coordinator periodically triggers a checkpoint, and the sources inject a <strong>checkpoint barrier</strong> (a marker record) into each stream, recording their current offsets.</li>
+            <li>An operator with several inputs aligns barriers, meaning it holds back records from channels whose barrier already arrived until the barrier arrives on all of them.</li>
+            <li>The operator then snapshots its state (for example running click counters) and uploads it asynchronously to durable storage such as S3 or HDFS, while it keeps processing.</li>
+            <li>The operator forwards the barrier downstream, and the checkpoint completes once every operator and sink has acknowledged it.</li>
+            <li>If a worker crashes, Flink rolls back <em>all</em> operators to the last completed checkpoint and replays the source from the stored Kafka offsets.</li>
           </ol>
-          <p className="text-sm">This gives exactly-once processing semantics across failures: on crash, Flink rewinds to the last checkpoint and replays Kafka from the stored offsets.</p>
+          <p className="text-sm">State is therefore exactly-once across failures, because every operator rewinds to one consistent cut of the stream. Output to external systems is exactly-once only if the sink is transactional (two-phase commit) or idempotent.</p>
         </div>
       )
     }

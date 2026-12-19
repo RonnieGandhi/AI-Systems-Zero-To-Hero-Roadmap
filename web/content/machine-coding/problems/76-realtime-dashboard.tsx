@@ -564,6 +564,50 @@ export const content: ProblemContent = {
       "Batch all pending metrics for a session into one message per flush to cut socket writes.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "A client unsubscribes from a metric but keeps the socket open. Does it stop receiving pushes?",
+        answer: "In this blueprint, no. DashboardSession.unsubscribe removes the metric from the session's own set, lastPushTimeMap and pendingUpdates, but ingestMetric reads the service's metricSubscriptions, and nothing removes the session from that set. Pushes continue. I would add an unsubscribeClient method on RealtimeDashboardService that calls session.unsubscribe and also removes the session from the metricSubscriptions entry, mirroring what disconnectSession does for every metric.",
+        level: "senior",
+      },
+      {
+        question: "What happens if sendUpdate throws inside flushThrottledUpdates?",
+        answer: "The flush runs through scheduleAtFixedRate on a single thread. If a run throws, the executor cancels all later runs without any message, so pending updates stop being delivered for every session while ingest keeps working. One bad connection silently freezes the dashboard. I would catch exceptions per session inside the loop, remove or mark that session as dead, and keep going. The same try and catch protects the loop in ingestMetric.",
+        level: "senior",
+      },
+      {
+        question: "One browser has a stalled socket. What does it do to everyone else?",
+        answer: "sendUpdate is called while holding synchronized on that session, from the thread running ingestMetric, inside the loop over all subscribers. A blocked write stalls that loop, so later sessions wait, and the flush thread blocks on the same monitor. ClientConnection hides the socket, so the fix goes behind it. Give each connection a bounded outgoing queue with its own writer, drop or close the client when the queue is full, and make sendUpdate return immediately.",
+        level: "senior",
+      },
+      {
+        question: "How would you test that three quick updates produce one immediate push and one delayed push of the last value?",
+        answer: "The service reads System.currentTimeMillis in ingestMetric and flushThrottledUpdates, and the 100 millisecond scheduler is created inside the constructor. I would inject a Clock and let tests call the flush method directly. A recording ClientConnection fake captures pushes. Ingest 45.2, 48.7 and 52.1 at time zero and assert only 45.2 went out. Advance the clock past throttleIntervalMs, flush, and assert exactly one push of 52.1.",
+        level: "senior",
+      },
+      {
+        question: "Two ingest threads send the same metric at nearly the same moment. Can a client end on the older value?",
+        answer: "Yes. Each thread stamps its own MetricValue in MaterializedViewCache.update, then takes the session lock in whatever order the scheduler picks, so the older value can be pushed last or overwrite the newer one in pendingUpdates. Add a per metric sequence number from an AtomicLong when the cache stores the value, and have the session remember the highest sequence it has pushed. Under synchronized, drop any value with a lower sequence. The cost is one long per metric and per session.",
+        level: "staff",
+      },
+      {
+        question: "One metric has 100 thousand subscribers and ingest runs at a thousand updates per second. What breaks and how do you reshape it?",
+        answer: "ingestMetric loops over every subscriber on the caller's thread, so cost grows with ingest rate times subscribers, and the throttle only limits sends, not the loop. Reshape it so ingestMetric just updates the cache and marks the metric dirty. The flush then fans out at the throttle cadence, so work is bounded by subscribers per interval. The price is that every update can wait up to the flush period, because the immediate first push is gone.",
+        level: "staff",
+      },
+      {
+        question: "The service now runs on four gateway nodes while metrics arrive at any node. What changes in the design?",
+        answer: "metricSubscriptions and the sockets are local to a node, so an ingest on node A cannot reach a session on node B. Put metrics on a pub and sub channel per metric name, and let each node subscribe only to metrics its sessions use. Every node keeps its own MaterializedViewCache fed from that stream, so subscribeClient can still replay the latest value, but a fresh node needs a snapshot first. The cost is duplicate throttle state and a short window of node to node skew.",
+        level: "staff",
+      },
+      {
+        question: "Why coalesce into one pending value per metric instead of queueing every update for a slow client?",
+        answer: "A dashboard only needs the latest number, so pendingUpdates keeps one MetricValue per metric and later updates overwrite earlier ones. Memory per session is bounded by the number of subscribed metrics, and the client converges to the newest value after the window. A queue would preserve every point, which charts or audit trails may need, but it grows without limit for a slow client. For a chart, keep the coalescing path for gauges and add a bounded history path.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Real-time Dashboard",
   order: 76,
   sections: [
@@ -720,7 +764,7 @@ Real-time Dashboard  ·  UML Class Diagram
               <ol type="a">
                 <li>Upon receiving a raw metric update, publish to all subscribed dashboard connections.</li>
                 <li>Compare client delivery stamps: <code>{"delta = now - lastPush"}</code>.</li>
-                <li>If the delta is equal to or greater than the throttle threshold, deliver immediately. Otherwise, update the pending queue with this new value, overriding any old queued values to guarantee the client receives only the latest state.</li>
+                <li>If the delta is equal to or greater than the throttle threshold, deliver immediately. Otherwise, store this new value in the single pending slot for that metric, overriding any older pending value to guarantee the client receives only the latest state.</li>
               </ol>
             </li>
             <li><strong>Disconnect Cleanups</strong>:
@@ -739,12 +783,12 @@ Real-time Dashboard  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            Ensuring high-speed event streaming and background thread sweeps do not conflict:
-          </p>
+          <p>Ingest threads and the 100 ms background flush both touch the same session state, so each session is the unit of locking.</p>
           <ul>
-            <li><strong>Lock Isolations</strong>: Employs fine-grained thread locks per session to prevent race conditions during updates and scheduled sweeps.</li>
-            <li><strong>Thread-Safe Subscriptions</strong>: Uses concurrent set abstractions to allow dynamic connections and disconnections without interrupting active streams.</li>
+            <li><strong>Per-Session Lock</strong>: In Java the throttle check, the push and the pending write run inside <code>synchronized (session)</code> in both <code>ingestMetric()</code> and the flush, so a metric is never pushed twice for one window. Python uses a lock on each session for the same reason.</li>
+            <li><strong>Thread-Safe Subscriptions</strong>: Java keeps sessions and subscriber sets in concurrent maps and sets, so connects and disconnects never interrupt an active stream. Python guards the service maps with one lock and releases it before calling a session, which avoids holding two locks while pushing.</li>
+            <li><strong>Latest Value Cache</strong>: The materialized cache uses a concurrent map in Java and a lock in Python, and every update replaces the whole immutable value.</li>
+            <li><strong>Known Limits</strong>: An ingest that already copied the subscriber set can push once to a session that disconnects a moment later. The TypeScript version has no locks because the event loop runs one callback at a time, and its flush runs on a timer.</li>
           </ul>
         </div>
       ),

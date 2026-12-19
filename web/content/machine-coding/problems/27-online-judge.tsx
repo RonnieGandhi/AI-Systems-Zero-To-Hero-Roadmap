@@ -94,6 +94,73 @@ class JavaRunner implements CodeRunner {
     }
 }
 
+// ─── OBJECT POOL PATTERN (REUSABLE SANDBOXES) ────────────────────────────────
+class PoolExhaustedException extends RuntimeException {
+    public PoolExhaustedException(String message) { super(message); }
+}
+
+// An expensive isolated environment. It is created once, reset on release, and reused.
+class Sandbox {
+    private final String id;
+    private String scratch = "";
+    private int executions = 0;
+
+    public Sandbox(String id) { this.id = id; }
+
+    public ExecutionResult execute(CodeRunner runner, String code, String input, long timeoutMs) {
+        executions++;
+        scratch = input; // leftover state that reset() must wipe
+        return runner.execute(code, input, timeoutMs);
+    }
+
+    public void reset() { scratch = ""; }
+    public boolean isClean() { return scratch.isEmpty(); }
+    public String getId() { return id; }
+    public int getExecutions() { return executions; }
+}
+
+class SandboxPool {
+    private final BlockingQueue<Sandbox> idle;
+    private final List<Sandbox> all = new ArrayList<>();
+
+    public SandboxPool(int size) {
+        if (size < 1) throw new IllegalArgumentException("pool size must be at least 1");
+        idle = new ArrayBlockingQueue<>(size);
+        for (int i = 1; i <= size; i++) {
+            Sandbox sandbox = new Sandbox("SBX-" + i);
+            all.add(sandbox);
+            idle.add(sandbox);
+        }
+    }
+
+    // timeoutMs <= 0 fails fast, a positive value blocks up to that long for a release.
+    public Sandbox acquire(long timeoutMs) {
+        try {
+            Sandbox sandbox = timeoutMs <= 0 ? idle.poll() : idle.poll(timeoutMs, TimeUnit.MILLISECONDS);
+            if (sandbox == null) {
+                throw new PoolExhaustedException("all " + all.size() + " sandboxes are busy");
+            }
+            return sandbox;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new PoolExhaustedException("interrupted while waiting for a sandbox");
+        }
+    }
+
+    public synchronized void release(Sandbox sandbox) {
+        if (!all.contains(sandbox) || idle.contains(sandbox)) return; // foreign or double release
+        sandbox.reset();
+        idle.offer(sandbox);
+    }
+
+    public int available() { return idle.size(); }
+    public int totalExecutions() {
+        int total = 0;
+        for (Sandbox sandbox : all) total += sandbox.getExecutions();
+        return total;
+    }
+}
+
 class Submission {
     private final String id;
     private final String userId;
@@ -156,11 +223,17 @@ class JudgeEngine {
     private final Map<String, CodeRunner> runners = new ConcurrentHashMap<>();
     private final List<SubmissionObserver> observers = new CopyOnWriteArrayList<>();
     private final ExecutorService evaluationExecutor = Executors.newFixedThreadPool(4);
+    private final SandboxPool sandboxPool;
+    private final long acquireTimeoutMs;
 
-    public JudgeEngine() {
+    public JudgeEngine(int poolSize, long acquireTimeoutMs) {
+        this.sandboxPool = new SandboxPool(poolSize);
+        this.acquireTimeoutMs = acquireTimeoutMs;
         runners.put("python", new PythonRunner());
         runners.put("java", new JavaRunner());
     }
+
+    public SandboxPool getSandboxPool() { return sandboxPool; }
 
     public void addProblem(Problem p) { problems.put(p.getId(), p); }
     public void addObserver(SubmissionObserver obs) { observers.add(obs); }
@@ -180,9 +253,32 @@ class JudgeEngine {
             return;
         }
 
+        Sandbox sandbox;
+        try {
+            sandbox = sandboxPool.acquire(acquireTimeoutMs);
+        } catch (PoolExhaustedException e) {
+            System.out.println("[JudgeEngine] Submission " + submission.getId() + " could not get a sandbox: " + e.getMessage());
+            submission.setResult(JudgeResult.RE);
+            notifyObservers(submission);
+            return;
+        }
+
+        JudgeResult finalResult;
+        try {
+            finalResult = judge(sandbox, runner, problem, submission);
+        } finally {
+            sandboxPool.release(sandbox);
+        }
+
+        submission.setResult(finalResult);
+        System.out.println(String.format("[JudgeEngine] Submission %s judged: %s", submission.getId(), finalResult));
+        notifyObservers(submission);
+    }
+
+    private JudgeResult judge(Sandbox sandbox, CodeRunner runner, Problem problem, Submission submission) {
         JudgeResult finalResult = JudgeResult.AC;
         for (TestCase tc : problem.getTestCases()) {
-            ExecutionResult execRes = runner.execute(submission.getCode(), tc.getInput(), problem.getTimeLimitMs());
+            ExecutionResult execRes = sandbox.execute(runner, submission.getCode(), tc.getInput(), problem.getTimeLimitMs());
 
             if (!execRes.isSuccess()) {
                 if (execRes.getOutput().contains("Timeout")) {
@@ -203,10 +299,7 @@ class JudgeEngine {
                 break;
             }
         }
-
-        submission.setResult(finalResult);
-        System.out.println(String.format("[JudgeEngine] Submission %s judged: %s", submission.getId(), finalResult));
-        notifyObservers(submission);
+        return finalResult;
     }
 
     private void notifyObservers(Submission submission) {
@@ -223,7 +316,7 @@ class JudgeEngine {
 public class Main {
     public static void main(String[] args) throws InterruptedException {
         System.out.println("=== Online Judge Simulation ===");
-        JudgeEngine engine = new JudgeEngine();
+        JudgeEngine engine = new JudgeEngine(2, 2000); // two reusable sandboxes
         
         LeaderboardUpdater leaderboard = new LeaderboardUpdater();
         UserStatManager stats = new UserStatManager();
@@ -241,11 +334,30 @@ public class Main {
         Submission sub1 = new Submission("SUB-101", "User-A", "PROB-1", "def sum(a,b): return a+b", "python");
         Submission sub2 = new Submission("SUB-102", "User-A", "PROB-1", "while True: pass # infinite_loop", "python");
 
+        Submission sub3 = new Submission("SUB-103", "User-B", "PROB-1", "def sum(a,b): return a+b", "python");
+
         engine.submit(sub1);
         engine.submit(sub2);
+        engine.submit(sub3);
 
         Thread.sleep(1000);
         engine.shutdown();
+
+        SandboxPool used = engine.getSandboxPool();
+        System.out.println("Pool after 3 submissions: idle=" + used.available() + " of 2, executions across reused sandboxes=" + used.totalExecutions());
+
+        // Exhaustion handling: a pool of one fails fast when empty, then reuses the released sandbox.
+        SandboxPool tiny = new SandboxPool(1);
+        Sandbox first = tiny.acquire(0);
+        try {
+            tiny.acquire(0);
+        } catch (PoolExhaustedException e) {
+            System.out.println("Exhausted as expected: " + e.getMessage());
+        }
+        tiny.release(first);
+        Sandbox again = tiny.acquire(0);
+        System.out.println("Reused same sandbox: " + (again == first) + ", clean after release: " + again.isClean());
+        tiny.release(again);
     }
 }
 `;
@@ -291,6 +403,75 @@ export class PythonRunner implements CodeRunner {
   }
 }
 
+// ─── OBJECT POOL PATTERN (REUSABLE SANDBOXES) ────────────────────────────────
+export class PoolExhaustedError extends Error {}
+
+// An expensive isolated environment. It is created once, reset on release, and reused.
+export class Sandbox {
+  private scratch = "";
+  public executions = 0;
+
+  constructor(public readonly id: string) {}
+
+  public execute(runner: CodeRunner, code: string, input: string, timeoutMs: number): Promise<ExecutionResult> {
+    this.executions++;
+    this.scratch = input; // leftover state that reset() must wipe
+    return runner.execute(code, input, timeoutMs);
+  }
+
+  public reset(): void { this.scratch = ""; }
+  public isClean(): boolean { return this.scratch === ""; }
+}
+
+export class SandboxPool {
+  private readonly all: Sandbox[] = [];
+  private readonly idle: Sandbox[] = [];
+  private readonly waiters: Array<{ resolve: (s: Sandbox) => void; timer: ReturnType<typeof setTimeout> }> = [];
+
+  constructor(size: number) {
+    if (size < 1) throw new Error("pool size must be at least 1");
+    for (let i = 1; i <= size; i++) {
+      const sandbox = new Sandbox("SBX-" + i);
+      this.all.push(sandbox);
+      this.idle.push(sandbox);
+    }
+  }
+
+  // timeoutMs <= 0 fails fast, a positive value waits up to that long for a release.
+  public acquire(timeoutMs: number): Promise<Sandbox> {
+    const sandbox = this.idle.shift();
+    if (sandbox) return Promise.resolve(sandbox);
+    if (timeoutMs <= 0) {
+      return Promise.reject(new PoolExhaustedError("all " + this.all.length + " sandboxes are busy"));
+    }
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        resolve,
+        timer: setTimeout(() => {
+          this.waiters.splice(this.waiters.indexOf(waiter), 1);
+          reject(new PoolExhaustedError("timed out waiting for a sandbox"));
+        }, timeoutMs),
+      };
+      this.waiters.push(waiter);
+    });
+  }
+
+  public release(sandbox: Sandbox): void {
+    if (!this.all.includes(sandbox) || this.idle.includes(sandbox)) return; // foreign or double release
+    sandbox.reset();
+    const waiter = this.waiters.shift();
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(sandbox); // hand it straight to the longest waiting caller
+    } else {
+      this.idle.push(sandbox);
+    }
+  }
+
+  public available(): number { return this.idle.length; }
+  public totalExecutions(): number { return this.all.reduce((sum, s) => sum + s.executions, 0); }
+}
+
 export class Submission {
   public result: JudgeResult = JudgeResult.WA;
 
@@ -324,7 +505,10 @@ export class JudgeEngine {
   private runners = new Map<string, CodeRunner>();
   private observers: SubmissionObserver[] = [];
 
-  constructor() {
+  public readonly sandboxPool: SandboxPool;
+
+  constructor(poolSize: number, private readonly acquireTimeoutMs: number) {
+    this.sandboxPool = new SandboxPool(poolSize);
     this.runners.set("python", new PythonRunner());
   }
 
@@ -341,25 +525,37 @@ export class JudgeEngine {
       return;
     }
 
-    let finalResult = JudgeResult.AC;
-    for (const tc of problem.testCases) {
-      const res = await runner.execute(submission.code, tc.input, problem.timeLimitMs);
-      if (!res.isSuccess) {
-        finalResult = res.output === "Timeout" ? JudgeResult.TLE : JudgeResult.RE;
-        break;
-      }
-      if (res.timeUsedMs > problem.timeLimitMs) {
-        finalResult = JudgeResult.TLE;
-        break;
-      }
-      if (res.output !== tc.expectedOutput) {
-        finalResult = JudgeResult.WA;
-        break;
-      }
+    let sandbox: Sandbox;
+    try {
+      sandbox = await this.sandboxPool.acquire(this.acquireTimeoutMs);
+    } catch (e) {
+      console.log(\`[JudgeEngine] \${submission.id} could not get a sandbox: \${(e as Error).message}\`);
+      submission.result = JudgeResult.RE;
+      this.notifyObservers(submission);
+      return;
+    }
+
+    let finalResult: JudgeResult;
+    try {
+      finalResult = await this.judge(sandbox, runner, problem, submission);
+    } finally {
+      this.sandboxPool.release(sandbox);
     }
 
     submission.result = finalResult;
     this.notifyObservers(submission);
+  }
+
+  private async judge(sandbox: Sandbox, runner: CodeRunner, problem: Problem, submission: Submission): Promise<JudgeResult> {
+    for (const tc of problem.testCases) {
+      const res = await sandbox.execute(runner, submission.code, tc.input, problem.timeLimitMs);
+      if (!res.isSuccess) {
+        return res.output === "Timeout" ? JudgeResult.TLE : JudgeResult.RE;
+      }
+      if (res.timeUsedMs > problem.timeLimitMs) return JudgeResult.TLE;
+      if (res.output !== tc.expectedOutput) return JudgeResult.WA;
+    }
+    return JudgeResult.AC;
   }
 
   private notifyObservers(submission: Submission): void {
@@ -369,7 +565,7 @@ export class JudgeEngine {
 
 export async function runDriver(): Promise<void> {
   console.log("=== ONLINE JUDGE SIMULATION (TypeScript) ===");
-  const engine = new JudgeEngine();
+  const engine = new JudgeEngine(2, 2000); // two reusable sandboxes
   engine.addObserver(new LeaderboardUpdater());
   engine.addObserver({
     onSubmissionJudged: (s) => console.log(\`[Verdict] \${s.id} -> \${JudgeResult[s.result]}\`),
@@ -378,9 +574,27 @@ export async function runDriver(): Promise<void> {
   // The stub PythonRunner echoes stdin, so an echo solution satisfies this test case.
   engine.addProblem(new Problem("P-1", "Echo Number", [new TestCase("5", "5")], 1000));
 
-  await engine.submit(new Submission("S-101", "User-TS", "P-1", "print(input())", "python"));
-  await engine.submit(new Submission("S-102", "User-TS", "P-1", "while True: infinite_loop", "python"));
-  await engine.submit(new Submission("S-103", "User-TS", "P-1", "syntax_error(", "python"));
+  // Three concurrent submissions share two sandboxes, so the third waits for a release.
+  await Promise.all([
+    engine.submit(new Submission("S-101", "User-TS", "P-1", "print(input())", "python")),
+    engine.submit(new Submission("S-102", "User-TS", "P-1", "while True: infinite_loop", "python")),
+    engine.submit(new Submission("S-103", "User-TS", "P-1", "syntax_error(", "python")),
+  ]);
+  const pool = engine.sandboxPool;
+  console.log(\`Pool after 3 submissions: idle=\${pool.available()} of 2, executions across reused sandboxes=\${pool.totalExecutions()}\`);
+
+  // Exhaustion handling: a pool of one fails fast when empty, then reuses the released sandbox.
+  const tiny = new SandboxPool(1);
+  const first = await tiny.acquire(0);
+  try {
+    await tiny.acquire(0);
+  } catch (e) {
+    console.log("Exhausted as expected: " + (e as Error).message);
+  }
+  tiny.release(first);
+  const again = await tiny.acquire(0);
+  console.log(\`Reused same sandbox: \${again === first}, clean after release: \${again.isClean()}\`);
+  tiny.release(again);
   console.log("=== ONLINE JUDGE SIMULATION COMPLETE ===");
 }
 
@@ -390,6 +604,7 @@ runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import queue
 import threading
 import time
 from enum import Enum
@@ -431,6 +646,60 @@ class PythonRunner(CodeRunner):
             return ExecutionResult("Timeout", False, timeout_ms + 100)
         return ExecutionResult(input_data.strip(), True, 30)
 
+# ─── OBJECT POOL PATTERN (REUSABLE SANDBOXES) ─────────────────────────────────
+class PoolExhaustedError(Exception):
+    pass
+
+# An expensive isolated environment. It is created once, reset on release, and reused.
+class Sandbox:
+    def __init__(self, sandbox_id: str):
+        self.id = sandbox_id
+        self.executions = 0
+        self._scratch = ""
+
+    def execute(self, runner: CodeRunner, code: str, input_data: str, timeout_ms: int) -> ExecutionResult:
+        self.executions += 1
+        self._scratch = input_data  # leftover state that reset() must wipe
+        return runner.execute(code, input_data, timeout_ms)
+
+    def reset(self):
+        self._scratch = ""
+
+    def is_clean(self) -> bool:
+        return self._scratch == ""
+
+class SandboxPool:
+    def __init__(self, size: int):
+        if size < 1:
+            raise ValueError("pool size must be at least 1")
+        self._all = [Sandbox(f"SBX-{i}") for i in range(1, size + 1)]
+        self._idle = queue.Queue(maxsize=size)
+        self._lock = threading.Lock()
+        for sandbox in self._all:
+            self._idle.put_nowait(sandbox)
+
+    # timeout_ms <= 0 fails fast, a positive value blocks up to that long for a release.
+    def acquire(self, timeout_ms: int) -> Sandbox:
+        try:
+            if timeout_ms <= 0:
+                return self._idle.get_nowait()
+            return self._idle.get(timeout=timeout_ms / 1000.0)
+        except queue.Empty:
+            raise PoolExhaustedError(f"all {len(self._all)} sandboxes are busy")
+
+    def release(self, sandbox: Sandbox):
+        with self._lock:
+            if sandbox not in self._all or sandbox in list(self._idle.queue):
+                return  # foreign or double release
+            sandbox.reset()
+            self._idle.put_nowait(sandbox)
+
+    def available(self) -> int:
+        return self._idle.qsize()
+
+    def total_executions(self) -> int:
+        return sum(s.executions for s in self._all)
+
 class Submission:
     def __init__(self, sub_id: str, user_id: str, problem_id: str, code: str, language: str):
         self.id = sub_id
@@ -469,11 +738,13 @@ class UserStatManager(SubmissionObserver):
             print(f"[Stats] User {submission.user_id} has now solved {len(self.solved[submission.user_id])} unique problem(s).")
 
 class JudgeEngine:
-    def __init__(self):
+    def __init__(self, pool_size: int = 4, acquire_timeout_ms: int = 2000):
         self.problems = {}
         self.runners = {"python": PythonRunner()}
         self.observers = []
         self._lock = threading.Lock()
+        self.sandbox_pool = SandboxPool(pool_size)
+        self.acquire_timeout_ms = acquire_timeout_ms
 
     def add_problem(self, p: Problem):
         self.problems[p.id] = p
@@ -494,21 +765,32 @@ class JudgeEngine:
             self._notify(submission)
             return
 
-        final_res = JudgeResult.AC
-        for tc in problem.test_cases:
-            res = runner.execute(submission.code, tc.input, problem.time_limit_ms)
-            if not res.is_success:
-                final_res = JudgeResult.TLE if res.output == "Timeout" else JudgeResult.RE
-                break
-            if res.time_used_ms > problem.time_limit_ms:
-                final_res = JudgeResult.TLE
-                break
-            if res.output != tc.expected_output:
-                final_res = JudgeResult.WA
-                break
+        try:
+            sandbox = self.sandbox_pool.acquire(self.acquire_timeout_ms)
+        except PoolExhaustedError as e:
+            print(f"[JudgeEngine] Submission {submission.id} could not get a sandbox: {e}")
+            submission.result = JudgeResult.RE
+            self._notify(submission)
+            return
+
+        try:
+            final_res = self._judge(sandbox, runner, problem, submission)
+        finally:
+            self.sandbox_pool.release(sandbox)
 
         submission.result = final_res
         self._notify(submission)
+
+    def _judge(self, sandbox: Sandbox, runner: CodeRunner, problem: Problem, submission: Submission) -> JudgeResult:
+        for tc in problem.test_cases:
+            res = sandbox.execute(runner, submission.code, tc.input, problem.time_limit_ms)
+            if not res.is_success:
+                return JudgeResult.TLE if res.output == "Timeout" else JudgeResult.RE
+            if res.time_used_ms > problem.time_limit_ms:
+                return JudgeResult.TLE
+            if res.output != tc.expected_output:
+                return JudgeResult.WA
+        return JudgeResult.AC
 
     def _notify(self, submission: Submission):
         for obs in self.observers:
@@ -522,7 +804,7 @@ if __name__ == "__main__":
     print("=" * 70)
 
     print("\\n[Boot] Initializing Judge Engine...")
-    engine = JudgeEngine()
+    engine = JudgeEngine(pool_size=2)  # two reusable sandboxes
 
     print("[Boot] Registering Observers...")
     leaderboard = LeaderboardUpdater()
@@ -588,6 +870,9 @@ if __name__ == "__main__":
 
     engine.submit(sub2)
 
+    sub3 = Submission("SUB-103", "User-B", "PROB-1", "def sum(a,b): return a+b", "python")
+    engine.submit(sub3)
+
     print("\\n[System] Waiting for async judge workers to finish...")
     time.sleep(1.0)
 
@@ -603,6 +888,21 @@ if __name__ == "__main__":
 
     engine.shutdown()
 
+    pool = engine.sandbox_pool
+    print(f"\\n[Pool] After 3 submissions: idle={pool.available()} of 2, executions across reused sandboxes={pool.total_executions()}")
+
+    # Exhaustion handling: a pool of one fails fast when empty, then reuses the released sandbox.
+    tiny = SandboxPool(1)
+    first = tiny.acquire(0)
+    try:
+        tiny.acquire(0)
+    except PoolExhaustedError as e:
+        print(f"[Pool] Exhausted as expected: {e}")
+    tiny.release(first)
+    again = tiny.acquire(0)
+    print(f"[Pool] Reused same sandbox: {again is first}, clean after release: {again.is_clean()}")
+    tiny.release(again)
+
     print("\\n[Shutdown] Judge Engine stopped successfully.")
     print("=" * 70)
 `;
@@ -616,21 +916,66 @@ export const content: ProblemContent = {
       "Problem",
       "Submission",
       "CodeRunner",
-      "ExecutionResult",
+      "SandboxPool",
+      "Sandbox",
       "SubmissionObserver",
       "LeaderboardUpdater",
-      "UserStatManager",
     ],
     patterns: [
       { pattern: "Strategy", where: "`CodeRunner` with `PythonRunner` and `JavaRunner` makes a new language one runner class and a map entry." },
+      { pattern: "Object Pool", where: "`SandboxPool` lends a bounded set of reusable `Sandbox` objects, fails fast or waits when empty, and resets each on release." },
       { pattern: "Observer", where: "`SubmissionObserver` pushes judged results to `LeaderboardUpdater` and `UserStatManager` without the judge loop knowing them." },
     ],
-    keyIdea: "The verdict is the first failing test case, not an aggregate, so evaluation short-circuits on AC, WA, TLE or RE. `submit()` only enqueues onto a bounded thread pool and returns, and the pool size caps concurrent sandboxes.",
-    hazard: "A contest submission storm or an infinite loop starving the machine. A fixed pool of four threads caps concurrent runs, each run is aborted as TLE at `timeLimitMs`, and code runs in isolated containers or secure runtimes.",
+    keyIdea: "The verdict is the first failing test case, not an aggregate, so evaluation short-circuits on AC, WA, TLE or RE. `submit()` only enqueues onto a bounded thread pool and returns, and each judge worker must borrow one of a fixed number of pooled sandboxes.",
+    hazard: "A contest submission storm or an infinite loop starving the machine. Four threads plus a bounded `SandboxPool` cap concurrent runs, each run is aborted as TLE at `timeLimitMs`, and code runs in isolated containers.",
     extensions: [
       "Add a language as one more `CodeRunner` registered in the `runners` map.",
       "Enforce a memory limit per run so the existing MLE verdict is actually produced.",
       "Add a contest ranking board as another observer without touching `evaluate()`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Why does the blueprint need both a four thread executor and a SandboxPool?",
+        answer: "They cap different things. The fixed thread pool in JudgeEngine limits how many evaluate calls run at once, and its queue is unbounded so a contest storm waits there. The SandboxPool limits the expensive isolated environments. If the pool is smaller than four, extra workers block in acquire, and with a timeout they fail the submission. Keeping them separate lets you tune workers and sandboxes on their own, but if they drift apart you waste threads or reject work.",
+        level: "senior",
+      },
+      {
+        question: "evaluate gives RE when acquire throws PoolExhaustedException. Is that right?",
+        answer: "It is a weak choice. The user's code never ran, so a runtime error verdict blames them for a capacity problem. In evaluate I would add a separate JudgeResult such as SYSTEM_ERROR, or requeue the submission and retry later. Observers then must ignore it, so LeaderboardUpdater only reacts to AC anyway. The seam is small, because only the catch block and the enum change. The cost is that clients must handle a verdict that is not a final grade.",
+        level: "senior",
+      },
+      {
+        question: "What happens if runner.execute throws inside judge?",
+        answer: "The finally block in evaluate still releases the sandbox, so the pool does not leak. But the exception then escapes the task, and the executor swallows it inside the Future that submit ignores. The Submission keeps its default WA result and observers are never notified. I would wrap the judge call in a catch that sets RE and still calls notifyObservers. It is a real gap in the blueprint, and a good test is a fake CodeRunner that throws.",
+        level: "staff",
+      },
+      {
+        question: "How does SandboxPool.release protect against a double release, and what does it cost?",
+        answer: "release is synchronized and returns early when the sandbox is not in the all list or is already in the idle queue. Without that check, a double release would put one Sandbox in the queue twice and two workers could then run in it at once. The checks use contains on a list and a queue, which are linear, but pool sizes are small. A cleaner version is an in use set, or a lease object whose close method can only run once.",
+        level: "staff",
+      },
+      {
+        question: "Sandbox.reset wipes scratch. Why is that the pool's job and not the caller's?",
+        answer: "Reuse is only safe if one submission cannot see another's leftovers. Sandbox.execute stores the input in scratch, which stands in for files and processes. SandboxPool.release calls reset before offering the sandbox back, so a caller cannot forget it. The test is to run two submissions through a pool of one and assert isClean is true after release, which main already does. In a real system reset might be too slow, so you would recycle a container after N runs.",
+        level: "senior",
+      },
+      {
+        question: "Where does a memory limit go, since MLE is in the enum but never produced?",
+        answer: "The seam is CodeRunner. ExecutionResult would gain a memory field, and each runner reports it. Then judge adds a check next to the existing time check and returns MLE on the first test over the limit. Problem needs a memoryLimitKb field beside timeLimitMs. JudgeEngine.evaluate and the pool stay unchanged. The real enforcement belongs in the container cgroup, so the result field only reports what the sandbox already killed.",
+        level: "senior",
+      },
+      {
+        question: "Contest traffic grows 10x and the judge moves to many machines. What changes?",
+        answer: "The in process executor queue and the SandboxPool become local to each machine, so submit would write to a durable queue and each machine runs workers pulling from it. Each worker keeps its own SandboxPool sized to its cores. Result writes must be idempotent, because a crashed worker's job is redelivered and could be judged twice. LeaderboardUpdater and UserStatManager hold in memory maps, so they would move to a shared store with the same merge on submission id.",
+        level: "staff",
+      },
+      {
+        question: "How do you test a TLE verdict and pool exhaustion without sleeping?",
+        answer: "PythonRunner already fakes a timeout when the code contains infinite_loop, returning time above the limit, so judge produces TLE instantly. For exhaustion, build a SandboxPool of one, acquire with timeout 0, and assert the second acquire throws PoolExhaustedException, as the main method does. For races, use a runner that blocks on a latch, submit more tasks than sandboxes, and assert available never goes below zero and ends at the pool size.",
+        level: "senior",
+      },
     ],
   },
   title: "Online Judge (LeetCode-lite)",
@@ -648,6 +993,7 @@ export const content: ProblemContent = {
               <li><strong>Sandbox Execution Strategies (Strategy Pattern)</strong>: Dynamic code evaluation matching code dialects (Python, Java) via clean sandbox interfaces.</li>
               <li><strong>Aggregate Test Case Evaluation</strong>: Evaluate sandboxed stdout/stderr output against expected outcomes, yielding AC, WA, TLE, or RE results.</li>
               <li><strong>Asynchronous Execution Worker Pools</strong>: Offload judge tasks asynchronously using multi-threaded pools to prevent main-thread blockages.</li>
+              <li><strong>Reusable Sandbox Pool (Object Pool Pattern)</strong>: Borrow a bounded, configurable number of pre-built sandboxes, wipe each one on release, and surface exhaustion clearly.</li>
               <li><strong>Leaderboard & Stats Pipelines (Observer Pattern)</strong>: Push real-time stats updates and award points upon successful execution.</li>
             </ul>
           </section>
@@ -667,7 +1013,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The judge engine owns the problem catalogue, a map of language runners, and a thread pool that evaluates submissions asynchronously. Each language sits behind a <code>CodeRunner</code> strategy, and results fan out to observers that update the leaderboard and user stats. Every field and method mirrors the code blueprint.</p>
+          <p>The judge engine owns the problem catalogue, a map of language runners, a thread pool that evaluates submissions asynchronously, and a <code>SandboxPool</code> that lends reusable <code>Sandbox</code> objects to those workers. Each language sits behind a <code>CodeRunner</code> strategy, and results fan out to observers that update the leaderboard and user stats. Every field and method mirrors the code blueprint.</p>
           <AsciiDiagram diagram={`
 Online Judge (LeetCode-lite)  ·  UML Class Diagram
 ========================================================================================================
@@ -679,6 +1025,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
                                       │ - runners: Map<String, CodeRunner>              │
                                       │ - observers: List<SubmissionObserver>           │
                                       │ - evaluationExecutor: ExecutorService           │
+                                      │ - sandboxPool: SandboxPool                      │
                                       ├─────────────────────────────────────────────────┤
                                       │ + submit(submission): void  «async»             │
                                       │ - evaluate(submission): void  «AHA first-fail»  │
@@ -712,6 +1059,22 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
                                                          │ + onSubmissionJudged(..)            │    │ + onSubmissionJudged(..)                        │
                                                          └─────────────────────────────────────┘    └─────────────────────────────────────────────────┘
 
+  ── Object Pool (JudgeEngine borrows one Sandbox per submission) ───────────
+
+  ┌────────────────────────────────────────┐ lends  ┌─────────────────────────────────┐
+  │              SandboxPool               │ ─────▶ │             Sandbox             │
+  ├────────────────────────────────────────┤  1..n  ├─────────────────────────────────┤
+  │ - idle: BlockingQueue<Sandbox>         │        │ - id: String                    │
+  │ - all: List<Sandbox>                   │        │ - scratch: String               │
+  ├────────────────────────────────────────┤        │ - executions: int               │
+  │ + acquire(timeoutMs): Sandbox          │        ├─────────────────────────────────┤
+  │ + release(sandbox): void  «resets»     │        │ + execute(runner, code, ..)     │
+  │ + available(): int                     │        │ + reset(): void                 │
+  │ + totalExecutions(): int               │        │ + isClean(): boolean            │
+  └────────────────────────────────────────┘        └─────────────────────────────────┘
+    acquire throws PoolExhaustedException when timeoutMs <= 0 and nothing is idle,
+    or when a positive timeout expires.
+
   ── Data model ─────────────────────────────────────────────────────────────
 
   ┌──────────────────────────────┐     ┌──────────────────────────────────┐     ┌───────────────────────┐
@@ -731,12 +1094,13 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
                                        └────────────────┘
 
   AHA: verdict = FIRST failing test case (short-circuit), not an aggregate. Submit only
-  enqueues onto a bounded pool; pool size caps concurrent sandboxes (back-pressure).
+  enqueues onto a bounded pool; the SandboxPool size caps concurrent sandboxes (back-pressure).
 
   Legend:   ◆── owns    ──▶ runs/notifies    △── implements interface    ·· uses enum
 `} />
           <ul>
             <li><strong>Pluggable runners</strong>: <code>CodeRunner</code> isolates sandbox execution per language, so adding a new language is a new runner and a map entry.</li>
+            <li><strong>Pooled sandboxes</strong>: <code>SandboxPool</code> creates a fixed number of <code>Sandbox</code> objects up front and each judge worker borrows one for the whole submission, so setup cost is paid once and the pool size is the concurrency cap.</li>
             <li><strong>Async evaluation</strong>: submissions are judged on a bounded thread pool, so a slow or looping program never blocks the submission path.</li>
             <li><strong>Observer fan-out</strong>: a judged submission notifies <code>SubmissionObserver</code> implementations, decoupling scoring and stats from the judging loop.</li>
           </ul>
@@ -752,6 +1116,9 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
           <ul>
             <li><strong>Strategy Design Pattern (Sandbox Isolation)</strong>:
               Decoupling execution strategies under an independent runner interface allows new language interpreters to be introduced with zero changes to the engine lifecycle.
+            </li>
+            <li><strong>Object Pool Design Pattern (Sandbox Reuse)</strong>:
+              <code>SandboxPool</code> holds a configurable number of <code>Sandbox</code> objects. <code>acquire</code> hands one out and fails fast when the timeout is zero or waits up to a timeout otherwise, and <code>release</code> calls <code>reset</code> so no state leaks to the next submission. See the <Link prefetch={false} href="/machine-coding/design-patterns/objectpool" className="content-internal-link">Object Pool</Link> page.
             </li>
             <li><strong>Observer Design Pattern (Statistics Updating)</strong>:
               Triggers real-time leaderboard point accruals and stats computations dynamically upon successful judgements without polluting judge loops.
@@ -794,6 +1161,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
             <li>Queue <code>Submission</code> into worker channel queues.</li>
             <li>Background thread claims task, fetching relevant <code>Problem</code> test criteria.</li>
             <li>Resolve the runner strategy by looking the language up in the <code>runners</code> map.</li>
+            <li>Acquire a <code>Sandbox</code> from the <code>SandboxPool</code>, waiting up to the configured timeout. If none frees up, the submission ends as RE with a pool exhausted message.</li>
             <li>For each test case:
               <ol type="a">
                 <li>Trigger execution in sandbox: <code>runner.execute(code, input, timeLimitMs)</code>.</li>
@@ -802,6 +1170,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
                 <li>Compare terminal output with expected results. If mismatched, record WA.</li>
               </ol>
             </li>
+            <li>Release the sandbox in a <code>finally</code> block, which resets it and returns it to the pool even if a runner crashed.</li>
             <li>If all test cases pass successfully, set status to AC and broadcast successful result to leaderboard and solved statistics observers.</li>
           </ol>
         </div>
@@ -818,6 +1187,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Bounded Thread Pools</strong>: In Java, <code>submit()</code> hands each judging task to <code>Executors.newFixedThreadPool(4)</code>, following the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>. At most four evaluations run at once, so sandbox runs cannot starve the machine, and the caller of <code>submit()</code> never waits for a slow runner. The pool&rsquo;s own work queue is unbounded, so a storm of submissions waits there and is not rejected. The Python blueprint instead starts one thread per submission, which is the thread-per-task shape that the pool page warns against.</li>
+            <li><strong>Bounded Sandbox Pool</strong>: In Java, <code>SandboxPool</code> keeps idle sandboxes in an <code>ArrayBlockingQueue</code>, so <code>acquire</code> blocks safely with a timeout and two workers can never hold the same sandbox. <code>release</code> is <code>synchronized</code> and ignores a double or foreign release, so a sandbox cannot be queued twice. The TypeScript pool hands a released sandbox straight to the longest waiting caller on the single event loop, and the Python pool uses <code>queue.Queue</code> plus a lock around release.</li>
             <li><strong>Process Isolation</strong>: Run submissions in separate OS containers or lightweight secure runtimes.</li>
           </ul>
         </div>
@@ -829,7 +1199,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating sandbox runner strategies, async judging, and observer updates in Java, TypeScript, and Python.</p>
+          <p>Clean reference designs demonstrating sandbox runner strategies, a reusable sandbox pool, async judging, and observer updates in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
             typescript={typescriptCode}
@@ -854,6 +1224,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes each language runner an interchangeable sandbox.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/objectpool" className="content-internal-link">Object Pool</Link> lends a bounded set of reusable sandboxes to the judge workers.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> pushes judged results to leaderboard and stats.</li>
           </ul>
         </div>

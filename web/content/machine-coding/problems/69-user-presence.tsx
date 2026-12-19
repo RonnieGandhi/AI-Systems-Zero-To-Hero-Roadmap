@@ -62,13 +62,15 @@ class PresenceSystem {
         long now = System.currentTimeMillis();
         UserPresence presence = presenceStore.computeIfAbsent(userId, id -> new UserPresence(id, PresenceStatus.ONLINE, now));
         
-        presence.updateHeartbeat(now);
-        presence.getActiveDevices().add(deviceId);
+        synchronized (presence) { // same monitor as the sweeper, so a heartbeat is never overwritten by a stale OFFLINE
+            presence.updateHeartbeat(now);
+            presence.getActiveDevices().add(deviceId);
 
-        PresenceStatus oldStatus = presence.getStatus();
-        if (oldStatus != PresenceStatus.ONLINE) {
-            presence.setStatus(PresenceStatus.ONLINE);
-            triggerBroadcast(userId, PresenceStatus.ONLINE);
+            PresenceStatus oldStatus = presence.getStatus();
+            if (oldStatus != PresenceStatus.ONLINE) {
+                presence.setStatus(PresenceStatus.ONLINE);
+                triggerBroadcast(userId, PresenceStatus.ONLINE);
+            }
         }
     }
 
@@ -96,20 +98,22 @@ class PresenceSystem {
     private void sweepPresenceStates() {
         long now = System.currentTimeMillis();
         presenceStore.forEach((userId, presence) -> {
-            long idleTime = now - presence.getLastHeartbeatMs();
-            PresenceStatus oldStatus = presence.getStatus();
-            PresenceStatus newStatus = oldStatus;
+            synchronized (presence) {
+                long idleTime = now - presence.getLastHeartbeatMs();
+                PresenceStatus oldStatus = presence.getStatus();
+                PresenceStatus newStatus = oldStatus;
 
-            if (idleTime > offlineThresholdMs) {
-                newStatus = PresenceStatus.OFFLINE;
-                presence.getActiveDevices().clear();
-            } else if (idleTime > awayThresholdMs) {
-                newStatus = PresenceStatus.AWAY;
-            }
+                if (idleTime > offlineThresholdMs) {
+                    newStatus = PresenceStatus.OFFLINE;
+                    presence.getActiveDevices().clear();
+                } else if (idleTime > awayThresholdMs) {
+                    newStatus = PresenceStatus.AWAY;
+                }
 
-            if (newStatus != oldStatus) {
-                presence.setStatus(newStatus);
-                triggerBroadcast(userId, newStatus);
+                if (newStatus != oldStatus) {
+                    presence.setStatus(newStatus);
+                    triggerBroadcast(userId, newStatus);
+                }
             }
         });
     }
@@ -462,14 +466,53 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Observer", where: "`subscriberMap` maps a watched user to the subscribers who receive each status change." },
-      { pattern: "State", where: "`PresenceStatus` models `ONLINE`, `AWAY` and `OFFLINE`, with idle-time thresholds driving the transitions." },
+      { pattern: "State", where: "`PresenceStatus` models `ONLINE`, `AWAY` and `OFFLINE`, with idle-time thresholds driving the transitions in an enum-based state machine." },
     ],
     keyIdea: "Presence is inferred from silence, not announced. The sweeper maps the gap since `lastHeartbeatMs` onto `ONLINE`, `AWAY` (over 500ms) or `OFFLINE` (over 1.5s), so a crashed client is handled like a graceful one.",
-    hazard: "A broadcast flood from a frequent sweeper. It compares the computed status to the stored one and fans out only on a change. `status` and `lastHeartbeatMs` are `volatile`, and any live device heartbeat restores `ONLINE`.",
+    hazard: "A broadcast flood from a frequent sweeper. It fans out only when the computed status differs from the stored one. A per-user monitor serializes heartbeats against the sweeper, so a stale sweep cannot overwrite a fresh heartbeat.",
     extensions: [
       "Carry per-device presence in the payload, not just the merged status.",
       "Replace the per-user scan with a min-heap of next deadlines so each sweep is not O(users).",
       "Move `presenceStore` to Redis keys with TTLs so several nodes share one view.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A heartbeat arrives at the same instant the sweeper decides a user is OFFLINE. Who wins?",
+        answer: "Both receiveHeartbeat and sweepPresenceStates run their check then set logic inside synchronized on the same UserPresence object, so one finishes before the other starts. If the sweeper goes first it sets OFFLINE and broadcasts, then the heartbeat flips the user back to ONLINE and broadcasts again, which is correct though noisy. If the heartbeat goes first it updates lastHeartbeatMs, so the sweeper sees a tiny idle time and changes nothing. Without the shared monitor, a sweeper working from an old reading could overwrite a fresh ONLINE with OFFLINE.",
+        level: "senior",
+      },
+      {
+        question: "Bob sends his very first heartbeat. Do Alice and Charlie, who subscribed to him, get a notification?",
+        answer: "No. receiveHeartbeat creates the record with computeIfAbsent as a UserPresence already in ONLINE status, so the later check oldStatus != ONLINE is false and triggerBroadcast never runs. Subscribers only hear about Bob on his first change, such as AWAY, or by calling getPresence, which returns null before the first heartbeat. If the product needs an online event on first sight, create the record as OFFLINE so the normal edge path fires. The cost is one extra broadcast per new user and a short window where the record reads OFFLINE.",
+        level: "senior",
+      },
+      {
+        question: "Bob is on a phone and a laptop, and the laptop goes silent while the phone keeps beating. What does the model say?",
+        answer: "Bob stays ONLINE, which is right, because there is one lastHeartbeatMs per user and any device refreshes it. But activeDevices only ever grows through add, and it is cleared only when the sweeper marks the user OFFLINE. So the dead laptop stays listed for as long as the phone beats. To report devices honestly, replace the set with a map from deviceId to last seen time and have the sweeper drop entries past the offline threshold. The cost is a larger per user record to scan on each sweep.",
+        level: "senior",
+      },
+      {
+        question: "How would you test the AWAY and OFFLINE transitions without the demo's sleeps?",
+        answer: "The demo waits 800 and 2000 milliseconds against a sweeper that fires every 100, which is slow and timing sensitive. receiveHeartbeat and sweepPresenceStates both call System.currentTimeMillis, and the Java sweep method is private. I would inject a clock, make the sweep package visible, and drive it by hand. Send a heartbeat at time 0, sweep at 600 and assert AWAY, sweep at 1600 and assert OFFLINE with an empty device set, then assert broadcastLog has exactly one entry per subscriber per transition.",
+        level: "senior",
+      },
+      {
+        question: "The link between the app servers and this service drops for three seconds. What happens to every user?",
+        answer: "Heartbeats stop arriving, so within 1.5 seconds sweepPresenceStates marks every user OFFLINE and fans out a broadcast to every subscriber. When the link returns, the heartbeats flip them all back to ONLINE, which is a second storm. The design cannot tell a silent user from a silent network. I would track the overall heartbeat arrival rate and pause OFFLINE transitions when it collapses across all users, or add a grace period before OFFLINE. The cost is slower detection of real mass disconnects.",
+        level: "staff",
+      },
+      {
+        question: "triggerBroadcast runs while holding the user's monitor. What goes wrong with a real subscriber callback, and what changes?",
+        answer: "Today the fan-out only appends a string to broadcastLog, so holding the monitor is cheap. With real network pushes, a slow subscriber would block that user's next heartbeat and the sweeper while they wait on the same synchronized block. I would decide the transition inside the monitor, then hand a status event to a separate dispatcher thread or queue after leaving it. The cost is ordering, since two quick transitions could be delivered out of order, so each event needs a per user sequence number or a single queue per user.",
+        level: "staff",
+      },
+      {
+        question: "At millions of users and several servers, what breaks in PresenceSystem and what replaces it?",
+        answer: "The sweeper walks every entry of presenceStore every 100 milliseconds, so cost grows with total users even when almost nothing changes. Records are also never removed, so memory only grows. With several servers, the same user's heartbeats land on different nodes and each holds only part of the picture. I would keep lastHeartbeat in a shared store with a TTL per key, so expiry itself triggers the OFFLINE event, or keep a min heap of next deadlines per node. The cost is a network hop per heartbeat and coarser expiry timing.",
+        level: "staff",
+      },
     ],
   },
   title: "User Presence System",
@@ -486,7 +529,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Dynamic Heartbeat Reception</strong>: Tracks continuous heartbeat signals per user across multiple device channels.</li>
               <li><strong>State Sweeping Eviction Engines</strong>: Periodically infers <code>AWAY</code> (500ms idle) and <code>OFFLINE</code> (1.5s idle) states.</li>
-              <li><strong>Stateless Subscription Routing</strong>: Handles pub-sub user registries to dispatch real-time status transitions.</li>
+              <li><strong>Subscription Registry</strong>: Keeps an in-memory map from each watched user to its subscribers so status transitions can be dispatched.</li>
               <li><strong>State Change Broadcast filtering</strong>: Filters out redundant notifications, ensuring broadcasts only occur on real status changes.</li>
             </ul>
           </section>
@@ -561,9 +604,9 @@ User Presence System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Observer Pattern</strong>: Establishes decoupled subject-observer relations between tracked users and active chat subscribers.</li>
-            <li><strong>State Pattern</strong>: Represents user connectivity states using structured ONLINE, AWAY, and OFFLINE transition rules.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples heartbeat receivers, subscription managers, and background sweep loops.</li>
+            <li><strong>Observer Pattern</strong>: <code>subscriberMap</code> links each watched user to its subscriber ids, and <code>triggerBroadcast()</code> notifies them on a change. Subscribers are ids that get a log line, not callback objects.</li>
+            <li><strong>State Pattern</strong>: A lightweight enum-based state machine. <code>PresenceStatus</code> holds <code>ONLINE</code>, <code>AWAY</code>, and <code>OFFLINE</code>, and idle-time thresholds drive the transitions without separate state classes.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>UserPresence</code> holds one user's record, while <code>PresenceSystem</code> owns heartbeats, subscriptions, and the sweep.</li>
           </ul>
         </div>
       ),
@@ -576,7 +619,7 @@ User Presence System  ·  UML Class Diagram
         <div className="stack-md">
           <p>Presence is a timeout problem dressed as a state machine. The design turns a stream of heartbeats into three stable states while avoiding a flood of redundant notifications.</p>
           <h3>Inferring Status From Idle Time</h3>
-          <p>No client ever says it went away; it simply stops sending heartbeats. The system infers status from the gap between now and the last heartbeat. A short gap means online, a medium gap means away, and a long gap means offline. The aha moment is that absence of signal, not an explicit message, is the trigger, so a crashed or disconnected client is handled the same as a graceful one.</p>
+          <p>No client ever says it went away, because it simply stops sending heartbeats. The system infers status from the gap between now and the last heartbeat. A short gap means online, a medium gap means away, and a long gap means offline. The aha moment is that absence of signal, not an explicit message, is the trigger, so a crashed or disconnected client is handled the same as a graceful one.</p>
           <h3>Edge-Triggered, Not Level-Triggered</h3>
           <p>A sweeper runs frequently and recomputes each user's status, but it broadcasts only when the status actually changes. This edge-triggered approach means a user who stays away for minutes generates one notification, not one per sweep. Comparing the new status against the old before fanning out is what keeps the broadcast volume proportional to real transitions rather than to the sweep frequency.</p>
           <h3>Multi-Device Reconciliation</h3>
@@ -610,7 +653,7 @@ User Presence System  ·  UML Class Diagram
                 <li>Run background thread sweeps at regular intervals.</li>
                 <li>For each user, evaluate time elapsed since the last heartbeat.</li>
                 <li>If the idle duration exceeds 500ms, transition status to <code>AWAY</code>. If it exceeds 1.5s, transition to <code>OFFLINE</code>.</li>
-                <li>On status change, clear device lists and broadcast the new status.</li>
+                <li>On a status change, broadcast the new status. When the new status is <code>OFFLINE</code>, also clear the device set.</li>
               </ol>
             </li>
           </ol>
@@ -624,11 +667,13 @@ User Presence System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing presence tables during rapid, concurrent status broadcasts:
+            Heartbeat threads and the sweeper both read and rewrite the same presence records, so the Java blueprint combines concurrent collections with a per-user monitor.
           </p>
           <ul>
-            <li><strong>Volatile Timeline Tracking</strong>: Heartbeat timestamps use memory barriers to ensure background sweeps see immediate state updates.</li>
-            <li><strong>Thread-Safe Subscriber Registries</strong>: Concurrent mappings prevent subscriber collection corruption during updates.</li>
+            <li><strong>Volatile Fields</strong>: <code>status</code> and <code>lastHeartbeatMs</code> are <code>volatile</code>, so readers always see the latest value.</li>
+            <li><strong>Per-User Monitor</strong>: <code>receiveHeartbeat()</code> and the sweep both run their check-then-set logic inside <code>synchronized (presence)</code>. A stale sweep can therefore never overwrite a fresh heartbeat with <code>OFFLINE</code>, and each transition is broadcast once.</li>
+            <li><strong>Concurrent Registries</strong>: <code>presenceStore</code> and <code>subscriberMap</code> are <code>ConcurrentHashMap</code> instances with concurrent key sets, and <code>broadcastLog</code> is a <code>ConcurrentLinkedQueue</code>.</li>
+            <li><strong>Other Languages</strong>: Python mirrors this with a per-user <code>Lock</code> plus a service <code>RLock</code>. TypeScript runs on one event loop thread, so no lock is needed.</li>
           </ul>
         </div>
       ),

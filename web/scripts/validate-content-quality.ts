@@ -12,6 +12,7 @@
  *   - generic-scope          boilerplate in-scope bullet copied between problems
  *   - prose-em-dash          em dashes in rendered prose (see refactor-system-design-content skill)
  *   - prose-arrow            arrow chains in rendered prose
+ *   - prose-semicolon        semicolons that splice clauses in rendered prose (code, template literals and <code> are exempt)
  *   - raw-number-ref         "#18" style references instead of descriptive Link elements
  *   - coaching-filler        "Next we walk through each box on the diagram." style openers that add no information
  *   - preview-paragraph      paragraphs that only list the headings beneath them ("Walk through each component in the architecture")
@@ -28,6 +29,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { diffAgainstBaseline, loadBaseline, saveBaseline, type Counts } from "./lib/baseline";
+import { countProseSemicolons, textNodes } from "./lib/prose";
 
 const ROOT = process.cwd();
 const CONTENT = path.join(ROOT, "content");
@@ -77,15 +79,6 @@ function linkResolves(href: string): boolean {
   return true;
 }
 
-/** Template literals hold code and ASCII diagrams, so remove them before looking at prose. */
-function stripTemplateLiterals(src: string): string {
-  return src.replace(/`(?:\\[\s\S]|[^`\\])*`/g, "``");
-}
-
-function textNodes(src: string): string[] {
-  return [...stripTemplateLiterals(src).matchAll(/>([^<>{}]+)</g)].map((m) => m[1]);
-}
-
 const brokenLinks: string[] = [];
 const counts: Counts = {};
 const bump = (check: string, file: string, n = 1) => {
@@ -121,6 +114,7 @@ for (const file of walk(CONTENT)) {
   bump("coaching-filler", rel, (prose.match(/Next we walk through each (?:box|component) on the diagram/g) ?? []).length);
   bump("prose-em-dash", rel, (prose.match(/—/g) ?? []).length);
   bump("prose-arrow", rel, (prose.match(/→/g) ?? []).length);
+  bump("prose-semicolon", rel, countProseSemicolons(src));
   bump("raw-number-ref", rel, (prose.match(/(?<![&\w/])#\d{1,3}\b(?!;)/g) ?? []).length);
 }
 

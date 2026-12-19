@@ -106,12 +106,12 @@ Topic: video-published       (new video → needs embedding generation)
 Topic: model-events          (model deployed, A/B test started/ended)`;
 
 const ftRows = [
-  { concern: "Feature store (Redis) down", solution: "Serve from pre-computed cached recommendations; degrade to trending/popular" },
-  { concern: "FAISS index unavailable", solution: "Fall back to pre-computed similar videos + trending; skip ANN retrieval" },
+  { concern: "Feature store (Redis) down", solution: "Serve from pre-computed cached recommendations and degrade to trending/popular" },
+  { concern: "FAISS index unavailable", solution: "Fall back to pre-computed similar videos + trending and skip ANN retrieval" },
   { concern: "Ranking model error", solution: "Circuit breaker → serve candidates by score from candidate generation (skip ranking)" },
   { concern: "Cold user (no history)", solution: "Trending + popular + category-based recommendations" },
   { concern: "Cold video (just uploaded)", solution: "Use content-based features (title, description, category) for initial embedding" },
-  { concern: "Embedding drift", solution: "Daily retrain corrects drift; monitor embedding quality metrics" },
+  { concern: "Embedding drift", solution: "Daily retrain corrects drift, and embedding quality metrics are monitored" },
   { concern: "A/B test regression", solution: "Auto-rollback if treatment decreases avg watch time by > 2%" },
   { concern: "Thundering herd (homepage)", solution: "Pre-compute recommendations for active users every 5 minutes" },
 ];
@@ -201,7 +201,7 @@ export const content: ProblemContent = {
       { "question": "What breaks at 200K req/sec?", "answer": "At 200K requests per second, ranking model GPU pools can exhaust on cache misses, or FAISS shards may turn hot. Mitigate by increasing pre-compute cache coverage, serving trending fallbacks on timeout, and circuit-breaking the ranker to return candidate retrieval ordering.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1: Trending and Popular", "description": "Redis sorted sets by category; no personalization.", "components": ["Redis trending"], "trigger": "Product demands personalization" },
+      { "phase": "Phase 1: Trending and Popular", "description": "Redis sorted sets by category with no personalization.", "components": ["Redis trending"], "trigger": "Product demands personalization" },
       { "phase": "Phase 2: Retrieve and Rank", "description": "FAISS + GBDT ranker; batch pre-compute for DAU.", "components": ["FAISS", "Ranker", "Flink batch"], "trigger": "200K req/sec" },
       { "phase": "Phase 3: Real-Time Features and A/B Testing", "description": "Streaming watch features, embedding refresh, auto-rollback on regression.", "components": ["Kafka watch-events", "Feature store", "A/B framework"], "trigger": "Up-next freshness; model regressions" }
     ],
@@ -217,7 +217,7 @@ export const content: ProblemContent = {
         { "scenario": "A/B model hurts watch time", "detection": ">2% drop", "mitigation": "Auto-rollback" }
       ],
       "costDrivers": ["FAISS RAM 500 GB video embeddings", "Redis 400 GB pre-compute", "GPU ranker pool", "Flink streaming"],
-      "multiRegion": "Embeddings replicated; ranker regional; trending per country."
+      "multiRegion": "Embeddings are replicated, the ranker is regional and trending is per country."
     }
   },
   title: "Design a Video Recommendation Engine",

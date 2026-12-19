@@ -1,83 +1,60 @@
 export const architectureAscii = `
 ┌──────────────────────────────────────────────────────────────────────┐
-│                    SERVICE INSTANCES                                 │
+│        100,000 SERVICE INSTANCES on ~10,000 NODES (5,000 services)   │
 │                                                                      │
-│  ┌────────────┐  ┌────────────┐  ┌────────────┐  ┌────────────┐      │
-│  │ payment-svc│  │ payment-svc│  │ order-svc  │  │ user-svc   │      │
-│  │ instance-1 │  │ instance-2 │  │ instance-1 │  │ instance-1 │      │
-│  │            │  │            │  │            │  │            │      │
-│  │ On startup:│  │            │  │            │  │            │      │
-│  │ Register   │  │            │  │            │  │            │      │
-│  │ with SD    │  │            │  │            │  │            │      │
-│  │            │  │            │  │            │  │            │      │
-│  │ Heartbeat  │  │            │  │            │  │            │      │
-│  │ every 10s  │  │            │  │            │  │            │      │
-│  └─────┬──────┘  └─────┬──────┘  └─────┬──────┘  └──────┬─────┘      │
-│        │               │               │                │            │
-└────────│───────────────│───────────────│────────────────│────────────┘
-         │               │               │                │
-         └───────────────┼───────────────┼────────────────┘
-                         │               │
-┌────────────────────────▼───────────────▼───────────────────────────────┐
-│                SERVICE DISCOVERY CLUSTER                               │
+│  ┌─────────────────────────────┐   ┌─────────────────────────────┐   │
+│  │ NODE                        │   │ NODE                        │   │
+│  │ payment-svc instance        │   │ order-svc instance          │   │
+│  │  - on boot: register        │   │  - on SIGTERM: mark         │   │
+│  │  - SIGTERM: drain 30s, then │   │    draining, wait 30s,      │   │
+│  │    deregister               │   │    deregister               │   │
+│  │ Local Agent (gossip member) │   │ Local Agent (gossip member) │   │
+│  │  - HTTP /healthz every 10s  │   │  - sends only status        │   │
+│  │    (3s timeout, 3 failures  │   │    changes to servers       │   │
+│  │    = critical, ~30s)        │   │  - anti-entropy sync        │   │
+│  └──────────────┬──────────────┘   └──────────────┬──────────────┘   │
+│                 │ register + status changes (~50/s peak)             │
+└─────────────────│──────────────────────────────────│─────────────────┘
+                  ▼                                  ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                  REGISTRY CLUSTER (per datacenter)                     │
 │                                                                        │
 │  ┌──────────────────────────────────────────────────────────────┐      │
-│  │  Service Registry (Consul / etcd / ZooKeeper / Eureka)       │      │
-│  │                                                              │      │
-│  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  Consensus Layer (Raft / ZAB)              │              │      │
-│  │  │  - 3 or 5 nodes for HA                     │              │      │
-│  │  │  - Leader handles writes (register/dereg)  │              │      │
-│  │  │  - All nodes handle reads                  │              │      │
-│  │  │  - Data replicated to all nodes            │              │      │
-│  │  └────────────────────────────────────────────┘              │      │
-│  │                                                              │      │
-│  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  Health Checker                            │              │      │
-│  │  │  - HTTP GET /healthz every 10s per instance│              │      │
-│  │  │  - 3 consecutive failures → mark unhealthy │              │      │
-│  │  │  - Recovery: 2 consecutive passes → healthy│              │      │
-│  │  │  - Gossip-based distributed health (Consul)│              │      │
-│  │  └────────────────────────────────────────────┘              │      │
-│  │                                                              │      │
-│  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  Watch / Push Manager                      │              │      │
-│  │  │  - Long-poll / gRPC streaming to clients   │              │      │
-│  │  │  - Push updates on service changes         │              │      │
-│  │  │  - Blocking query with index (Consul style)│              │      │
-│  │  └────────────────────────────────────────────┘              │      │
-│  │                                                              │      │
-│  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  DNS Interface                             │              │      │
-│  │  │  - payment-svc.service.consul → A records  │              │      │
-│  │  │  - SRV records with port info              │              │      │
-│  │  │  - TTL: 0 or very short (5s)               │              │      │
-│  │  │  - For legacy clients that only speak DNS  │              │      │
-│  │  └────────────────────────────────────────────┘              │      │
+│  │  5 servers, Raft (quorum 3, tolerates 2 failures)            │      │
+│  │  - Leader commits registrations and status changes           │      │
+│  │  - Followers apply the log, ~50 MB catalog in memory         │      │
+│  │  - Followers answer watch and stale reads                    │      │
 │  └──────────────────────────────────────────────────────────────┘      │
 │                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
-
+│  ┌────────────────────────┐  ┌───────────────────────────────────┐     │
+│  │  Watch / Push Manager  │  │  DNS Interface                    │     │
+│  │  - 50K watch streams   │  │  - payment-svc.service.consul     │     │
+│  │  - ~200 watchers per   │  │  - SRV records carry the port     │     │
+│  │    service on average  │  │  - TTL 5s, healthy only           │     │
+│  │  - push in ~100ms      │  │  - for legacy clients             │     │
+│  └────────────────────────┘  └───────────────────────────────────┘     │
+│                                                                        │
+│  Gossip (LAN) between agents: membership and node failure detection    │
+│  Change events also go to Kafka for audit only, never for lookups      │
+└──────────────────────────────┬─────────────────────────────────────────┘
+                               │ watch push (~100ms) + 10K lookups/s
+                               ▼
 ┌────────────────────────────────────────────────────────────────────────┐
 │                    CONSUMING SERVICES (Clients)                        │
 │                                                                        │
 │  ┌──────────────────────────────────────────────────────────────┐      │
 │  │  Client Library / Sidecar Proxy                              │      │
 │  │                                                              │      │
-│  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  Local Cache                               │              │      │
-│  │  │  - Cached service → instances mapping      │              │      │
-│  │  │  - Updated via watch/push or periodic poll │              │      │
-│  │  │  - If SD cluster unreachable → use cache   │              │      │
-│  │  │    (stale but available > nothing)         │              │      │
-│  │  └────────────────────────────────────────────┘              │      │
+│  │  Local Cache (serves 99% of 1M lookups/s)                    │      │
+│  │  - Watch for changes, poll every 30s (±10% jitter) as backup │      │
+│  │  - Refresh a service when a request to it fails              │      │
+│  │  - Disk copy: client can start while the registry is down    │      │
+│  │  - Registry unreachable: keep routing on cached instances    │      │
 │  │                                                              │      │
-│  │  ┌──────────────────────────────────────────────┐            │      │
-│  │  │  Client-Side Load Balancer                   │            │      │
-│  │  │  - Round-robin / weighted / least-connections│            │      │
-│  │  │  - Circuit breaker per instance              │            │      │
-│  │  │  - Retry with different instance on failure  │            │      │
-│  │  └──────────────────────────────────────────────┘            │      │
+│  │  Client-Side Load Balancer                                   │      │
+│  │  - Round-robin / weighted / locality-aware                   │      │
+│  │  - Circuit breaker per instance                              │      │
+│  │  - Retry on a different instance after a failure             │      │
 │  └──────────────────────────────────────────────────────────────┘      │
 │                                                                        │
 └────────────────────────────────────────────────────────────────────────┘

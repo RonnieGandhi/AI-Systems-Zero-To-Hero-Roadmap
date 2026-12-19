@@ -6,222 +6,272 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
-  { metric: "Total documents", calculation: "Given (assumption documented in value)", value: "500M" },
+  { metric: "Total documents", calculation: "Given (product assumption)", value: "500M" },
   { metric: "DAU", calculation: "Given (product assumption)", value: "50M users" },
-  { metric: "Concurrently active docs", calculation: "Given. Peak load assumption for open or viewed documents", value: "10M" },
-  { metric: "Editors per actively coedited doc", calculation: "Given. Typical collaboration assumption", value: "2-5 (up to 200 max)" },
-  { metric: "Operations/sec (global)", calculation: "From Operations/day ÷ 86400 (+ peak factor in value)", value: "500K" },
-  { metric: "Avg document size", calculation: "Given. Typical workload assumption", value: "50 KB (text) + 500 KB (images/embeds)" },
-  { metric: "Storage (docs)", calculation: "500M x 550 KB", value: "~275 TB" },
-  { metric: "Version history (30 days)", calculation: "Given", value: "~500 TB (with delta compression)" },
-  { metric: "WebSocket connections", calculation: "Given. Concurrent editor connections are separate from the 10M active or viewed documents", value: "20M concurrent" },
+  { metric: "Concurrently open documents", calculation: "Given. Documents that have at least one connected user, mostly just viewed", value: "10M" },
+  { metric: "WebSocket connections", calculation: "Given. 20M ÷ 10M open documents is 2 connections per document, which matches 2 to 5 editors on the busiest ones", value: "20M concurrent" },
+  { metric: "Editors per actively coedited doc", calculation: "Given. Typical collaboration assumption, with a design cap", value: "2-5 (cap 200)" },
+  { metric: "Operations / sec (global peak)", calculation: "Given as a peak. At about 5 ops/s per typing user that is 100K users typing at once, which is 0.5% of the 20M connections", value: "500K" },
+  { metric: "Outbound op deliveries / sec", calculation: "500K ops/s x 2 other editors on average (assumption)", value: "~1M" },
+  { metric: "Gateway instances", calculation: "20M connections ÷ 100K connections per instance (assumption)", value: "200" },
+  { metric: "Collaboration servers", calculation: "10M open docs ÷ 20K docs per server (assumption). Each then handles about 1K ops/s at peak", value: "~500" },
+  { metric: "Collaboration server memory", calculation: "10M docs x 50 KB text state = 500 GB in total, or about 1 GB per server before metadata and the op tail", value: "~500 GB" },
+  { metric: "Operation log write rate", calculation: "500K ops/s x ~100 B per op = 50 MB/s logical. With RF=3 that is about 150 MB/s of replicated writes", value: "50 MB/s" },
+  { metric: "Operation log / day", calculation: "50 MB/s x 86,400 s. This is an upper bound because it treats the peak as constant all day", value: "~4.3 TB/day" },
+  { metric: "Snapshot write rate", calculation: "500K ops/s ÷ 1,000 ops per snapshot = 500 snapshots/s x 50 KB (upper bound)", value: "~25 MB/s" },
+  { metric: "Storage (docs)", calculation: "500M x 550 KB = 275 TB, of which 500M x 50 KB = 25 TB is text and about 250 TB is images and embeds in blob storage", value: "~275 TB" },
+  { metric: "Version history (30 days)", calculation: "4.3 TB/day x 30 = 130 TB logical, x 3 for RF=3", value: "~390 TB" },
 ];
 
 const faultToleranceRows = [
-  { concern: "Collaboration server failure", solution: "Failover uses ZooKeeper. The new server loads the latest snapshot, replays the operation log, and clients reconnect with exponential backoff" },
-  { concern: "Conflict resolution", solution: "Correctly implemented OT or CRDT provides convergence, while the durable operation log prevents loss of acknowledged operations" },
-  { concern: "Offline edits", solution: "Edits are buffered in IndexedDB and merged through the selected OT or CRDT algorithm on reconnect" },
-  { concern: "Data durability", solution: "Cassandra with RF=3 stores acknowledged operations with quorum durability, and periodic snapshots are written to PostgreSQL for faster recovery" },
-  { concern: "Hot document overload", solution: "Batch presence updates and operations, then switch to view-only mode above 200 editors" },
-  { concern: "Duplicate operation delivery", solution: "The idempotency key combines doc_id, client_id, and client_seq. Server-side deduplication prevents a retried operation from being applied twice" },
+  { concern: "Collaboration server failure", solution: "A ZooKeeper session timeout of about 3 s detects it. The shard's new owner loads the latest snapshot, replays the operation log tail, and clients reconnect with exponential backoff and jitter" },
+  { concern: "Stale owner after a pause", solution: "Every ownership change bumps an epoch. Op rows carry the epoch and the new owner discards anything from an older epoch beyond what it read" },
+  { concern: "Conflict resolution", solution: "OT transforms concurrent operations against one server order, while the durable operation log prevents loss of acknowledged operations" },
+  { concern: "Offline edits", solution: "Edits are buffered in IndexedDB and rebased against the current document on reconnect, with CRDT as the alternative when offline-first is a hard requirement" },
+  { concern: "Data durability", solution: "Cassandra RF=3 across 3 availability zones with LOCAL_QUORUM writes holds every acknowledged operation, and snapshots speed up recovery without being the durability boundary" },
+  { concern: "Hot document overload", solution: "Batch operations every 50 ms, batch presence every 100 ms, and switch editors beyond 200 to view-only mode" },
+  { concern: "Duplicate operation delivery", solution: "The server keeps the highest client_seq applied per client_id. A retried operation with a lower or equal client_seq is acknowledged again but not applied twice" },
+  { concern: "Home region lost", solution: "Failover to the asynchronously replicated secondary region. This has a recovery point of a few seconds, which is outside the zero-loss failure model" },
 ];
 
 const commonApiErrors = buildApiErrors([], []);
+
 export const content: ProblemContent = {
   slug: "82-google-docs-collaborative-editing",
   quickCard: {
     kind: "hld",
     archetype: "A convergence problem. One collaboration server per active document orders operations, and a durable op log plus snapshots makes a crash recoverable.",
     decisions: [
-      { choice: "One collaboration server per actively coedited document", why: "It owns operation ordering on the OT path, so no distributed coordination is needed. ZooKeeper holds the assignment lease." },
+      { choice: "One collaboration server per active document, assigned by shard", why: "It owns ordering on the OT path, so no coordination is needed. ZooKeeper holds 4,096 shard assignments, not 10M leases." },
       { choice: "OT for server-ordered text, CRDT when offline merge matters", why: "OT rebases offline ops against a canonical order. CRDT ops carry unique IDs and merge with no authority, at the cost of metadata and tombstones." },
-      { choice: "Acknowledge an op only after a Cassandra quorum write", why: "RF=3 gives zero acknowledged op loss. PostgreSQL snapshots every 100 ops or 30 sec are recovery checkpoints, not the durability boundary." },
-      { choice: "Cursors on a separate throttled presence channel", why: "Cursors are not persisted. Throttling to 10 updates/sec and batching every 100ms avoids about 398K naive deliveries per second." },
-      { choice: "Idempotency key of doc_id, client_id and client_seq", why: "A retry after a reconnect is deduplicated on the server, so an operation is never applied twice." },
+      { choice: "Acknowledge only after a Cassandra quorum write", why: "RF=3 gives zero acknowledged op loss. PostgreSQL snapshots every 1,000 ops or 5 minutes are recovery checkpoints, not the durability boundary." },
+      { choice: "Cursors on a separate throttled presence channel", why: "Cursors are not persisted. Throttling to 10 updates/sec and batching every 100ms cuts about 398K deliveries per second to about 1,990." },
+      { choice: "Dedupe on the highest client_seq per client_id", why: "A retry after a reconnect is acknowledged again, not applied twice. Marks are stored in each snapshot." },
     ],
     numbers: [
-      { label: "operations per second globally", value: "500K" },
+      { label: "operations per second globally (peak)", value: "500K" },
       { label: "concurrent WebSocket connections", value: "20M concurrent" },
       { label: "remote op delivery p99", value: "< 200ms" },
       { label: "editors per doc before view-only mode", value: "200" },
     ],
     failures: [
-      { what: "Collaboration server crashes mid-edit", fix: "ZooKeeper assigns a new server, which loads the latest snapshot and replays Cassandra ops after it. Clients reconnect with exponential backoff." },
-      { what: "Hot document with 200+ editors", fix: "Batch ops every 50ms, throttle presence updates, and switch the excess editors to view-only mode." },
-      { what: "Clients diverge after an offline merge", fix: "Snapshot comparison detects it. OT restores server state and replays the log, CRDT recovers the last consistent snapshot. Alert engineering." },
+      { what: "Collaboration server crashes mid-edit", fix: "ZooKeeper reassigns its shards in about 3 s. The new server loads the latest snapshot, replays later Cassandra ops, and clients reconnect." },
+      { what: "Hot document with 200+ editors", fix: "Batch ops every 50ms and presence every 100ms, and switch excess editors to view-only." },
+      { what: "Clients diverge after an offline merge", fix: "Snapshot comparison detects it. Restore server state and replay the log (OT) or the last snapshot (CRDT)." },
     ],
     followUps: [
       "Two users edit at once. Why does last-write-wins lose data, and how does OT fix it?",
       "How does per-user undo work without erasing other people's edits?",
-      "A user far from the document's home region edits. How do you keep delivery near 200ms?",
+      "A user far from the document's home region edits. How do you keep delivery fast?",
     ],
   },
   category: "realtime-systems",
   difficulty: "hard",
   companies: ["Google", "Microsoft", "Atlassian", "Figma"],
-  relatedConcepts: ["31-system-design-interview-patterns", "07-cap-theorem-and-consistency-models", "03-network-protocols-http-grpc-websocket-dns", "19-event-sourcing-and-cqrs"],
+  relatedConcepts: ["31-system-design-interview-patterns", "07-cap-theorem-and-consistency-models", "03-network-protocols-http-grpc-websocket-dns", "19-event-sourcing-and-cqrs", "39-real-time-delivery-websocket-sse-and-polling", "08-replication-failover-and-leader-election"],
   seniorDepth: {
-    "slug": "82-google-docs-collaborative-editing",
-    "targetLevel": "staff",
-    "sheetGuidance": {
-      "arch25": "Use one collaboration server per active document. WebSocket carries operations, while OT or CRDT handles merging. Local keystrokes apply instantly, and remote operations arrive within 200ms.",
-      "arch50": "Op log in Cassandra, periodic snapshots to PostgreSQL. Cursor synchronization uses a separate presence channel. Client sequence numbers plus client ID and server sequence numbers support idempotent application and deduplication.",
-      "arch75": "Staff: 20M concurrent WebSocket connections, 500K ops/sec global, hot doc with 200 editors, offline merge on reconnect."
+    slug: "82-google-docs-collaborative-editing",
+    targetLevel: "staff",
+    sheetGuidance: {
+      arch25:
+        "Pick OT and say why. One collaboration server per active document assigns a server_seq, clients apply their own keystrokes instantly and rebase against incoming operations, and every operation is written to a quorum op log before it is acknowledged and broadcast.",
+      arch50:
+        "Add the sizing and the recovery path. 20M connections over 200 gateways, about 500 collaboration servers, a 50 MB/s op log, snapshots every 1,000 ops, cursors on a separate throttled channel, and failover by loading a snapshot and replaying the log tail.",
+      arch75:
+        "Go to staff depth with shard-based ownership and epoch fencing, the OT worked example, the OT versus CRDT cost trade-off, a hot document at 200 editors, the home-region latency budget with its region-loss recovery point, and what breaks first at 10x.",
     },
-    "preamble": {
-      "prompt": "Design Google Docs: real-time collaborative document editing where multiple users type simultaneously, see each other's cursors, and converge to the same document state. 50M DAU, 500K operations/sec globally.",
-      "clarifyingQuestions": [
+    preamble: {
+      prompt:
+        "Design Google Docs. Many users type into the same document at once, see each other's cursors, and every client converges to the same text. There are 50M daily users, 20M concurrent WebSocket connections, a 500K operations per second peak, remote edits must show within 200 ms, and no acknowledged edit may be lost.",
+      clarifyingQuestions: [
         {
-          "question": "OT or CRDT, and does offline editing matter?",
-          "why": "OT needs central server ordering. CRDT can merge peer-to-peer on reconnect. Google Docs used OT, while Figma and Yjs use CRDT."
+          question: "Do we need offline editing, and is a central server acceptable as the ordering authority?",
+          why: "A central authority makes OT simple, with one server_seq per document. If offline-first or peer-to-peer merge is required, CRDT removes the authority at the cost of per-character metadata and tombstones.",
         },
         {
-          "question": "How many simultaneous editors per document is typical vs max?",
-          "why": "2 to 5 typical, 200 max. Above 200, switch to view-only mode or batch presence updates."
+          question: "How many people edit one document at once, typically and at the maximum?",
+          why: "2 to 5 is typical, and we cap at 200. The cap bounds the hot-document load at about 1,000 ops per second and the presence fan-out at about 398K naive deliveries per second.",
         },
         {
-          "question": "Must undo/redo work across collaborative edits?",
-          "why": "Per-user undo stack is isolated from others' ops. Requires operational transform on the undo stack too."
+          question: "Must undo work across collaborators, and how long is version history kept?",
+          why: "Undo must be per user and cannot restore an old snapshot, because that would erase other people's edits. History kept for 30 days sets the op log at about 130 TB logical.",
         },
         {
-          "question": "What's the document size limit and how does it affect op log storage?",
-          "why": "50 KB text + 500 KB embeds average. 500 TB version history with delta compression over 30 days."
-        }
+          question: "What is the failure model for acknowledged edits, and is region loss included?",
+          why: "Zero loss of acknowledged edits under a node or availability zone failure is achievable with RF=3 and a quorum write. Surviving the loss of a whole region needs cross-region replication with a nonzero recovery point.",
+        },
       ],
-      "inScope": [
-        "OT (Operational Transformation) vs CRDT",
-        "Cursor position sync",
-        "Version vectors",
-        "WebSocket session management",
-        "Conflict-free merges",
-        "Undo/redo in collaborative context"
+      inScope: [
+        "OT as the primary merge strategy, with CRDT as the alternative and its trade-offs",
+        "Per-document server ownership, failover and epoch fencing",
+        "A durable operation log, snapshots, and version history",
+        "Cursor and presence sync on a separate channel",
+        "Offline edits, duplicate delivery and reconnect behavior",
+        "Collaborative undo and hot-document protection",
       ],
-      "outOfScope": [
-        "Client desktop/mobile app implementation",
-        "End-user file preview rendering for every format",
-        "Building raw block storage hardware"
+      outOfScope: [
+        "Rich text rendering, fonts and layout on every client",
+        "Export to PDF and DOCX, which run as an async job",
+        "Comment threads and suggestion mode beyond their storage model",
+        "Search across documents and the sharing UI",
       ],
-      "assumptions": [
-        "50M DAU, 10M concurrently active or open docs, 500K ops/sec global",
-        "Local keystrokes are reflected instantly. Remote changes become visible within 100 to 200ms",
-        "20M concurrent WebSocket connections across connected users"
-      ]
+      assumptions: [
+        "500M documents, 50M DAU, 10M open documents, 20M concurrent connections, and a 500K ops/sec global peak at about 100 bytes per operation",
+        "Local keystrokes apply instantly, and remote operations are visible within 200 ms at p99 inside the home region",
+        "A document is held by one collaboration server at a time, at about 20K open documents per server, so about 500 servers. Gateways hold about 100K connections each, so 200 instances",
+        "Cassandra RF=3 across 3 availability zones in the home region. A whole-region loss is handled by async replication with a recovery point of a few seconds",
+      ],
     },
-    "probes": [
+    probes: [
       {
-        "question": "How would you design OT (Operational Transformation) vs CRDT?",
-        "answer": "OT: a central collaboration server assigns canonical operation order and transforms concurrent operations against that order. It is harder to support offline work because operations must be rebased. CRDT gives each operation a unique identifier, commonly combining a replica ID with a Lamport clock. Its merge rules are designed to be commutative, associative, and idempotent, which supports offline editing at the cost of additional metadata. Google Docs used OT originally, while Figma and Yjs use CRDT approaches. CRDT is a natural fit when offline editing is a requirement, while OT can also support offline workflows through rebasing.",
-        "level": "senior"
+        question: "Walk through OT with a concrete example. Why does last-write-wins lose data, and how does OT fix it?",
+        answer:
+          "Take the text abcdefgh. User A inserts X at position 5 and user B deletes position 3 (the d), both against revision 100. Last-write-wins on the whole document would drop one of the edits. With OT the server applies A first as server_seq 101 and then transforms B's delete against it. Because 3 is before 5, B's delete stays at 3. B's client has already applied its delete, so when it receives A's insert at 5 it transforms the insert to 4. Both clients end with abceXfgh. Equal-position inserts need a tie-break such as user id. A client keeps one batch in flight and buffers the rest. The cost is that every operation type pairs with every other in the transform functions, which is hard to get right for rich text and why OT bugs are notorious.",
+        level: "senior",
       },
       {
-        "question": "How would you design cursor position sync?",
-        "answer": "Cursors are ephemeral, so they are not persisted to the op log. Separate presence channel on WebSocket: {type: 'cursor', pos, selection}. Throttle to 10 updates/sec per user. Use CRDT-style position identifiers rather than raw byte offsets so cursors stay valid after concurrent inserts. Batched presence broadcast: server aggregates cursor updates every 100ms before fan-out to other editors.",
-        "level": "senior"
+        question: "When would you choose CRDT over OT, and what does it cost?",
+        answer:
+          "Choose OT when a central server per document is acceptable. That is our case, and operations stay small. Choose CRDT when offline-first or peer-to-peer editing matters, because each character gets a unique ID such as (siteId, lamportClock) and merges are commutative, associative and idempotent, so no ordering authority is needed. The cost is metadata per character and tombstones for deleted text that cannot be garbage collected until every replica has seen the delete, so a client that stays offline holds back cleanup. Libraries such as Yjs reduce the cost by merging runs of consecutive characters into one item. Google Docs is built on OT, Yjs and Automerge are CRDT libraries, and Figma describes a server-authoritative design inspired by CRDTs. Offline edits work in OT too, by rebasing them on reconnect, which is the price of a central server rather than a blocker.",
+        level: "senior",
       },
       {
-        "question": "How would you design version vectors?",
-        "answer": "A per-document version vector tracks a logical clock for each replica or client. On operation apply, increment the local counter and compare the resulting vector with the observed vector to detect concurrent edits. OT implementations may use revision numbers or vectors to identify the operation base version, while CRDTs use causal metadata to determine which operations are missing. Store the vector in collaboration server memory and persist it in snapshot metadata. It supports incremental sync by identifying missing operations. User attribution comes from the operation log.",
-        "level": "senior"
+        question: "What is the path of one keystroke, and why do you acknowledge only after a quorum write?",
+        answer:
+          "The client applies the keystroke locally in under 50 ms and sends an operation with client_id and client_seq. The gateway forwards it to the document's collaboration server, which dedupes, checks editor permission, transforms it, assigns server_seq, and writes it to the Cassandra op log with LOCAL_QUORUM. Only then does it acknowledge the sender and broadcast to the other editors. Broadcasting before the write would let other users see an operation that a crash could erase, so the document would diverge from the log. An assumed latency budget is about 30 ms for the network hop in, a few ms to transform, about 20 ms for the quorum write, and about 30 ms to deliver, which is around 100 ms and leaves headroom under the 200 ms p99. Writes for one document are grouped (group commit) so a typing burst is one write.",
+        level: "senior",
       },
       {
-        "question": "How would you design WebSocket session management?",
-        "answer": "WebSocket gateway routes by doc_id to the assigned collaboration server. ZooKeeper owns the document assignment lease, while the gateway can use a cached mapping or consistent-hash routing to locate the assigned server. 20M concurrent connections across the gateway pool means ~100K connections per instance, or 200 instances. Session state in Redis includes {doc_id, server_id, client_id, client_seq}. On disconnect, the client reconnects with exponential backoff and sticky routing while the assignment lease remains valid.",
-        "level": "staff"
+        question: "200 editors each send cursor updates 10 times a second. Why is that a problem and how do you fix it?",
+        answer:
+          "The inbound rate is 200 x 10 = 2K updates per second, but fanning each to the other 199 editors makes 2K x 199 = about 398K deliveries per second for one document. Cursors are ephemeral, so they go on a separate presence channel and are never written to the op log. Clients throttle to 10 updates a second, and the server batches all positions and broadcasts every 100 ms, which is 10 batches x 199 recipients = 1,990 messages per second, about 200x fewer. Bytes fall less than messages do, since each batch carries every position, so per-message overhead is what we save. Under OT a cursor offset is transformed along with concurrent operations, and under CRDT it anchors on a character ID, so it does not drift after concurrent inserts.",
+        level: "senior",
       },
       {
-        "question": "How would you design conflict-free merges?",
-        "answer": "Invariant: all clients converge to identical document state. OT path: the server receives operations, assigns server_seq, transforms them against pending operations, persists the canonical operation, and broadcasts the transformed operation. CRDT path: operations carry unique IDs, and application is idempotent, so duplicate delivery is harmless. The deduplication key combines doc_id, client_id, and client_seq, while server_seq provides the canonical log position for the OT path. Offline buffers in IndexedDB merge on reconnect through the selected algorithm. Alert when a convergence check fails on snapshot comparison.",
-        "level": "staff"
+        question: "A user is offline for ten minutes, edits, and reconnects. What happens, and how are duplicate sends handled?",
+        answer:
+          "The client queues operations in IndexedDB with increasing client_seq values. On reconnect it sends its last seen server_seq and its queued operations. Under OT the server transforms each queued operation against the operations that happened since that base revision, applies and logs them, and returns the transformed operations plus everything the client missed. The server keeps the highest client_seq applied per client_id, so a batch resent after a dropped acknowledgement is acknowledged again but not applied twice. That high-water mark is stored in every snapshot, so it survives failover. The weak spot is a long offline gap, where many transforms are costly, so past a threshold (say a few thousand queued operations) the client reloads the document and replays only what it can. Convergence is verified by comparing snapshots, and a mismatch alerts engineering.",
+        level: "senior",
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10x?",
-        "answer": "A hot document with 200 concurrent editors can saturate the collaboration server while it transforms operations. Each keystroke generates an operation, so 200 editors x 5 keys/sec = 1000 ops/sec on one server. Fix this with presence batching, operation batching such as merging adjacent inserts, and view-only mode above 200 editors. For 10x global load at 5M ops/sec, shard collaboration servers and add more gateway instances.",
-        "level": "senior"
-      }
+        question: "How is a document assigned to a collaboration server, and what happens when that server dies?",
+        answer:
+          "Putting 10M documents into ZooKeeper would be far too many nodes, so we hash doc_id into 4,096 shards and ZooKeeper stores only the shard-to-server map, with each server holding an ephemeral node. Gateways cache the map and route by hash, so a document always reaches one server and ordering needs no coordination. If a server dies, its session expires after about 3 s, ZooKeeper bumps the epoch of each of its shards and reassigns them, and clients reconnect with exponential backoff and jitter. The new owner loads each document lazily on first connect from the latest snapshot and replays up to 1,000 ops, about 100 KB, so a document is live in about 5 s. The danger is a paused old server that still writes. Each op row carries its epoch, and the new owner discards older-epoch rows past the point it read. The trade-off of a short 3 s timeout is false failovers during long garbage collection pauses.",
+        level: "staff",
+      },
+      {
+        question: "One company-wide document has 200 editors typing. What breaks, and what do you do?",
+        answer:
+          "The hot document lives on one server, so 200 editors x 5 keys per second is up to 1,000 ops per second to transform, log and fan out to 199 peers, which is about 200K deliveries per second. CPU and egress saturate before storage does. We batch operations every 50 ms and merge adjacent inserts, which cuts both the op count and the Cassandra writes, and batch presence every 100 ms. The 201st editor and beyond join in view-only mode and receive the same broadcast, since a cap keeps the worst case bounded and predictable. Because of one document, one server, we cannot spread it across servers without losing the single ordering point, so the answer is a hard cap and batching, not more servers. A heavily edited log is bucketed by 1M sequence numbers, which is a new Cassandra partition about every 1,000 seconds at 1,000 ops per second.",
+        level: "staff",
+      },
+      {
+        question: "How do snapshots and version history work, and how much storage does 30 days of history take?",
+        answer:
+          "The op log is the history and a snapshot is a shortcut. The server writes a snapshot every 1,000 ops or 5 minutes, whichever comes first. Recovery then replays at most 1,000 ops (about 100 KB from one Cassandra partition). A 100-op cadence would write about 5K snapshots per second at peak and 250 MB/s, ten times more than needed. At 1,000 ops it is 500 per second and about 25 MB/s. The latest snapshot lives in PostgreSQL, and older history checkpoints are stored as compressed deltas in object storage. To view version T, take the latest snapshot before T and replay to T. The op log is 50 MB/s, or about 4.3 TB a day, so 30 days is about 130 TB logical and about 390 TB at RF=3. Beyond 30 days we keep only user-named versions and daily checkpoints, which is a product decision.",
+        level: "staff",
+      },
+      {
+        question: "A user in Singapore edits a document whose home region is Virginia. How do you keep it near 200 ms, and what if the region fails?",
+        answer:
+          "A document has one home region, normally where it was created, and its collaboration server and op log live there, so ordering stays single-writer. The user connects to the nearest gateway, which relays over the backbone. Typing still feels instant because the local echo never leaves the browser. Delivery to others is different, since an edit crosses the ocean, waits for the quorum write, and crosses back, so Asia to the US East coast is roughly 200 ms or more of round trip on top of the in-region budget. That is why the 200 ms p99 applies inside the home region, and why a document whose editors are mostly elsewhere is re-homed while it is idle. Cassandra writes use LOCAL_QUORUM across three zones, so a node or zone failure loses nothing. Losing the whole home region is different. Async replication to a secondary region gives a recovery point of a few seconds, so some acknowledged edits could be lost, which must be an explicit business decision. A cross-region quorum would add the round trip to every keystroke.",
+        level: "staff",
+      },
+      {
+        question: "Traffic grows 10x to 5M ops per second. What breaks first?",
+        answer:
+          "The op log breaks first. Logical writes reach 500 MB/s, which is about 1.5 GB/s at RF=3 and 43 TB a day, and 30 days of history would be about 1.3 PB logical. The compute tiers scale roughly linearly with connections and open documents, so gateways go from 200 to 2,000 instances for 200M connections and the collaboration fleet from 500 to 5,000 servers. A single document is capped at 200 editors, so the hot-document load does not grow. We cut the op log first. Clients merge keystrokes into larger operations, hot documents batch inserts, snapshots are compacted sooner, and old ops move to cheaper storage after a few days. Snapshot traffic grows to 250 MB/s, so it is moved to object storage. We also revisit the 500K ops/s peak assumption with real traffic data, as bursts around a company meeting can be much higher than the average.",
+        level: "staff",
+      },
     ],
-    "evolution": [
+    evolution: [
       {
-        "phase": "Phase 1: MVP (single server per actively coedited doc)",
-        "description": "One collaboration server holds actively coedited document state in memory. WebSocket provides operation relay. PostgreSQL stores snapshots on save. Works for 2 to 5 editors per document.",
-        "components": [
-          "Collaboration Server (in-memory actively coedited doc)",
-          "WebSocket gateway",
-          "PostgreSQL snapshots"
-        ],
-        "trigger": "Doc with 50 editors causes op transform latency > 200ms"
+        phase: "Phase 1: One server per document, snapshots in PostgreSQL",
+        description:
+          "One collaboration server holds each actively coedited document in memory and relays operations over WebSocket with OT. Operations are appended to a PostgreSQL table, and a snapshot is written on save. This works for 2 to 5 editors per document and a single region.",
+        components: ["Collaboration server", "WebSocket gateway", "PostgreSQL ops and snapshots"],
+        trigger: "Operation volume outgrows PostgreSQL, or a document with 50 editors pushes transform latency past 200 ms.",
       },
       {
-        "phase": "Phase 2: Op log + CRDT (production scale)",
-        "description": "Cassandra op log (RF=3) for durability. Periodic snapshots with delta compression. CRDT merge for offline support. Cursor on separate presence channel.",
-        "components": [
-          "Cassandra op log",
-          "CRDT merge engine",
-          "Snapshot service (delta compression)",
-          "ZooKeeper server assignment"
-        ],
-        "trigger": "500K ops/sec globally requires durability beyond in-memory state"
+        phase: "Phase 2: Cassandra op log and shard-based ownership",
+        description:
+          "Move the op log to Cassandra with RF=3 and LOCAL_QUORUM, acknowledge only after the write, and snapshot every 1,000 ops or 5 minutes. Hash documents into 4,096 shards owned through ZooKeeper with epoch fencing, and put presence on its own throttled channel.",
+        components: ["Cassandra op log", "Snapshot service", "ZooKeeper shard map with epochs", "Presence channel"],
+        trigger: "Global load reaches 500K ops/s, or a server failure takes down documents without a fast, safe takeover.",
       },
       {
-        "phase": "Phase 3: Global scale (20M WebSocket connections)",
-        "description": "WebSocket gateway pool with consistent-hash routing. Hot document protection uses view-only mode above 200 editors. The design keeps 500 TB of version history with compaction and uses home-region routing for each document.",
-        "components": [
-          "200+ WebSocket gateway instances",
-          "Hot doc op batching",
-          "Version history compaction",
-          "Regional collaboration servers"
-        ],
-        "trigger": "A company-wide document is edited by 200 people simultaneously, while the system maintains 20M concurrent connections"
-      }
+        phase: "Phase 3: Global scale with home regions",
+        description:
+          "Run about 200 gateway instances for 20M connections and about 500 collaboration servers, give each document a home region with nearest-gateway relay, add hot-document batching and the 200-editor cap, and replicate to a secondary region for disaster recovery.",
+        components: ["200 gateway instances", "500 collaboration servers", "Home-region routing", "Cross-region replication", "Hot-document batching"],
+        trigger: "Users far from a document's home region see more than 200 ms, or a region-level outage becomes an unacceptable risk.",
+      },
     ],
-    "operational": {
-      "slos": [
+    operational: {
+      slos: [
         {
-          "metric": "Local keystroke latency",
-          "target": "< 50ms (client-side apply)",
-          "rationale": "Apply edits optimistically before the server ACK. Users must not feel lag while typing"
+          metric: "Local keystroke latency",
+          target: "< 50 ms (client-side apply)",
+          rationale: "Edits are applied optimistically before the server acknowledges them, so typing never waits on the network.",
         },
         {
-          "metric": "Remote op delivery p99",
-          "target": "< 200ms",
-          "rationale": "WebSocket round-trip + server transform + broadcast to other editors"
+          metric: "Remote operation delivery p99",
+          target: "< 200 ms inside the home region",
+          rationale: "About 30 ms in, a few ms to transform, about 20 ms for the quorum write, and about 30 ms out is around 100 ms, which leaves headroom. A cross-region relay adds one inter-region round trip, about 50 ms between nearby regions and more across oceans.",
         },
         {
-          "metric": "Collaboration server availability",
-          "target": "99.99%",
-          "rationale": "Failover uses ZooKeeper. The new server loads a snapshot and replays the operation log"
+          metric: "Failover time for a shard",
+          target: "about 5 s",
+          rationale: "About 3 s to detect through the ZooKeeper session timeout, plus loading a snapshot and replaying up to 1,000 ops.",
         },
         {
-          "metric": "Op log durability",
-          "target": "RF=3 Cassandra, zero acknowledged op loss under the stated failure model",
-          "rationale": "At 500K ops/sec globally, acknowledge an operation only after durable Cassandra quorum storage. The asynchronous snapshot every 30 seconds is a recovery checkpoint, not the durability boundary"
-        }
+          metric: "Collaboration availability",
+          target: "99.99%",
+          rationale: "That allows about 4.3 minutes of downtime a month, and each document recovers independently when its shard is reassigned.",
+        },
+        {
+          metric: "Operation durability",
+          target: "0 acknowledged ops lost on a node or zone failure",
+          rationale: "An operation is acknowledged only after a LOCAL_QUORUM write at RF=3. Snapshots are recovery checkpoints, and region loss has a recovery point of a few seconds.",
+        },
       ],
-      "incidents": [
+      incidents: [
         {
-          "scenario": "Collaboration server crash mid-edit",
-          "detection": "All editors on the document lose their WebSocket connection, and the server heartbeat is missing in ZooKeeper",
-          "mitigation": "ZooKeeper assigns a new server. It loads the latest snapshot and replays the operation log. Clients reconnect with exponential backoff"
+          scenario: "Collaboration server crashes mid-edit",
+          detection: "Editors lose their WebSocket, and the server's ephemeral node in ZooKeeper expires.",
+          mitigation: "ZooKeeper bumps the shard epoch and reassigns the shard. The new owner loads the latest snapshot, replays the op log tail, and clients reconnect with backoff and resend queued ops, which are deduped by client_seq.",
         },
         {
-          "scenario": "Hot document with 200+ editors",
-          "detection": "Operation transform p99 exceeds 200ms, or server CPU reaches 100%",
-          "mitigation": "Enable operation batching, throttle presence updates, and switch excess editors to view-only mode"
+          scenario: "A paused old owner writes after a takeover",
+          detection: "Op rows appear with an epoch lower than the shard's current epoch.",
+          mitigation: "The new owner discards older-epoch rows beyond what it read at takeover, the old server stops itself when it sees its session has expired, and we alert on the event.",
         },
         {
-          "scenario": "Convergence failure after offline merge",
-          "detection": "Automated snapshot comparison finds doc state mismatch between clients",
-          "mitigation": "For OT, restore the server-authoritative state and replay the operation log. For CRDT, recover the latest consistent snapshot and reconcile missing operations. Alert engineering because a convergence failure indicates a merge or delivery defect"
-        }
+          scenario: "Hot document with 200+ editors",
+          detection: "Transform p99 exceeds 200 ms or the server's CPU reaches its limit.",
+          mitigation: "Enable operation batching, throttle presence, and switch editors beyond the cap to view-only mode.",
+        },
+        {
+          scenario: "Convergence failure after an offline merge",
+          detection: "Automated snapshot comparison finds that two clients disagree on the document state.",
+          mitigation: "For OT, restore the server-authoritative state and replay the op log. For CRDT, recover the last consistent snapshot and reconcile missing operations. Alert engineering because it indicates a transform or delivery defect.",
+        },
+        {
+          scenario: "A Cassandra node or zone is lost",
+          detection: "Write latency rises and quorum writes time out for some partitions.",
+          mitigation: "LOCAL_QUORUM still succeeds with 2 of 3 replicas, so edits continue. Repair the replacement node, and shed presence updates if write latency threatens the 200 ms budget.",
+        },
       ],
-      "costDrivers": [
-        "WebSocket gateway compute: 200 instances for 20M connections",
-        "Cassandra op log: 500K ops/sec x ~100B per op = 50 MB/s logical write throughput. With RF=3, replicated storage traffic is roughly 150 MB/s before protocol overhead",
-        "Logical operation volume: ~50 MB/s x 86400 = ~4.32 TB/day before replication and compaction",
-        "Version history storage: 500 TB with delta compression over 30 days",
-        "Collaboration server memory: 10M active or viewed docs x ~50 KB text state = ~500 GB before structural metadata and operation tails. Binary embeds remain in blob storage"
+      costDrivers: [
+        "WebSocket gateway compute: 200 instances for 20M connections, and the egress for about 1M op deliveries per second",
+        "Cassandra op log: 500K ops/s x ~100 B = 50 MB/s logical, about 150 MB/s replicated, and about 4.3 TB a day before compaction",
+        "Version history: about 130 TB logical and about 390 TB at RF=3 for 30 days",
+        "Collaboration server memory: 10M open docs x ~50 KB = ~500 GB, before structural metadata and operation tails. Binary embeds stay in blob storage",
+        "Snapshot storage and writes: about 25 MB/s at peak into PostgreSQL and object storage",
       ],
-      "multiRegion": "Document has a home region, typically the creator's region. The collaboration server runs in that region. Global users connect through the nearest WebSocket gateway, which relays to the home region. Cross-region adds about 50ms, which is acceptable for asynchronous editing but not for a sub-100ms cursor budget."
-    }
+      multiRegion:
+        "Each document has a home region, typically the creator's. Its collaboration server and op log run there with Cassandra RF=3 across three zones and LOCAL_QUORUM writes, so ordering stays single-writer and a node or zone failure loses nothing. Users connect through the nearest gateway, which relays to the home region. That adds an inter-region round trip, which suits typing because the local echo is instant, but not a sub-100 ms cursor budget. A secondary region receives asynchronous replication, so losing the home region means promoting it with a recovery point of a few seconds, and that nonzero loss needs an explicit owner decision.",
+    },
   },
   title: "Design Google Docs (Real-Time Collaborative Editing)",
   order: 82,
@@ -232,18 +282,18 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer which conflict resolution approach is expected, specifically OT or CRDT. Confirm offline editing, presence cursors, and version history scope for this round. The real-time transport patterns are covered in <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols: HTTP, gRPC, WebSocket & DNS</Link>.</p>
+          <p>Start by asking your interviewer which conflict resolution approach is expected, OT or CRDT, and confirm offline editing, presence cursors, and the version history window for this round. The real-time transport choices are covered in <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols: HTTP, gRPC, WebSocket and DNS</Link>.</p>
           <ul>
-            <li>Multiple users can simultaneously edit the same document in real time</li>
-            <li>Each user sees a live cursor and selections of other collaborators</li>
-            <li>Changes appear on all clients within 100 to 200ms of being made</li>
-            <li>Full version history with the ability to view and restore any retained past version</li>
+            <li>Multiple users can edit the same document at the same time</li>
+            <li>Each user sees the live cursors and selections of other collaborators</li>
+            <li>Changes appear on all clients within 200 ms at p99, and local typing is instant</li>
+            <li>Version history for 30 days, with the ability to view and restore any retained version</li>
             <li>Commenting and suggestion mode (track changes)</li>
             <li>Offline editing with automatic conflict resolution on reconnect</li>
             <li>Rich text formatting: bold, italic, headings, lists, tables, images</li>
             <li>Permissions: owner, editor, commenter, viewer</li>
-            <li>Document sharing via link with configurable access levels</li>
-            <li>Export to PDF, DOCX, plain text</li>
+            <li>Document sharing by link with configurable access levels</li>
+            <li>Export to PDF, DOCX and plain text</li>
           </ul>
         </>
       ),
@@ -254,16 +304,16 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about convergence guarantees and sub-200 ms remote edit latency. Call out OT vs CRDT early because it determines whether the design needs a single ordering authority.</p>
+          <p>Your interviewer will care most about convergence and about never losing an acknowledged edit. Call out OT versus CRDT early because it decides whether the design needs a single ordering authority.</p>
           <ul>
-            <li><strong>Low Latency</strong>: Local keystrokes are reflected instantly. Remote changes become visible within 100 to 200ms</li>
-            <li><strong>Consistency</strong>: All clients must eventually converge to the same document state. A CRDT can provide strong eventual consistency when its merge and delivery assumptions hold</li>
-            <li><strong>Availability</strong>: 99.99%. Editing must continue even if some servers are down</li>
-            <li><strong>Scalability</strong>: Support 500M documents and up to 200 concurrent editors per actively coedited document</li>
-            <li><strong>Durability</strong>: Zero acknowledged edit loss under the stated failure model. An edit is accepted only after the operation log confirms durable quorum storage</li>
-            <li><strong>Conflict Resolution</strong>: Concurrent edits must merge automatically without user intervention</li>
-            <li><strong>Offline Support</strong>: Edits queued locally and synced on reconnect</li>
-            <li><strong>Security</strong>: Encryption in transit (TLS) and at rest, RBAC, audit logs</li>
+            <li><strong>Low latency</strong>: Local keystrokes are applied instantly. Remote changes are visible within 200 ms at p99 inside the home region</li>
+            <li><strong>Consistency</strong>: All clients converge to the same document state. This is eventual convergence, not strong consistency, and it holds whenever the merge rules are correct and all operations are eventually delivered</li>
+            <li><strong>Availability</strong>: 99.99%, with a failed collaboration server replaced in about 5 s</li>
+            <li><strong>Scalability</strong>: 500M documents, 20M concurrent connections, and up to 200 concurrent editors per actively coedited document</li>
+            <li><strong>Durability</strong>: Zero loss of acknowledged edits on a node or zone failure. An edit is acknowledged only after the operation log confirms a quorum write</li>
+            <li><strong>Conflict resolution</strong>: Concurrent edits merge automatically without user intervention</li>
+            <li><strong>Offline support</strong>: Edits queue locally and sync on reconnect</li>
+            <li><strong>Security</strong>: TLS in transit, encryption at rest, role-based access control and audit logs</li>
           </ul>
         </>
       ),
@@ -274,8 +324,11 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math before assigning document servers. Concurrent editors per actively coedited document and operations per second determine WebSocket fan-out, while snapshot frequency drives storage growth. Treat the 10M active-document assumption as open or viewed documents, because not every active document is simultaneously coedited. The separate 20M WebSocket assumption captures concurrently connected users.</p>
+          <p>Run this math before assigning documents to servers. Open documents and connections size the gateways, operations per second size the collaboration tier and the log, and snapshot cadence sizes the rest of the storage.</p>
           <CapacityTable rows={capacityRows} />
+          <p>
+            Three points matter in an interview. First, 500K ops per second is a peak, and it implies only about 100K people typing at once, because a typing user sends about 5 operations per second and most of the 20M connections are readers. Second, a hot document is a different limit from the global rate. One document capped at 200 editors produces at most 200 x 5 = 1,000 operations per second. Third, the log and snapshot figures treat the peak as constant all day, so they are upper bounds. Real storage will be lower, and the shape of the design does not depend on the exact number.
+          </p>
         </>
       ),
     },
@@ -286,49 +339,52 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room, ask about OT vs CRDT before drawing. This is the architectural fork that determines the conflict resolution design.</p>
+            <p className="text-sm text-muted">In the room, ask about OT versus CRDT before drawing. This is the architectural fork that determines the conflict resolution design.</p>
           </div>
 
           <p>
-            Walk your interviewer through the per-document server model first. For the OT path shown here, one collaboration server per active document owns operation ordering. Clients send operations over WebSocket. The server transforms concurrent edits, persists durable operations and snapshots, and broadcasts the resulting document state to connected peers.
+            Walk your interviewer through the per-document server model first. We design the OT path. One collaboration server per active document owns operation ordering. Clients send operations over WebSocket, the server transforms concurrent edits, writes each operation to a durable log, acknowledges it, and then broadcasts it to the other editors. Cursors travel on a separate presence channel.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
 
           <section>
             <h3>Core Design Decision: OT vs CRDT</h3>
+            <p>
+              The choice decides where ordering happens. OT needs one authority per document, and we have it. CRDT removes the authority and pays for it in metadata. We pick OT and keep CRDT as the answer when offline-first or peer-to-peer editing is a hard requirement.
+            </p>
             <ContentTable
               headers={["Aspect", "OT (Operational Transformation)", "CRDT (Conflict-free Replicated Data Type)"]}
               rows={[
-                { aspect: "How it works", ot: "Transform concurrent ops relative to shared server sequence", crdt: "Each op carries unique IDs. Merge is commutative, associative, and idempotent" },
-                { aspect: "Single ordering server required?", ot: "Yes: central server assigns canonical order", crdt: "No. Replicas can merge without one ordering authority. Servers can still provide relay and persistence" },
-                { aspect: "Offline support", ot: "Harder (ops must be rebased)", crdt: "Natural (merge on reconnect)" },
-                { aspect: "Used by", ot: "Google Docs (original), SharePoint", crdt: "Figma, Yjs, Automerge, Apple Notes" },
-                { aspect: "Design choice", ot: "Useful when a central ordering server is acceptable", crdt: "Useful when offline editing and decentralized merging are priorities" },
+                { aspect: "How it works", ot: "Transform concurrent ops against a shared server order", crdt: "Each element carries a unique ID. Merge is commutative, associative and idempotent" },
+                { aspect: "Single ordering server required?", ot: "Yes. The server assigns the canonical order", crdt: "No. Replicas merge without an authority, though servers still relay and persist" },
+                { aspect: "Offline support", ot: "Possible, by rebasing queued ops on reconnect", crdt: "Natural, merge on reconnect" },
+                { aspect: "Cost", ot: "Small ops, but transform logic is hard to get right for rich text", crdt: "Metadata per character and tombstones until all replicas have seen a delete" },
+                { aspect: "Used by", ot: "Google Docs, Etherpad", crdt: "Yjs and Automerge. Figma uses a server-authoritative design inspired by CRDTs" },
               ]}
             />
           </section>
 
           <section>
             <h3>Collaboration Server: Why One Per Document</h3>
-            <ul>
-              <li>Each actively coedited document is assigned to exactly ONE collaboration server</li>
-              <li>Avoids distributed coordination for operation ordering on the OT path</li>
-              <li>The collaboration server holds actively coedited document state in memory for fast operation processing</li>
-              <li>If the server dies, another server loads the latest snapshot and replays the durable operation log</li>
-              <li>ZooKeeper owns the document assignment lease. Gateways use the cached assignment or consistent-hash lookup to route to that server</li>
-            </ul>
+            <p>
+              Each actively coedited document is held by exactly one collaboration server, because a single owner can assign server_seq with no distributed coordination. The server keeps the document in memory for fast transforms and writes every operation to the log before acknowledging it. If the server dies, another one loads the latest snapshot and replays the log tail. Ownership is assigned by shard and not by document. We hash doc_id into 4,096 shards and ZooKeeper stores the shard-to-server map, with one ephemeral node per server, so the 10M open documents never become 10M ZooKeeper nodes. Gateways cache the map and route by hash. Each ownership change increments an epoch, which fences off a paused old owner.
+            </p>
           </section>
 
           <section>
             <h3>Document Session Lifecycle</h3>
-            <CodeBlock language="text" code={`1. User opens doc → authenticate and authorize → WebSocket Gateway routes to assigned Collaboration Server
-2. If doc not in memory → Load latest snapshot from PostgreSQL
-                        → Replay ops from Cassandra since snapshot
-                        → Build in-memory state
-3. User types → Client generates op → Sends via WebSocket
-4. Server transforms or merges → assigns seq_num → durably persists to the operation log → acknowledges → broadcasts
-5. Periodically (every 100 ops or 30 sec) → Write snapshot to PostgreSQL
-6. Last user leaves → After 5 min idle, evict doc from memory`} />
+            <p>
+              A session starts when a user opens the document and ends when the last editor leaves. The steps below follow one document from cold start to eviction.
+            </p>
+            <CodeBlock language="text" code={`1. User opens doc -> authenticate and authorize -> gateway routes by hash(doc_id) to the shard's owner
+2. If doc not in memory -> load latest snapshot from PostgreSQL
+                         -> replay ops from Cassandra since snapshot_seq (at most 1,000)
+                         -> build in-memory state
+3. User types -> client applies locally and sends an op over WebSocket (one batch in flight)
+4. Server dedupes by client_seq, transforms against ops since base_server_seq, assigns server_seq,
+   writes to Cassandra (LOCAL_QUORUM), acknowledges the sender, then broadcasts
+5. Every 1,000 ops or 5 min -> write a snapshot (with per-client high-water marks)
+6. Last user leaves -> after 5 min idle, snapshot and evict from memory`} />
           </section>
         </div>
       ),
@@ -340,29 +396,66 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>OT vs CRDT: Merge Semantics</h3>
-            <p>Start with this architectural fork because it determines how concurrent operations are ordered, merged, and synchronized offline. State the choice for rich text and explain the implications for offline support.</p>
-            <p><strong>OT</strong> transforms concurrent operations against a canonical server order. It usually relies on a central collaboration server and requires rebasing for offline edits. <strong>CRDT</strong> operations carry identifiers scoped to a replica and causal metadata. Its merge rules support offline work without requiring a single ordering authority, although metadata and garbage collection add storage complexity.</p>
+            <h3>OT Worked Example</h3>
+            <p>
+              Operational Transformation shifts one operation so it still means the same thing after a concurrent operation has been applied. The server applies operations in arrival order, assigns server_seq, and transforms each incoming operation against the ones it has not seen. Each client also transforms incoming operations against its own unacknowledged ones. The example shows both sides converging.
+            </p>
+            <CodeBlock language="text" code={`Document at revision 100: "abcdefgh"
+  User A: insert("X", 5)   based on revision 100
+  User B: delete(3, len 1) based on revision 100   (removes "d")
+
+Server order:
+  A arrives first -> applied as server_seq 101 -> "abcdeXfgh"
+  B arrives second, based on 100 -> transform against A's insert:
+    3 is before 5, so delete(3) is unchanged -> applied as server_seq 102 -> "abceXfgh"
+
+Clients:
+  A's client has "abcdeXfgh" and receives delete(3) -> "abceXfgh"
+  B's client has "abcefgh" (already deleted) and receives insert("X", 5)
+    transforms it against its own delete(3): 5 is after 3, so it becomes insert("X", 4) -> "abceXfgh"
+
+Both converge to "abceXfgh". Two inserts at the same position need a tie-break such as user id.`} />
+          </section>
+          <section>
+            <h3>CRDT Alternative (RGA)</h3>
+            <p>
+              A CRDT removes the ordering server by giving every character a stable identity. In the RGA (Replicated Growable Array) design, each element is (uniqueID, value, isDeleted, parentID), and the uniqueID is (siteID, lamportClock), so it is unique and totally ordered. The cost is the metadata on every character and tombstones for deleted text.
+            </p>
+            <CodeBlock language="text" code={`Each character = (uniqueID, value, isDeleted, parentID)
+  uniqueID = (siteID, lamportClock), unique per replica and totally ordered
+
+Two inserts after the same parent: the higher Lamport clock goes first, siteID breaks ties
+Result: the same order on ALL replicas, with no ordering server
+
+Tombstone GC:
+  A deleted character stays as a tombstone until every replica has seen the delete.
+  A client that stays offline holds back cleanup for everyone.`} />
           </section>
           <section>
             <h3>Collaboration Server Memory Model</h3>
-            <p>Per-document server memory and eviction policy matter at scale. Explain snapshot before eviction so a cold start can rebuild the document without replaying the full operation history.</p>
-            <CodeBlock language="text" code={`In-memory: document tree + op log tail (last N ops for fast catch-up)
-On cold start: PostgreSQL snapshot + replay Cassandra ops since snapshot_index
-Hot doc (200 editors): batch ops every 50ms, and send presence updates every 100ms
-Eviction: LRU after 5 min idle, taking a snapshot before evict`} />
+            <p>Per-document memory and the eviction policy matter at scale. Take a snapshot before evicting so a cold start does not replay the whole history.</p>
+            <CodeBlock language="text" code={`In memory: document tree + op log tail (last N ops) + highest client_seq per client_id
+On cold start: PostgreSQL snapshot, then replay Cassandra ops since snapshot_seq
+Hot doc (200 editors): batch ops every 50 ms, send presence batches every 100 ms
+Eviction: LRU after 5 min idle, with a snapshot before the eviction`} />
           </section>
           <section>
-            <h3>Cursor &amp; Presence Sync</h3>
-            <p>Cursor positions are ephemeral presence updates rather than document operations, so they are not persisted to the operation log. Throttle to 10 updates/sec per user. Use CRDT-style position identifiers rather than raw offsets so cursors stay valid after concurrent inserts.</p>
+            <h3>Cursor and Presence Sync</h3>
+            <p>
+              Cursor positions are ephemeral presence updates rather than document operations, so they are never written to the op log. Each user is throttled to 10 updates per second, and the server batches all positions and broadcasts every 100 ms. Under OT a cursor offset is transformed along with concurrent operations, and under CRDT it anchors on a character ID, so in both cases it does not drift when someone else inserts text before it. Presence for a user that disconnects is dropped after a short timeout. The same idea is covered in the <Link prefetch={false} href="/system-design/problems/50-user-presence-system" className="content-internal-link">User Presence System</Link> problem.
+            </p>
           </section>
           <section>
             <h3>Permissions on the Real-Time Channel</h3>
-            <p>Authenticate the user before opening the WebSocket and authorize the requested document role. Cache permissions in Redis for the stated 5 minute TTL, but invalidate the cache when sharing permissions change. The collaboration server checks editor permission before accepting a mutation. Suggestion mode stores proposed changes separately until an authorized editor accepts or rejects them.</p>
+            <p>
+              Authenticate the user before opening the WebSocket and authorize the requested document role. Permissions are cached in Redis with a 5 minute TTL, and a change to sharing invalidates the cache and tells the collaboration server to drop or downgrade affected connections, so a revoked user is cut off quickly instead of after 5 minutes. The server checks editor permission before accepting each mutation. Suggestion mode stores proposed changes separately until an authorized editor accepts or rejects them.
+            </p>
           </section>
           <section>
             <h3>Offline to Reconnect Merge</h3>
-            <p>The client buffers operations in IndexedDB while offline. On reconnect, it sends buffered operations with client_seq and client_id. For OT, the server rebases those operations against the current document version and returns transformed operations. For CRDT, the peers exchange missing operations using causal metadata and merge them deterministically. The selected merge algorithm resolves ordinary text conflicts automatically, so users do not need a manual merge dialog.</p>
+            <p>
+              The client buffers operations in IndexedDB while offline. On reconnect it sends its last seen server_seq with the buffered operations and their client_seq values. Under OT the server rebases those operations against everything that happened since that revision and returns the transformed operations along with the ones the client missed. Under CRDT the peers exchange missing operations using causal metadata and merge them. Ordinary text conflicts resolve automatically, so users never see a manual merge dialog.
+            </p>
           </section>
         </div>
       ),
@@ -375,7 +468,9 @@ Eviction: LRU after 5 min idle, taking a snapshot before evict`} />
         <div className="stack-md">
           <section>
             <h3>WebSocket Protocol (bidirectional)</h3>
-            <p>Use stable domain identifiers in the application model. The wire example below keeps the operation payload compact and uses integer positions as an OT-style illustration. A CRDT implementation should carry stable position identifiers rather than byte offsets. The server returns the acknowledgement only after the accepted operation reaches the configured durable write quorum.</p>
+            <p>
+              The wire example keeps operations compact and uses integer positions, which is the OT form. Operations in one batch apply in order, and each position is relative to the document after the previous operation in the batch. A CRDT implementation would carry stable position IDs instead. The server returns the acknowledgement only after the operation reaches the write quorum.
+            </p>
             <CodeBlock language="typescript" code={`type DocId = string;
 type ClientId = string;
 type UserId = string;
@@ -389,8 +484,8 @@ interface OperationRequest {
   type: "operation";
   docId: DocId;
   clientId: ClientId;
-  clientSeq: number;
-  baseServerSeq?: number; // required for OT, omitted for CRDT
+  clientSeq: number;        // increases by 1 per batch, used for dedupe
+  baseServerSeq?: number;   // required for OT, omitted for CRDT
   ops: DocumentOperation[];
 }
 
@@ -403,41 +498,41 @@ interface OperationAck {
 interface CursorUpdate {
   type: "cursor";
   userId: UserId;
-  positionId: string;
-  selectionStartId?: string;
-  selectionEndId?: string;
+  baseServerSeq?: number;          // OT: the revision the offsets refer to
+  anchor: number | string;         // OT: offset. CRDT: element ID
+  selectionLength?: number;
 }`} />
-            <CodeBlock language="json" code={`// Client → Server: operation based on the last observed server sequence
+            <CodeBlock language="json" code={`// Client to server: operation based on the last observed server sequence
 {
   "type": "operation",
-  "doc_id": "d_abc123",
-  "client_id": "c_789",
-  "client_seq": 42,
-  "base_server_seq": 100,
+  "docId": "d_abc123",
+  "clientId": "c_789",
+  "clientSeq": 42,
+  "baseServerSeq": 100,
   "ops": [
-    { "type": "insert", "pos": 15, "content": "Hello", "attrs": {"bold": true} },
+    { "type": "insert", "pos": 15, "content": "Hello", "attrs": { "bold": true } },
     { "type": "delete", "pos": 10, "len": 3 },
-    { "type": "format", "pos": 5, "len": 10, "attrs": {"italic": true} }
+    { "type": "format", "pos": 5, "len": 10, "attrs": { "italic": true } }
   ]
 }
 
-// Server → Client (acknowledgement)
-{ "type": "ack", "client_seq": 42, "server_seq": 105 }
+// Server to client (acknowledgement, sent after the quorum write)
+{ "type": "ack", "clientSeq": 42, "serverSeq": 105 }
 
-// Presence updates
-{ "type": "cursor", "user_id": "u_xyz", "cursor": { "position_id": "p_42", "selection": { "start_id": "p_42", "end_id": "p_50" } } }`} />
+// Presence update (separate channel, never persisted)
+{ "type": "cursor", "userId": "u_xyz", "baseServerSeq": 105, "anchor": 42, "selectionLength": 8 }`} />
           </section>
 
           <section>
             <h3>REST APIs</h3>
-            <CodeBlock language="text" code={`POST   /api/docs                         → Create new document
-GET    /api/docs/{doc_id}                → Get document
-DELETE /api/docs/{doc_id}                → Delete document (soft delete)
-GET    /api/docs/{doc_id}/history        → Get version history
-GET    /api/docs/{doc_id}/version/{v}    → Get doc at specific version
-POST   /api/docs/{doc_id}/restore/{v}   → Restore to version v
-POST   /api/docs/{doc_id}/share         → Update sharing permissions
-POST   /api/docs/{doc_id}/export?fmt=pdf → Export document`} />
+            <CodeBlock language="http" code={`POST   /api/docs                         Create a new document
+GET    /api/docs/{doc_id}                Get the document (latest snapshot plus tail)
+DELETE /api/docs/{doc_id}                Delete the document (soft delete)
+GET    /api/docs/{doc_id}/history        List versions
+GET    /api/docs/{doc_id}/version/{v}    Get the document at a version
+POST   /api/docs/{doc_id}/restore/{v}    Restore to a version (a new operation, not a rewrite)
+POST   /api/docs/{doc_id}/share          Update sharing permissions
+POST   /api/docs/{doc_id}/export?fmt=pdf Start an async export job`} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -455,6 +550,9 @@ POST   /api/docs/{doc_id}/export?fmt=pdf → Export document`} />
         <div className="stack-md">
           <section>
             <h3>Operation Log (Cassandra / ScyllaDB)</h3>
+            <p>
+              The log is bucketed by document and sequence range so a heavily edited document never creates an unbounded partition. With 1M operations per bucket at about 100 B each, a partition is about 100 MB, which is a common guideline for the largest comfortable partition. A hot document at 1,000 ops per second starts a new bucket about every 1,000 seconds, and a typical document at 10 ops per second needs about 28 hours to fill one. Recovery starts at the snapshot sequence and reads only the buckets it needs. The log does not enforce deduplication, because its primary key is seq_num. Deduplication is done by the collaboration server, using the per-client high-water mark.
+            </p>
             <CodeBlock language="text" code={`Table: operation_log
   Partition Key: (doc_id, seq_bucket)
   Clustering Key: seq_num (ASC)
@@ -462,6 +560,7 @@ POST   /api/docs/{doc_id}/export?fmt=pdf → Export document`} />
   seq_bucket   BIGINT   -- floor(seq_num / 1,000,000)
   doc_id       TEXT
   seq_num      BIGINT
+  epoch        BIGINT   -- shard ownership epoch of the writer
   user_id      TEXT
   op_type      TEXT  -- 'insert' | 'delete' | 'format'
   op_data      BLOB  -- Serialized operation (protobuf)
@@ -469,18 +568,22 @@ POST   /api/docs/{doc_id}/export?fmt=pdf → Export document`} />
   client_id    TEXT
   client_seq   INT
 
-  # Idempotency key: (doc_id, client_id, client_seq)`} />
-            <p>Bucket the operation log by document and sequence range so a heavily edited document does not create an unbounded Cassandra partition. With 1M operations per bucket, a 1000 ops/sec hot document creates a new bucket roughly every 1000 seconds. Recovery starts at the snapshot sequence and reads only the required buckets.</p>
+  # Dedupe rule: apply only if client_seq > highest applied for (doc_id, client_id)`} />
           </section>
 
           <section>
             <h3>Document Snapshots (PostgreSQL)</h3>
+            <p>
+              PostgreSQL, sharded by doc_id, holds the latest snapshot and the document metadata. Older history checkpoints are stored as compressed deltas in object storage. The client_seq_marks column carries the dedupe state through a failover.
+            </p>
             <CodeBlock language="sql" code={`CREATE TABLE documents (
     doc_id UUID PRIMARY KEY,
     title TEXT,
     owner_id UUID,
+    home_region TEXT,
     content_snapshot JSONB,
     snapshot_seq BIGINT,
+    client_seq_marks JSONB,   -- { client_id: highest client_seq applied }
     created_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ,
     is_deleted BOOLEAN DEFAULT FALSE
@@ -488,16 +591,15 @@ POST   /api/docs/{doc_id}/export?fmt=pdf → Export document`} />
           </section>
 
           <section>
-            <h3>Redis: Active Sessions</h3>
-            <CodeBlock language="text" code={`# Active document sessions
+            <h3>Redis: Sessions and Caches</h3>
+            <CodeBlock language="redis" code={`# Active document sessions
 HSET doc:session:{doc_id} client:{client_id} '{"user_id":"u_xyz","cursor":"p_42","connected_at":"..."}'
 
-# Permission cache (TTL 5 min)
+# Permission cache (TTL 5 min, invalidated when sharing changes)
 HSET doc:perms:{doc_id} user:{user_id} "editor"
 
-# Cached copy of the ZooKeeper document assignment lease
-# Gateway refreshes this TTL while the document remains active
-SET doc:server:{doc_id} "collab-server-17" EX 300`} />
+# Gateway cache of the shard-to-server map from ZooKeeper
+SET shard:owner:{shard_id} "collab-server-17" EX 300`} />
           </section>
         </div>
       ),
@@ -512,43 +614,26 @@ SET doc:server:{doc_id} "collab-server-17" EX 300`} />
 
           <section>
             <h3>Collaboration Server Failure</h3>
-            <CodeBlock language="text" code={`1. WebSocket Gateway detects broken connection (heartbeat)
-2. Gateway triggers failover: assigns doc to another collab server via ZooKeeper
-3. New server loads latest snapshot from PostgreSQL
-4. Replays all durable operations from Cassandra where seq_num > snapshot_seq
-5. Clients reconnect (WebSocket auto-reconnect with exponential backoff)
-6. Clients send their pending ops (buffered locally)
-7. New server transforms and applies pending client ops
+            <p>
+              Failure is detected by ZooKeeper, not by the gateway, because only ZooKeeper can fence the old owner. The steps below run per shard, and each document in the shard loads lazily when its first client reconnects.
+            </p>
+            <CodeBlock language="text" code={`1. The server's ZooKeeper session expires (about 3 s timeout)
+2. ZooKeeper bumps the epoch of each of its shards and assigns them to other servers
+3. Gateways refresh the shard map, and clients reconnect with exponential backoff and jitter
+4. The new owner loads the latest snapshot from PostgreSQL
+5. It replays operations from Cassandra where seq_num > snapshot_seq (at most about 1,000)
+6. It discards rows with an older epoch beyond what it read, then starts at the next server_seq
+7. Clients resend pending operations, which are deduped by client_seq and transformed
 
-Recovery time: < 5 seconds`} />
+Recovery target: about 5 seconds (3 s detection, then snapshot load and replay)
+A shorter timeout recovers faster but causes false failovers during long GC pauses.`} />
           </section>
 
           <section>
-            <h3>Conflict Resolution (OT Deep Dive)</h3>
-            <CodeBlock language="text" code={`Scenario: User A inserts "X" at position 5, User B deletes at position 3.
-
-With OT:
-  Server receives A's op first → applies insert("X", 5) → seq 101
-  Server receives B's op (based on seq 100) → must transform:
-    B's delete(3) is transformed against A's insert(5)
-    Since 3 < 5: delete(3) stays at 3
-    BUT A's insert(5) vs B's delete(3): since 5 > 3, adjust to insert(4)
-  
-  Both clients converge to same state ✓`} />
-          </section>
-
-          <section>
-            <h3>CRDT Deep Dive</h3>
-            <CodeBlock language="text" code={`Using RGA (Replicated Growable Array):
-  Each character = (uniqueID, value, isDeleted, parentID)
-  UniqueID = (siteID, lamportClock), which is unique per replica and can be deterministically ordered
-
-Two inserts same parent: order by uniqueID (siteID tiebreak)
-Result: deterministic on ALL replicas with no single ordering server needed
-
-Tombstone GC:
-  Deleted chars kept as tombstones
-  Periodic compaction: if all replicas have seen delete, remove tombstone`} />
+            <h3>Split Brain and Fencing</h3>
+            <p>
+              A server paused by a long garbage collection can wake up after its session expired and still believe it owns the shard. If it wrote operations, two servers could assign the same server_seq. The epoch prevents that from becoming silent corruption. The old server checks its session before each write batch and stops itself when it expired, and the new owner treats rows with an older epoch beyond its read point as invalid. Operations that were acknowledged before the pause stay valid.
+            </p>
           </section>
         </div>
       ),
@@ -561,47 +646,42 @@ Tombstone GC:
         <div className="stack-md">
           <section>
             <h3>Collaborative Undo/Redo</h3>
-            <p>Maintain a per-user undo stack that records that user's intent rather than a copy of the entire document. Undo creates a new inverse operation against the current document state, so it does not erase edits made by other users. Permission checks still apply to the generated operation.</p>
-            <CodeBlock language="text" code={`1. User A inserts "X" → append operation to A's undo stack
-2. User B edits the same document → document state advances
-3. User A presses Undo → create an inverse operation for A's insert
-4. OT: transform the inverse against intervening operations before applying
-5. CRDT: emit a new operation that reverts A's prior mutation while preserving later edits from others
-6. Persist the undo operation in the normal operation log so version history remains durable
+            <p>Maintain a per-user undo stack that records that user&apos;s intent rather than a copy of the document. Undo creates a new inverse operation against the current document state, so it does not erase edits made by other users. Permission checks still apply to the generated operation.</p>
+            <CodeBlock language="text" code={`1. User A inserts "X" -> append the operation to A's undo stack
+2. User B edits the same document -> the document state advances
+3. User A presses Undo -> create an inverse operation for A's insert
+4. OT: transform the inverse against the intervening operations before applying
+5. CRDT: emit a new operation that reverts A's mutation while preserving later edits from others
+6. Persist the undo operation in the normal op log so history stays durable
 7. Redo emits another forward operation. Never restore an old snapshot wholesale`} />
           </section>
 
           <section>
-            <h3>Offline Editing & Sync</h3>
-            <CodeBlock language="text" code={`1. User goes offline → all edits stored in IndexedDB/SQLite
-2. Local CRDT state diverges from the server
-3. User comes back online:
-   a. Client sends all buffered ops to the server
-   b. Server sends missing operations using the client's last seen sequence or causal state
-   c. CRDT merge: both sides apply all missing operations, ensuring convergence under the CRDT's merge assumptions
-   d. No manual conflict resolution is needed for ordinary text edits`} />
-          </section>
-
-          <section>
-            <h3>Version History & Snapshotting</h3>
+            <h3>Version History and Snapshotting</h3>
+            <p>
+              The op log is the history and snapshots are shortcuts into it, so viewing the document at time T means taking the latest snapshot before T and replaying operations up to T.
+            </p>
             <ul>
-              <li>Snapshot every 100 ops or every 30 seconds</li>
-              <li>Operation log kept for 90 days for the stated compliance requirement. The 500 TB capacity estimate covers 30 days of version history</li>
-              <li>To view version at time T: find latest snapshot before T, replay ops to T</li>
-              <li>Delta compression between adjacent snapshots (~90% reduction)</li>
+              <li>Snapshot every 1,000 ops or every 5 minutes, whichever comes first</li>
+              <li>Keep the op log and checkpoints for 30 days, which is the basis of the 390 TB estimate. Beyond that, keep only user-named versions and daily checkpoints (a product decision to confirm)</li>
+              <li>Store older checkpoints as deltas against the previous one, since adjacent snapshots differ little</li>
+              <li>Take an extra snapshot when a user names a version or shares the document</li>
             </ul>
           </section>
 
           <section>
             <h3>Real-Time Presence at Scale</h3>
+            <p>
+              Presence is the one place where fan-out can overwhelm a document of 200 editors, so it gets its own arithmetic and its own channel.
+            </p>
             <CodeBlock language="text" code={`Problem: 200 users in a doc, each sending cursor updates at 10/sec
-Raw inbound updates: 200 × 10 = 2K cursor updates/sec
-Naive fanout: 2K × 199 other editors ≈ 398K outbound deliveries/sec
+Raw inbound updates: 200 x 10 = 2K cursor updates/sec
+Naive fanout: 2K x 199 other editors = about 398K outbound deliveries/sec
 Solution:
-- Cursor throttling (client-side): limit each user to one update per 100ms
-- Cursor batching (server-side): aggregate all 200 positions, broadcast every 100ms
-- Batched fanout: 10 batches/sec × 199 recipients = 1,990 outbound batch messages/sec
-- Message count reduction: roughly 200x compared with naive per-update fanout`} />
+- Cursor throttling (client side): one update per 100 ms per user
+- Cursor batching (server side): aggregate all 200 positions, broadcast every 100 ms
+- Batched fanout: 10 batches/sec x 199 recipients = 1,990 outbound messages/sec
+- Message count falls about 200x. Bytes fall less, since each batch carries every position.`} />
           </section>
 
           <section>
@@ -611,20 +691,20 @@ Solution:
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                  <li>One collaboration server per active document (6 min)</li>
-                  <li>WebSocket for operations, with OT or CRDT for merging (7 min)</li>
-                  <li>Local keystroke instant. Remote op &lt; 200ms (6 min)</li>
-                  <li>Version history via operation log compaction (6 min)</li>
+                  <li>One collaboration server per active document, assigned by shard (6 min)</li>
+                  <li>WebSocket for operations, with OT for merging (7 min)</li>
+                  <li>Local keystroke instant, remote op under 200 ms (6 min)</li>
+                  <li>Op log plus snapshots for recovery and version history (6 min)</li>
                 </ul>
               </li>
-              <li>Lead with the OT vs CRDT decision as the defining architectural fork. Explain the trade-off using offline requirements, metadata cost, and coordination complexity.</li>
-              <li>Explain how concurrent edits converge: OT transforms ops against each other on a central server, CRDT merges ops commutatively without coordination.</li>
-              <li>Use WebSocket for real-time operation delivery. Batch cursor and presence updates to avoid roughly 398K outbound cursor deliveries per second when 200 users each send updates at 10/sec.</li>
-              <li>Persist an append-only op log plus periodic snapshots, replaying ops from the latest snapshot for version history and crash recovery, integrating patterns from <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.</li>
-              <li>Address offline editing by buffering operations locally and synchronizing on reconnect. Use CRDT causal merge when CRDT is selected, or OT rebasing when OT is selected.</li>
-              <li>Frame consistency using <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>. Explain that the design remains available during partial failures while convergence and durable writes are preserved under the stated failure model.</li>
-              <li>Mention tombstone compaction for CRDT storage growth (~30% overhead after heavy editing).</li>
-              <li>Common pitfall: last-write-wins timestamps, where two users typing simultaneously will silently lose one user's edits.</li>
+              <li>Lead with the OT versus CRDT decision as the defining fork. Explain the trade-off using offline requirements, metadata cost and coordination.</li>
+              <li>Explain convergence with a small example. OT transforms operations against the server order, and CRDT merges operations that carry unique IDs without coordination.</li>
+              <li>Use WebSocket for real-time delivery and a separate throttled channel for cursors, which avoids about 398K deliveries per second in the worst document.</li>
+              <li>Persist an append-only op log plus snapshots and replay from the latest snapshot for recovery and version history, using the patterns in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.</li>
+              <li>Address offline editing by buffering locally and rebasing on reconnect, with CRDT as the alternative.</li>
+              <li>Frame consistency using <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>, and state that region loss has a nonzero recovery point.</li>
+              <li>Mention tombstone growth for CRDT storage, and note that cleanup waits for every replica.</li>
+              <li>Common pitfall: last-write-wins timestamps, where two users typing at once silently lose one user&apos;s edits.</li>
             </ul>
           </section>
         </div>
@@ -638,38 +718,39 @@ Solution:
         <div className="stack-md">
           <section>
             <h3>OT vs CRDT: The Core Collaborative Editing Decision</h3>
-            <p>Collaborative editing balances convergence guarantees and offline support. OT vs CRDT is the defining trade-off.</p>
+            <p>Collaborative editing balances implementation risk against offline support. OT versus CRDT is the defining trade-off.</p>
             <CodeBlock language="text" code={`Operational Transformation (OT):
-  ✓ Compact representation (small operations)
-  ✓ Works well for text (insert/delete are natural)
-  ✗ A central server is required for canonical ordering
-  ✗ Correctness is notoriously difficult to prove
-  ✗ Complex to implement correctly for rich text
+  + Compact operations and no per-character metadata
+  + Natural for text (insert and delete)
+  - A central server per document is required for canonical ordering
+  - Correctness is notoriously hard to get right, especially for rich text
+  - Offline edits need rebasing on reconnect
 
 CRDT:
-  ✓ Convergence follows from the CRDT data type and its merge assumptions
-  ✓ Can merge without a single central ordering server. Production systems may still use servers for relay and persistence
-  ✓ Easier to reason about correctness
-  ✗ Higher storage overhead (each character has metadata)
-  ✗ Tombstones accumulate: ~30% of storage after heavy editing
+  + Merges without an ordering authority, which suits offline-first and peer-to-peer
+  + Convergence follows from the data type and its merge rules
+  - Metadata per character, and tombstones that accumulate after heavy editing
+  - Cleanup must wait until every replica has seen a delete
 
-Design choice: explain both approaches, then choose based on offline requirements, metadata cost, and operational complexity.`} />
+Design choice: pick OT when a central server is acceptable, and CRDT when offline-first
+or decentralized merge is a hard requirement.`} />
           </section>
 
           <section>
-            <h3>Document Snapshot Strategy: Frequency vs Storage Cost</h3>
-            <CodeBlock language="text" code={`Alternative policy example:
-Snapshot every 1000 ops:
-  Recovery: at most 999 ops to replay → acceptable (< 1 sec)
-  Storage: manageable
+            <h3>Document Snapshot Strategy: Frequency vs Cost</h3>
+            <p>
+              Snapshot frequency trades write load against replay length. Since operations are already durable in the log, a snapshot is only a recovery shortcut, so it can be infrequent.
+            </p>
+            <CodeBlock language="text" code={`Every 100 ops:
+  500K ops/s ÷ 100 = 5K snapshots/s x 50 KB = 250 MB/s of snapshot writes at peak
+  Replay after a crash: at most 100 ops
 
-Version history checkpoints:
-  - Every 1000 ops
-  - On explicit "Version History" save (user-triggered)
-  - On document sharing (ensure shareable state is snapshotted)
+Every 1,000 ops or 5 minutes (chosen):
+  500K ops/s ÷ 1,000 = 500 snapshots/s x 50 KB = 25 MB/s at peak
+  Replay after a crash: at most 1,000 ops, about 100 KB from one partition, well under a second
 
-Delta compression between snapshots:
-  60-90% storage reduction for documents with small incremental changes`} />
+Extra snapshots: on a named version, on sharing, and before eviction.
+Older checkpoints are stored as deltas, since adjacent snapshots differ little.`} />
           </section>
         </div>
       ),

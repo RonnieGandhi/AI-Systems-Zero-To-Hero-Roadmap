@@ -1,4 +1,4 @@
-export const diagram1 = `                          Multi-Layer Caching Hierarchy
+export const diagram1 = `                          Multi-Layer Caching Hierarchy (latencies are rough orders of magnitude)
 
                       ┌───────────────────────────────────────┐
                       │  Browser / Service Worker             │  ~0–10 ms
@@ -21,10 +21,10 @@ export const diagram1 = `                          Multi-Layer Caching Hierarchy
                                           │ miss
                                           ▼
                       ┌───────────────────────────────────────┐
-                      │  DB Buffer Pool (shared RAM pages)    │  ~1–5 ms
+                      │  DB Buffer Pool (shared RAM pages)    │  ~0.1–1 ms
                       └───────────────────────────────────────┘
                                           │ miss
                                           ▼
                       ┌───────────────────────────────────────┐
-                      │  Disk / SSD (source of truth)         │  ~5–50 ms
+                      │  Disk / SSD (source of truth)         │  ~0.1–10 ms
                       └───────────────────────────────────────┘`;

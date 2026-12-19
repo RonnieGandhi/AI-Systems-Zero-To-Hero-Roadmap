@@ -35,8 +35,11 @@ const searchFlow = `1. User searches "NYC, Dec 20-25, 2 guests"
 5. Return sorted results (by price, rating, or relevance)`;
 
 const bookingFlow = `1. User selects hotel + room type + dates
-2. Booking Service places a Redis hold on every night of the stay (TTL 15 minutes)
-   and creates the reservation (status=PENDING)
+2. Booking Service runs one Lua script that checks every night of the stay has a counter of at least 1
+   and decrements the availability counter of each night (per hotel, room type and night) atomically,
+   or decrements none and rejects the hold when any night is at 0.
+   It stores the hold with a 15 minute TTL, indexes it by expiry time, and creates the reservation
+   (status=PENDING, hold_expires_at set)
 3. Payment Service charges card (authorization hold or immediate charge, by rate plan)
 4. Booking Service: BEGIN PostgreSQL transaction
 5. SELECT ... FOR UPDATE on room-night inventory rows, in date order
@@ -44,11 +47,13 @@ const bookingFlow = `1. User selects hotel + room type + dates
 7. Decrement booked_rooms for each room-night
 8. Update reservation status=CONFIRMED
 9. COMMIT
-10. Release the Redis hold and publish booking-events and inventory-updates to Kafka
+10. Delete the hold WITHOUT giving the counters back (the held rooms are now booked), and publish booking-events and inventory-updates to Kafka
 11. Notification Service sends confirmation email
 
-If step 6 fails (hold expired and the last room went to another guest):
-  Payment Service refunds the charge through the saga, and the client retry is idempotent`;
+If the hold expired before step 4, its counters were given back and another guest may hold the last room:
+  the Booking Service first tries to take the counters again, and when that fails
+  (or step 6 fails) the Payment Service refunds the charge through the saga, and the client retry is idempotent
+Expiry or cancel of a hold: the release Lua script adds 1 back to each night counter exactly once`;
 
 const inventoryModel = `Unlike ticketing where each seat is unique:
   Hotels have POOLED inventory: "5 Deluxe King rooms available on Dec 20"
@@ -85,8 +90,18 @@ const availabilityBitmap = `# Availability bitmap: one key per hotel, room type 
 SETBIT avail:h_8f3a:deluxe-king:2026-12 19 1
 GETBIT avail:h_8f3a:deluxe-king:2026-12 21
 
-# Checkout hold: one key per night of the stay, expiring on its own after 900 seconds
-SET hold:h_8f3a:deluxe-king:2026-12-20:b_41d2 1 EX 900`;
+# Availability counter: sellable rooms left per hotel, room type and night
+# value = overbooking_limit - booked_rooms - unexpired holds, and the braces keep one room type on one cluster slot
+GET avail:{h_8f3a:deluxe-king}:2026-12-20
+
+# Hold script (Lua, atomic): KEYS = hold key, expiry index, then one counter per night
+# 1. if any night counter is below 1, return 0 and change nothing
+# 2. DECR every night counter, SET the hold key with EX 900, ZADD the expiry index with the expiry time
+EVAL "<hold.lua>" 5 hold:{h_8f3a:deluxe-king}:b_41d2 holdexp:{h_8f3a:deluxe-king} avail:{h_8f3a:deluxe-king}:2026-12-20 avail:{h_8f3a:deluxe-king}:2026-12-21 avail:{h_8f3a:deluxe-king}:2026-12-22 b_41d2 900
+
+# Release script (Lua, atomic): runs on cancel and from the sweeper for entries in holdexp whose time has passed
+# it deletes the hold key and the index entry, and only if the hold still existed does it INCR each night counter once
+EVAL "<release.lua>" 2 hold:{h_8f3a:deluxe-king}:b_41d2 holdexp:{h_8f3a:deluxe-king} b_41d2`;
 
 const pgSchema = `CREATE TABLE room_inventory (
     hotel_id          UUID,
@@ -107,6 +122,7 @@ CREATE TABLE reservations (
     status TEXT,  -- PENDING|CONFIRMED|CANCELLED|CHECKED_IN|COMPLETED
     total_price_cents INT, payment_id UUID,
     cancellation_policy TEXT,
+    hold_expires_at TIMESTAMPTZ,  -- set while PENDING, lets Redis counters be rebuilt after a loss
     created_at TIMESTAMPTZ
 );`;
 
@@ -288,9 +304,9 @@ const pooledVsNamedRows = [
 const holdVsReserveRows = [
   {
     approach: "Redis hold, then pay, then confirm (chosen)",
-    howItWorks: "A 15-minute Redis hold protects the stay while the guest pays, and a short PostgreSQL transaction confirms it afterward",
-    pros: "Abandoned checkouts release inventory by TTL with no database writes, and row locks are never held across the payment call",
-    cons: "A rare race after payment (hold expired and the last room gone) forces a refund through the saga",
+    howItWorks: "A Lua script decrements a per room type and night availability counter in Redis for every night of the stay and stores a 15-minute hold, so several guests cannot hold the last room, and a short PostgreSQL transaction confirms it afterward",
+    pros: "Abandoned checkouts give their counters back on expiry with no writes to the hot inventory rows, and row locks are never held across the payment call",
+    cons: "A rare race after payment (hold expired and the last room gone) forces a refund through the saga, and the counters must be rebuilt from PostgreSQL if Redis is lost",
   },
   {
     approach: "Decrement in PostgreSQL, then pay",
@@ -307,11 +323,11 @@ export const content: ProblemContent = {
     archetype: "A ticketing variant with pooled room-night inventory, where a multi-night stay must lock a whole date range atomically.",
     decisions: [
       { choice: "Pooled inventory keyed by hotel, room type and date", why: "Guests book a type, so locking is count-based and the room is assigned at check-in." },
-      { choice: "Redis hold for 15 minutes, then pay, then confirm", why: "Abandoned checkouts expire by TTL, and row locks are never held across the payment call." },
+      { choice: "15-minute Redis hold that decrements a per-night counter, then pay, then confirm", why: "A hold counts against availability, so the last room cannot be held twice. Expiry gives it back, and no row lock spans the payment call." },
       { choice: "`SELECT FOR UPDATE` on every room-night row in the stay", why: "One transaction decrements all nights or rolls back, so no partial stay is booked." },
       { choice: "READ COMMITTED with row locks, not SERIALIZABLE", why: "Inventory rows are pre-created, so booking only issues UPDATEs and phantom inserts cannot occur." },
       { choice: "Shard inventory by `hotel_id`", why: "A booking touches one shard, so it stays a single-shard ACID transaction." },
-      { choice: "Search from Elasticsearch plus a Redis availability bitmap", why: "Live checks would mean 2.5M database queries per second. A 30-second stale bitmap is fixed by a final locked check." },
+      { choice: "Search from Elasticsearch plus a Redis availability bitmap", why: "Live checks would mean 2.5M database queries per second, so a 30-second stale bitmap gets a final locked check." },
     ],
     numbers: [
       { label: "searches per second", value: "50K" },
@@ -320,9 +336,9 @@ export const content: ProblemContent = {
       { label: "confirmed bookings per day", value: "~10.8M" },
     ],
     failures: [
-      { what: "Search shows rooms available but the booking fails", fix: "Refresh the bitmap every 30 seconds, invalidate on booking or cancel, and run the locked check at booking time." },
-      { what: "Payment is captured but the inventory decrement fails", fix: "A saga refunds the charge, retries are idempotent, and a reconciliation job sweeps the leftovers." },
-      { what: "Row locks pile up on a popular hotel at holiday peak", fix: "Partition inventory by hotel and date, retry with optimistic locking, queue requests per hotel, and alert above 5% retries." },
+      { what: "Search shows availability but booking fails", fix: "Refresh the bitmap every 30 seconds, invalidate on booking or cancel, and lock-check at booking time." },
+      { what: "Redis loses the availability counters and holds", fix: "Pause holds there and rebuild each counter from PostgreSQL as limit minus booked minus unexpired PENDING. Confirms stay authoritative." },
+      { what: "Payment is captured but the inventory decrement fails", fix: "A saga refunds the charge, retries are idempotent, and reconciliation sweeps up." },
     ],
     followUps: [
       "Two guests book Dec 20 to 23 and Dec 22 to 25. How do the locks interact?",
@@ -340,7 +356,7 @@ export const content: ProblemContent = {
     targetLevel: "staff",
     sheetGuidance: {
       arch25:
-        "Show pooled room-night inventory keyed by hotel, room type and date. Hold the stay in Redis for 15 minutes at checkout, then confirm with SELECT FOR UPDATE on every night in one PostgreSQL transaction. Be ready to explain why a multi-night stay must lock all nights or roll back entirely.",
+        "Show pooled room-night inventory keyed by hotel, room type and date. Hold the stay at checkout by atomically decrementing a Redis availability counter per room type and night with a 15-minute TTL, then confirm with SELECT FOR UPDATE on every night in one PostgreSQL transaction. Be ready to explain why a multi-night stay must lock all nights or roll back entirely.",
       arch50:
         "Cover the capacity math (50M rooms x 365 nights = 18.25B room-nights, and 50M rooms x 65% occupancy / 3-night stays = about 10.8M confirmed bookings per day against a 5K per second peak-second attempt target), sharding by hotel_id across 16 shards, the Redis availability bitmap refreshed every 30 seconds, and why READ COMMITTED with row locks is enough because inventory rows are pre-created.",
       arch75:
@@ -364,7 +380,7 @@ export const content: ProblemContent = {
         },
         {
           question: "What are the cancellation rules, and when is the card charged?",
-          why: "A free cancellation window returns nights to inventory and refunds the guest, while a non-refundable rate charges immediately and returns nothing. Charging before the confirm transaction, with a 15-minute hold protecting the stay, decides whether a failed confirm needs a refund saga.",
+          why: "A free cancellation window returns nights to inventory and refunds the guest, while a non-refundable rate charges immediately and returns nothing. Charging before the confirm transaction, with a 15-minute hold that already took one unit off the availability counters, decides whether a failed confirm needs a refund saga.",
         },
       ],
       inScope: [
@@ -412,7 +428,7 @@ export const content: ProblemContent = {
       {
         question: "How does the Redis hold interact with the PostgreSQL confirm, and what if payment succeeds after the hold expired?",
         answer:
-          "The Booking Service writes a Redis key per night with a 900 second TTL and a PENDING reservation, so abandoned checkouts release inventory on their own and cost no database writes. The hold is advisory and the confirm transaction decides. If the hold expired and another guest took the last room, the locked check fails after the card was charged, so the Payment Service refunds through the saga. The retry is safe because reservation_id is the client's Idempotency-Key, and the trade-off is a rare refund path in exchange for never holding row locks across a call to the payment provider.",
+          "A hold decrements an availability counter per hotel, room type and night in Redis, so the last room can be held by only one guest. One Lua script checks that every night of the stay is at 1 or more, decrements them all, stores the hold with a 900 second TTL and adds it to an expiry index, or changes nothing if any night is at 0. The counter starts at overbooking_limit minus booked_rooms. A hold ends in one of three ways: confirm deletes it without giving the counters back, and cancel or expiry runs a release script that adds 1 back to each night exactly once. A sweeper releases indexed holds past their time because key expiry alone cannot increment a counter. The confirm transaction still decides, so if payment succeeds after the hold expired and another guest took the last room, the locked check fails after the card was charged and the Payment Service refunds through the saga. The retry is safe because reservation_id is the client's Idempotency-Key. If Redis is lost, the counters are rebuilt per hotel from PostgreSQL as overbooking_limit minus booked_rooms minus unexpired PENDING reservations (hold_expires_at in the future), holds for that hotel are refused until its counters exist, and confirms keep working because the PostgreSQL check is authoritative.",
         level: "senior",
       },
       {
@@ -450,8 +466,8 @@ export const content: ProblemContent = {
       {
         phase: "Phase 1: Single PostgreSQL with live availability",
         description:
-          "One PostgreSQL primary holds hotels, room_inventory and reservations. Search runs SQL filters with live availability joins, the checkout hold is a Redis key with a 900 second TTL, and booking is one transaction with SELECT FOR UPDATE across the stay.",
-        components: ["PostgreSQL primary", "SQL search with live availability", "Redis hold with 15-minute TTL", "Booking Service with FOR UPDATE"],
+          "One PostgreSQL primary holds hotels, room_inventory and reservations. Search runs SQL filters with live availability joins, the checkout hold is a Redis counter decrement per room type and night with a 900 second TTL, and booking is one transaction with SELECT FOR UPDATE across the stay.",
+        components: ["PostgreSQL primary", "SQL search with live availability", "Redis availability counters with a 15-minute hold TTL", "Booking Service with FOR UPDATE"],
         trigger: "Search p99 exceeds 200ms because live availability joins compete with booking writes as searches approach 50K per second",
       },
       {
@@ -489,7 +505,7 @@ export const content: ProblemContent = {
         {
           metric: "Hold-to-confirm conversion",
           target: "> 60%",
-          rationale: "A 15-minute hold that rarely converts hides inventory from other guests without producing revenue",
+          rationale: "A 15-minute hold takes a unit off the availability counter, so a hold that rarely converts hides inventory from other guests without producing revenue",
         },
         {
           metric: "Booking availability",
@@ -522,6 +538,12 @@ export const content: ProblemContent = {
             "The saga refunds the charge or voids the authorization, the idempotent booking retry is offered to the guest, and the reconciliation job sweeps any remaining PENDING reservations that hold a payment_id.",
         },
         {
+          scenario: "Redis loses availability counters and holds",
+          detection: "Missing avail keys or a failover with data loss on the Redis shard, and hold requests for a hotel returning counter-not-found errors",
+          mitigation:
+            "Refuse new holds for the affected hotels and rebuild each counter from PostgreSQL as overbooking_limit minus booked_rooms minus the unexpired PENDING reservations (hold_expires_at in the future), then set the counter only if the key is still absent. Existing guests holding in checkout keep their reservation rows, so their confirms still work, and the locked confirm check keeps double-booking impossible during the rebuild.",
+        },
+        {
           scenario: "Row lock pile-up on one hotel at holiday peak",
           detection: "Lock wait time and the booking retry rate on one shard rise above 5%, with confirmation p99 approaching the 2 second SLO",
           mitigation:
@@ -530,7 +552,7 @@ export const content: ProblemContent = {
       ],
       costDrivers: [
         "Elasticsearch cluster sized for 1M indexed hotels and 50K searches per second, with 250K at the holiday peak",
-        "Redis memory for availability bitmaps and the peak number of concurrent 15-minute holds",
+        "Redis memory for availability bitmaps, one availability counter per hotel, room type and night in the booking window, and the peak number of concurrent 15-minute holds",
         "PostgreSQL storage for room_inventory, which holds one row per hotel, room type and date (1M hotels x 365 days = 365M rows for every room type offered per hotel, so about 1.5B rows at 4 room types) across 16 shards",
         "Payment processing fees on every booking, plus refunds when the confirm fails after the charge",
         "Walk compensation paid when overbooked hotels relocate guests",
@@ -571,6 +593,7 @@ export const content: ProblemContent = {
           <p>Your interviewer will stress-test consistency above all else, because zero uncontrolled overselling is the invariant they will prioritize before search latency. They will also probe the holiday peak surge (5x normal) and how you handle stale search results versus authoritative inventory at booking time.</p>
           <ul>
             <li><strong>Consistency</strong>: No double-booking of the same room-night, meaning booked_rooms never exceeds the controlled overbooking limit</li>
+            <li><strong>Hold correctness</strong>: A hold counts against availability. It decrements a per room type and night counter in Redis atomically across the stay, and it is released exactly once on expiry or cancel, so several guests cannot hold the last room</li>
             <li><strong>High Availability</strong>: 99.99%, because booking failures mean lost revenue</li>
             <li><strong>Low Latency</strong>: Search &lt; 200ms, booking &lt; 2s</li>
             <li><strong>Throughput</strong>: In the busiest second of a normal day, 50K searches and 5K booking attempts per second, where an attempt is a hold request or a confirmation (3,125 holds and 1,875 confirmations at a 60% hold-to-confirm rate). The holiday peak is 5x that, which is 250K searches and 25K attempts per second</li>
@@ -639,9 +662,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Booking Service: Critical Path</h3>
             <p>The booking service requires careful scrutiny, because pessimistic row locks and multi-night atomicity separate a passing design from a staff-level solution.</p>
-            <p>PostgreSQL ACID transactions with <code>SELECT FOR UPDATE</code> prevent double-booking. Under the hold-and-confirm pattern, the system holds the stay in Redis with a 15-minute TTL and records the reservation as <code>PENDING</code>, processes card payment, and then transitions the reservation to <code>CONFIRMED</code> inside the locking transaction. Multi-night atomicity guarantees that all room-night rows across the entire date range lock together.</p>
+            <p>PostgreSQL ACID transactions with <code>SELECT FOR UPDATE</code> prevent double-booking. Under the hold-and-confirm pattern, the system holds the stay by atomically decrementing the Redis availability counter of every night (per room type) with a 15-minute TTL and records the reservation as <code>PENDING</code>, processes card payment, and then transitions the reservation to <code>CONFIRMED</code> inside the locking transaction. Multi-night atomicity guarantees that all room-night rows across the entire date range lock together.</p>
             <CodeBlock language="text" code={bookingFlow} />
             <p>Concurrent stays that overlap, such as Dec 20 to 23 and Dec 22 to 25, share the night of Dec 22. Every transaction locks its rows in ascending date order, so the second transaction waits on the Dec 22 row until the first commits and then reads the decremented count. Because both lock in the same order, they can never wait on each other in a cycle.</p>
+            <p>The hold script is what stops two guests from holding the last room. It checks every night counter, decrements all of them or none, stores the hold with its TTL and indexes it by expiry time. Confirm deletes the hold without returning the counters because the rooms are now booked. Cancel and expiry run a release script that returns each counter exactly once, and a sweeper handles expiry because a key TTL alone cannot increment a counter. If Redis is lost, each hotel&apos;s counters are rebuilt from PostgreSQL as overbooking_limit minus booked_rooms minus the unexpired PENDING reservations, holds for that hotel pause until they exist, and the locked confirm keeps the system safe meanwhile.</p>
             <p>Payment runs before the transaction so that row locks are never held across a call to an external provider. The cost is a rare race. If the hold has expired and another guest took the last room, the locked check fails after the card was charged, so the Payment Service refunds the charge as a compensating step, the same saga idea covered in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>. The client retry is idempotent because the reservation_id is the client-generated Idempotency-Key.</p>
           </section>
 
@@ -685,7 +709,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Hold a Stay</h3>
-            <p>The checkout page calls this endpoint when the guest starts to pay. It places the Redis hold for 15 minutes and creates the PENDING reservation, and the Idempotency-Key becomes the reservation_id.</p>
+            <p>The checkout page calls this endpoint when the guest starts to pay. It decrements the availability counter of every night in Redis for 15 minutes and creates the PENDING reservation with its hold_expires_at, and the Idempotency-Key becomes the reservation_id.</p>
             <CodeBlock language="http" code={holdExample} />
           </section>
           <section>
@@ -724,8 +748,8 @@ export const content: ProblemContent = {
             <CodeBlock language="sql" code={pgSchema} />
           </section>
           <section>
-            <h3>Redis: Availability Bitmap and Holds</h3>
-            <p>The bitmap answers search availability without touching PostgreSQL, and each hold key carries a 900 second TTL so abandoned checkouts clean themselves up.</p>
+            <h3>Redis: Availability Bitmap, Counters and Holds</h3>
+            <p>The bitmap answers search availability without touching PostgreSQL. The availability counters decide holds, and each hold key carries a 900 second TTL with an expiry index so a sweeper gives abandoned checkouts back to the counters.</p>
             <CodeBlock language="redis" code={availabilityBitmap} />
           </section>
           <section>
@@ -742,12 +766,12 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <ul>
-          <li><strong>Payment failure after inventory reserved</strong>: The Redis hold lasts 15 minutes with automatic inventory release if payment is not completed, and the reconciliation job cancels reservations that stay PENDING.</li>
+          <li><strong>Payment failure after inventory reserved</strong>: The Redis hold lasts 15 minutes and its counters are given back by the release script if payment is not completed, and the reconciliation job cancels reservations that stay PENDING.</li>
           <li><strong>Payment captured but confirm fails</strong>: The Payment Service refunds the charge or voids the authorization as a compensating step in a saga (see <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>), and the booking retry is safe because the Idempotency-Key maps to one reservation (see <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>).</li>
           <li><strong>Double-booking prevention</strong>: Use SELECT FOR UPDATE within transaction isolation to serialize concurrent bookings on the same room-night, locking rows in ascending date order so overlapping stays cannot deadlock.</li>
           <li><strong>Search-to-book staleness</strong>: Availability shown in search results may lag by seconds, so the system executes an authoritative check at booking time.</li>
           <li><strong>Hot hotel lock contention</strong>: Booking requests queue per hotel, the confirm transaction stays short because payment runs outside it, and an alert fires when the retry rate passes 5%.</li>
-          <li><strong>Redis outage</strong>: Holds cannot be placed and bitmaps go cold, but the PostgreSQL confirm is authoritative, so bookings continue without a hold and accept more post-payment refunds. Search returns Elasticsearch results without live availability filtering instead of falling back to millions of database queries per second.</li>
+          <li><strong>Redis outage</strong>: Holds cannot be placed and bitmaps go cold, but the PostgreSQL confirm is authoritative, so bookings continue without a hold and accept more post-payment refunds. After a Redis loss, counters are rebuilt from PostgreSQL as overbooking_limit minus booked_rooms minus unexpired PENDING reservations before holds resume. Search returns Elasticsearch results without live availability filtering instead of falling back to millions of database queries per second.</li>
           <li><strong>Shard failure</strong>: Sharding by hotel_id confines an outage to the roughly 62,500 hotels on that shard, while the other 15 shards keep serving searches and bookings.</li>
           <li><strong>Rate parity</strong>: Room prices must remain consistent across distribution channels, enforced by a centralized pricing service.</li>
         </ul>
@@ -793,7 +817,7 @@ export const content: ProblemContent = {
               <li>Atomic booking via <code>SELECT FOR UPDATE</code> on <code>room_inventory</code> rows across the date range to prevent double-booking under concurrent requests, locking in date order so overlapping stays cannot deadlock.</li>
               <li>Name the isolation level: READ COMMITTED with row locks is enough because inventory rows are pre-created, and SERIALIZABLE would only add retries on the hottest hotels.</li>
               <li>Search displays eventually consistent availability, while final atomic inventory verification occurs at booking time.</li>
-              <li>Inventory holds use a 15-minute TTL to automatically release inventory if checkout is abandoned, and payment runs before the locking transaction so row locks never span the card call.</li>
+              <li>A hold decrements the per room type and night availability counter atomically in a Lua script, and the counter is released on its 15-minute expiry or on cancel if checkout is abandoned, and payment runs before the locking transaction so row locks never span the card call.</li>
               <li>Rate parity across OTAs requires a centralized pricing service to ensure the same room displays identical pricing across channels.</li>
               <li>Common pitfall: decrementing inventory in the search index at query time, where race conditions between search and book cause double-bookings.</li>
             </ul>
@@ -836,7 +860,7 @@ export const content: ProblemContent = {
               headers={["Approach", "How it works", "Pros", "Cons"]}
               rows={holdVsReserveRows}
             />
-            <p>The Redis hold wins because abandoned checkouts are a normal part of traffic, since the hold-to-confirm target is only above 60%, and they should not write to the hottest PostgreSQL rows. The occasional refund after an expired hold is a small price for that.</p>
+            <p>The Redis counter hold wins because abandoned checkouts are a normal part of traffic, since the hold-to-confirm target is only above 60%, and they should not write to the hottest PostgreSQL inventory rows. The occasional refund after an expired hold is a small price for that.</p>
           </section>
 
           <section>

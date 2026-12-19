@@ -3,22 +3,22 @@ export const architectureAscii = `
 │                   TORRENT ECOSYSTEM                                    │
 │                                                                        │
 │  ┌────────────────────────────────────────────────────────────┐        │
-│  │  TRACKER (Optional: Centralized Peer Discovery)           │        │
+│  │  TRACKER (Optional: Centralized Peer Discovery)            │        │
 │  │                                                            │        │
 │  │  - Maintains list of peers per torrent (info_hash)         │        │
 │  │  - Peer announces: "I have this torrent, here's my IP"     │        │
-│  │  - On request: returns random subset of peers (50-200)     │        │
+│  │  - On request: returns a random subset (default 50 peers)  │        │
 │  │  - Does NOT transfer any file data                         │        │
-│  │  - Stateless: just a rendezvous point                      │        │
+│  │  - Announce interval ~30 min: ~5.6 req/sec per 10K peers   │        │
 │  │  - Can be replaced by DHT (trackerless mode)               │        │
 │  └────────────────────────────────────────────────────────────┘        │
 │                                                                        │
 │  ┌────────────────────────────────────────────────────────────┐        │
 │  │  DHT NETWORK (Kademlia: Distributed Hash Table)            │        │
 │  │                                                            │        │
-│  │  - Every peer is a DHT node (stores subset of peer lists)  │        │
+│  │  - Peers run DHT nodes (store subsets of peer lists)       │        │
 │  │  - Key: info_hash → Value: list of peers with that torrent │        │
-│  │  - Lookup: O(log N) hops to find responsible node          │        │
+│  │  - Lookup: O(log N) steps via get_peers over UDP           │        │
 │  │  - announce_peer: "I have torrent X" → stored in DHT       │        │
 │  │  - get_peers: "Who has torrent X?" → returns peer list     │        │
 │  │  - No central server needed (fully decentralized)          │        │
@@ -41,12 +41,12 @@ export const architectureAscii = `
 │  │  │  2. Contact tracker / DHT              │                │        │
 │  │  │     → Get list of peers                │                │        │
 │  │  │                                        │                │        │
-│  │  │  3. Connect to peers (TCP)             │                │        │
-│  │  │     → Exchange bitfield:               │                │        │
+│  │  │  3. Connect to peers (TCP or uTP)      │                │        │
+│  │  │     → Exchange bitfield (pieces held): │                │        │
 │  │  │       "I have pieces [1,3,7,42]"       │                │        │
 │  │  │                                        │                │        │
-│  │  │  4. Request pieces from peers          │                │        │
-│  │  │     → Rarest-first strategy            │                │        │
+│  │  │  4. Request 16 KiB blocks from peers   │                │        │
+│  │  │     → Rarest-first, endgame at the tail│                │        │
 │  │  │     → Download from multiple peers     │                │        │
 │  │  │       simultaneously (pipelining)      │                │        │
 │  │  │                                        │                │        │
@@ -56,9 +56,9 @@ export const architectureAscii = `
 │  │  │                                        │                │        │
 │  │  │  6. Upload pieces to other peers       │                │        │
 │  │  │     → Tit-for-tat: prioritize peers    │                │        │
-│  │  │       who upload to you                │                │        │
-│  │  │     → Optimistic unchoking: randomly   │                │        │
-│  │  │       try new peers every 30s          │                │        │
+│  │  │       who upload to you (3 slots)      │                │        │
+│  │  │     → Optimistic unchoke: 1 slot,      │                │        │
+│  │  │       random peer, rotated every 30s   │                │        │
 │  │  │                                        │                │        │
 │  │  │  7. All pieces complete → become Seeder│                │        │
 │  │  └────────────────────────────────────────┘                │        │
@@ -72,13 +72,13 @@ export const architectureAscii = `
 │  A downloads piece 42 from B while uploading piece 7 to D              │
 │                                                                        │
 │  ┌────────────────────────────────────────────────────────────┐        │
-│  │  FILE → PIECES (typical: 256 KB to 4 MB per piece)         │        │
+│  │  FILE → PIECES (this design: 2 MiB per piece)              │        │
 │  │                                                            │        │
-│  │  movie.mkv (2 GB) → info_hash = SHA-1(metadata)            │        │
-│  │    piece 0: [256 KB] → SHA-1 hash in .torrent              │        │
-│  │    piece 1: [256 KB] → SHA-1 hash                          │        │
+│  │  movie.mkv (4 GiB) → info_hash = SHA-1(info dict)          │        │
+│  │    piece 0: [2 MiB] → SHA-1 hash in .torrent               │        │
+│  │    piece 1: [2 MiB] → SHA-1 hash                           │        │
 │  │    ...                                                     │        │
-│  │    piece N: [remainder]                                    │        │
+│  │    piece 2,047: last piece → 2,048 hashes, ~40 KB          │        │
 │  │                                                            │        │
 │  │  Rarest-first: download least-common piece first           │        │
 │  │    → maximizes swarm health, you become seeder faster      │        │

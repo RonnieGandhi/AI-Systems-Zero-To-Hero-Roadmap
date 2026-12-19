@@ -459,9 +459,9 @@ export const content: ProblemContent = {
       "Post",
     ],
     patterns: [
-      { pattern: "Strategy", where: "Token extraction is pluggable so mentions and hashtags can use different parsing rules." },
       { pattern: "Inverted index", where: "`hashtagIndex` maps each tag to its post ids, so a trend query only touches posts under tags." },
-      { pattern: "Observer", where: "Mention alerts go out of band so delivery latency never blocks `createPost()`." },
+      { pattern: "Set deduplication", where: "`parseMentions()` collects resolved ids into a `Set`, so repeated mentions notify a user once." },
+      { pattern: "Read-write lock", where: "`rwLock` lets mention resolution share a read lock while `registerUser()` takes the write lock." },
     ],
     keyIdea: "Do the expensive work at write time. One regex pass collects `@` and `#` tokens, resolved ids land in a `Set` so repeats notify once, and each tag is appended to the index so trending reads stay cheap.",
     hazard: "Duplicate alerts and corrupted shared tables. A `Set` collects ids so three `@alice` mentions notify once, unknown usernames drop out, and concurrent maps and queues absorb simultaneous sign-ups and tag indexing.",
@@ -469,6 +469,50 @@ export const content: ProblemContent = {
       "Time-bucketed counts so `getTrendingHashtags()` stops scanning every post id under each tag.",
       "Cap mentions per post to blunt notification spam.",
       "Honor block and mute settings before calling `triggerNotification()`.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "A post contains the text bob@example.com. Who gets notified?",
+        answer: "MENTION_PATTERN is @ followed by letters, digits or underscores, with nothing required before the at sign. So parseMentions finds the token example, and if a user named example is registered, that person is notified for an email address. The same problem hits hashtags inside URLs like page#section. I would require a boundary before the symbol with a negative lookbehind for a word character, in both patterns. Tests then cover emails, links and a mention at the start of the text.",
+        level: "senior",
+      },
+      {
+        question: "Alice mentions herself in her own post. What does createPost do, and where would you block it?",
+        answer: "It notifies her. The loop over mentionedUserIds in createPost calls triggerNotification for every resolved id, and nothing compares it with authorId. The cheapest fix is to skip the author inside that loop. A better seam is a small filter step just before triggerNotification, which also hosts the block and mute rules from the extension list. Keep the author in Post.mentionedUserIds so the post still records who was named.",
+        level: "senior",
+      },
+      {
+        question: "Bob signs up after a post already mentioned @bob. Does he get anything?",
+        answer: "No. parseMentions drops names missing from userRegistry at post time, and Post stores only resolved ids, so the raw token is gone. To support late sign ups, keep a pending map from lowercase username to post ids for unresolved tokens, and let registerUser drain it and notify. The cost is memory for names that never register, and a spam risk if someone squats a name, so I would cap the pending list per name and expire it.",
+        level: "senior",
+      },
+      {
+        question: "How would you test trending and mention dedup without sleeping or real notifications?",
+        answer: "Post sets createdAtMs from System.currentTimeMillis and getTrendingHashtags reads it again, so window tests need an injected clock. Also triggerNotification writes to a private log and prints, so I would extract a notification sink interface and pass a recording fake. Then assert that @Bob, @bob and @BOB in one post produce one notification, that unknown names produce none, and that a tag falls out of the result once the clock moves past windowMs.",
+        level: "senior",
+      },
+      {
+        question: "Notifications are sent inside createPost. What breaks when the delivery channel becomes slow or fails?",
+        answer: "The publisher thread waits on every mention, and an exception in triggerNotification escapes after the post was already stored in posts and indexed in hashtagIndex. The post is visible, but some users were never notified and the caller sees an error. I would put a queue behind the sink interface so createPost only enqueues a post and user pair. Delivery workers must be idempotent on that pair, because retries can then not notify a user twice.",
+        level: "senior",
+      },
+      {
+        question: "getTrendingHashtags is described as cheap, but what does one call actually cost?",
+        answer: "It walks every tag in hashtagIndex and, for each one, looks up every post id ever stored under it and checks the timestamp. Cost grows with all tagged posts, not with the window, and the queues never shrink. I would keep per tag counters in time buckets, say one per minute, and add to the current bucket in createPost. A query sums the last windowMs worth of buckets and a sweep drops old ones. The cost is rounding to bucket size.",
+        level: "staff",
+      },
+      {
+        question: "What does the ReentrantReadWriteLock around parseMentions really protect?",
+        answer: "Almost nothing today. userRegistry is a ConcurrentHashMap, so a single put by registerUser is atomic, and a racing parseMentions either sees the new name or drops it, with or without the lock. The lock would matter only if registerUser changed two entries together, for example a rename that removes the old name and adds the new one, where readers must not see neither. Until then it adds cost and a false sense of safety.",
+        level: "staff",
+      },
+      {
+        question: "The service runs on many nodes and receives a thousand posts per second. What moves out of memory and how do trends stay correct?",
+        answer: "posts, userRegistry and hashtagIndex are all process maps, so each node would see a different world. Keep users and posts in a shared store. Instead of the per tag queue, publish tag events to a stream, and let an aggregator keep the windowed counters for trends and serve the top N from a small cache. Mention notifications go through a queue keyed by post and user id for dedup. The cost is that trends become eventually consistent by a few seconds.",
+        level: "staff",
+      },
     ],
   },
   title: "Mentions & Tagging System",
@@ -514,8 +558,9 @@ Mentions & Tagging System  ·  UML Class Diagram
   │                    MentionsTaggingService                    │
   ├──────────────────────────────────────────────────────────────┤
   │ - posts: ConcurrentHashMap<String, Post>                     │
-  │ - userRegistry: Map<String, String>                          │
-  │ - hashtagIndex: Map<String, Queue<String>>                   │
+  │ - userRegistry: ConcurrentHashMap<String, String>            │
+  │ - hashtagIndex: ConcurrentHashMap<String, Queue<String>>     │
+  │ - rwLock: ReentrantReadWriteLock                             │
   │ - notificationLog: ConcurrentLinkedQueue<String>             │
   │ - MENTION_PATTERN, HASHTAG_PATTERN: Pattern                  │
   ├──────────────────────────────────────────────────────────────┤
@@ -558,9 +603,10 @@ Mentions & Tagging System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Supports pluggable token parsing logic, allowing tags and mentions to use different extraction algorithms.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples post formatting, username validation, tag indexing, and notifications into independent services.</li>
-            <li><strong>Observer Pattern</strong>: Notifies mentioned users out-of-band to prevent notification delivery latency from blocking post publishing.</li>
+            <li><strong>Inverted Index</strong>: <code>hashtagIndex</code> maps each tag to the posts that used it, so trend queries never scan unrelated posts.</li>
+            <li><strong>Set Deduplication</strong>: Resolved user ids are collected into a set, so a user mentioned several times in one post is notified once.</li>
+            <li><strong>Read-Write Lock</strong>: Mention resolution takes a shared read lock and user registration takes the exclusive write lock.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>Post</code> only holds immutable post data, while <code>MentionsTaggingService</code> owns parsing, indexing and notification. In a larger system the parser and notifier would become their own classes.</li>
           </ul>
         </div>
       ),
@@ -598,7 +644,7 @@ Mentions & Tagging System  ·  UML Class Diagram
             <li><strong>Post Token Extraction & Dispatch Pipeline</strong>:
               <ol type="a">
                 <li>Run regex filters on the post body to extract alphanumeric usernames and tags.</li>
-                <li>Verify parsed usernames against the registration index; keep valid user IDs while ignoring invalid ones.</li>
+                <li>Verify parsed usernames against the registration index, keeping valid user IDs and ignoring invalid ones.</li>
                 <li>Store resolved indices in the post record and register hashtags in the indexing directory.</li>
                 <li>Send single alert notifications to each uniquely mentioned user ID.</li>
               </ol>
@@ -621,11 +667,13 @@ Mentions & Tagging System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Securing trend engines under high-throughput concurrent post actions:
+            Many threads can publish posts, register users and query trends at the same time, so every shared table must stay consistent under that load.
           </p>
           <ul>
-            <li><strong>Concurrent Graph Mappings</strong>: Uses thread-safe tables to prevent registry corruption during simultaneous user sign-ups and posts.</li>
-            <li><strong>Non-Blocking Index Logs</strong>: Uses concurrent queues to support quick tag indexing without blocking active read streams.</li>
+            <li><strong>Concurrent Tables</strong>: In Java, <code>posts</code>, <code>userRegistry</code> and <code>hashtagIndex</code> are <code>ConcurrentHashMap</code> instances, and the per-tag post lists and the notification log are <code>ConcurrentLinkedQueue</code> instances, so simultaneous sign-ups and tag indexing never corrupt them.</li>
+            <li><strong>Read-Write Lock</strong>: <code>registerUser()</code> takes the write lock and mention resolution takes the read lock. Because the registry is already a concurrent map, the lock is extra protection that keeps a resolution pass from overlapping a registration, not a correctness requirement.</li>
+            <li><strong>Notification Timing</strong>: Notifications are appended synchronously inside <code>createPost()</code>, so a slow delivery channel would block the publisher. A real system would hand them to a queue.</li>
+            <li><strong>Other Languages</strong>: Python guards its dictionaries and lists with a re-entrant lock. TypeScript runs on a single event loop thread and needs no locking.</li>
           </ul>
         </div>
       ),
@@ -654,14 +702,14 @@ Mentions & Tagging System  ·  UML Class Diagram
           <p>A mentions and tagging system combines parsing, an inverted index, and notifications, so it connects to other social and search designs.</p>
           <h3>Related Machine Coding Problems</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/problems/73-live-comments" className="content-internal-link">Live Comments</Link> shares content ingestion and fan-out of updates.</li>
-            <li><Link prefetch={false} href="/machine-coding/problems/70-follower-system" className="content-internal-link">Follower System</Link> supplies the audience that mention notifications reach.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/73-live-comments" className="content-internal-link">Live Comments</Link> shares content ingestion and moderation of user text.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/70-follower-system" className="content-internal-link">Follower System</Link> models the user relationships that a notification feature could build on.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/65-image-gallery" className="content-internal-link">Image Gallery</Link> shares the inverted tag index pattern.</li>
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps parsing logic for mentions versus hashtags.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> dispatches mention notifications out of band.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> separates registry reads from registrations.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps post data apart from the service logic.</li>
           </ul>
         </div>
       ),

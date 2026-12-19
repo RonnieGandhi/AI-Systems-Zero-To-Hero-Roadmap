@@ -79,14 +79,16 @@ class ContentDuplicationFilter implements SpamFilter {
 
     @Override
     public boolean isSpam(Review review) {
-        List<String> existing = userReviewTexts.computeIfAbsent(review.getUserId(), u -> new CopyOnWriteArrayList<>());
-        for (String text : existing) {
-            if (calculateSimilarity(text, review.getReviewText()) > 0.8) {
-                return true;
+        List<String> existing = userReviewTexts.computeIfAbsent(review.getUserId(), u -> new ArrayList<>());
+        synchronized (existing) {
+            for (String text : existing) {
+                if (calculateSimilarity(text, review.getReviewText()) > 0.8) {
+                    return true;
+                }
             }
+            existing.add(review.getReviewText());
+            return false;
         }
-        existing.add(review.getReviewText());
-        return false;
     }
 
     private double calculateSimilarity(String s1, String s2) {
@@ -112,12 +114,15 @@ class VelocityAbuseFilter implements SpamFilter {
     @Override
     public boolean isSpam(Review review) {
         long now = System.currentTimeMillis();
-        Long lastSubmit = userLastSubmitTime.get(review.getUserId());
-        if (lastSubmit != null && (now - lastSubmit) < COOLDOWN_MS) {
-            return true;
-        }
-        userLastSubmitTime.put(review.getUserId(), now);
-        return false;
+        boolean[] tooFast = {false};
+        userLastSubmitTime.compute(review.getUserId(), (user, lastSubmit) -> {
+            if (lastSubmit != null && (now - lastSubmit) < COOLDOWN_MS) {
+                tooFast[0] = true;
+                return lastSubmit;
+            }
+            return now;
+        });
+        return tooFast[0];
     }
 }
 
@@ -767,14 +772,53 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Chain of Responsibility", where: "`ReviewManager.submitReview()` runs ordered `SpamFilter`s and the first one to flag a review stops the chain." },
-      { pattern: "Strategy", where: "`ReviewRanker` orders reviews by helpful fraction then recency, and a chronological ordering can swap in." },
+      { pattern: "Strategy", where: "`SpamFilter` hides interchangeable rules (`ContentDuplicationFilter`, `VelocityAbuseFilter`) from `ReviewManager`." },
     ],
     keyIdea: "Three small independent rules. Spam checks short-circuit in a chain. The headline score is `(1.5*sumVerified + sumUnverified) / (1.5*cntVerified + cntUnverified)`. Ranking sorts by upvotes over total votes, then recency.",
-    hazard: "Lost helpful votes and aggregate recomputes that stall writes. `upvotes` and `downvotes` are `AtomicInteger`, workers recompute the average off the write path, and only `ReviewStatus.ACTIVE` reviews count so spam cannot skew it.",
+    hazard: "Lost helpful votes and concurrent submissions from one user both passing a filter. Votes are `AtomicInteger`, each filter guards its per-user state, and only `ACTIVE` reviews count so spam cannot skew the average.",
     extensions: [
       "Add a profanity or bot `SpamFilter` by appending it to the list, with no edit to existing filters.",
       "Rank by a Wilson lower bound so one vote out of one does not outrank 90 out of 100.",
       "Update the stored aggregate incrementally on each accepted review instead of rescanning the list.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Product wants a profanity filter and a bot filter. Where do they go, and does the order matter?",
+        answer: "Each one implements SpamFilter and is registered with ReviewManager.addSpamFilter, so submitReview does not change. The order does matter. The filters run in insertion order inside a CopyOnWriteArrayList, and the first hit stops the chain. ContentDuplicationFilter remembers text as a side effect, so cheap stateless filters such as profanity should be added before it. Otherwise a review that a later filter rejects still pollutes the stored history.",
+        level: "senior",
+      },
+      {
+        question: "One user double-clicks submit and two identical reviews arrive on two threads. Can both pass?",
+        answer: "No, for the two shipped filters. ContentDuplicationFilter takes a synchronized block on that user's text list, so the second thread compares against the first text and gets flagged. VelocityAbuseFilter does its check and its timestamp write inside a single ConcurrentHashMap compute call, so only one thread wins inside the 5 second window. The gap is the Review status field. It is a plain field, so a reader on another thread may briefly see a stale status.",
+        level: "senior",
+      },
+      {
+        question: "Why does an honest retry get flagged as a duplicate after the velocity cooldown?",
+        answer: "ContentDuplicationFilter.isSpam adds the review text to the user's list the moment it passes, and it runs before VelocityAbuseFilter. If velocity then rejects the review, the text is already stored. When the user retries after 5 seconds, the duplication filter flags the same text. The fix is to split each filter into a pure check and a record step, and have ReviewManager call record only after every filter passes. The cost is a wider SpamFilter interface and a second pass over the chain.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the 5 second cooldown without sleeping?",
+        answer: "As written, VelocityAbuseFilter calls System.currentTimeMillis directly, so a test cannot control time. Add a constructor that takes a LongSupplier clock and default it to the system clock. The test then submits at time 0, submits again at 4999 and expects spam, and submits at 5000 and expects acceptance, because the check is strictly less than the cooldown. Review.createdAt has the same hard-wired clock, so ranking tie-break tests need the same seam.",
+        level: "senior",
+      },
+      {
+        question: "One vote out of one outranks 90 out of 100. How do you fix ranking, and what else can go wrong in the sort?",
+        answer: "Review.getHelpfulScore returns upvotes over total, so a single upvote scores 1.0 and beats 0.9. Swap the score for a Wilson lower bound inside the same method, and ReviewRanker needs no change. A second risk is that the comparator reads two AtomicIntegers per call while votes keep arriving. A score that changes mid-sort can make Java throw a comparison contract error. Snapshot every score into a map before sorting, at the cost of one extra pass.",
+        level: "staff",
+      },
+      {
+        question: "getProductRating rescans every review. How do you make it incremental, and what breaks?",
+        answer: "Keep four per-product running totals for verified sum, verified count, unverified sum and unverified count, and update them when submitReview accepts a review. The catch is that status changes later, for example a moderator moving a review to UNDER_REVIEW through the public Review.setStatus. Totals would drift. Route every status change through ReviewManager so it can adjust the totals, and guard the four numbers with one lock so a reader never sees half an update.",
+        level: "staff",
+      },
+      {
+        question: "What happens when the service runs on many nodes behind a load balancer?",
+        answer: "Both filters keep their state in a per-process map, so a user can hit node A then node B and skip the cooldown or the duplicate check. Move the velocity state to a shared store with an atomic set if absent and a 5 second expiry. Store a hash or sketch of each text instead of the full list in ContentDuplicationFilter, since the lists grow without bound. The cost is a network call on every submit and a decision about failing open when the store is down.",
+        level: "staff",
+      },
     ],
   },
   title: "Review & Rating System",
@@ -853,9 +897,9 @@ Review & Rating System  ·  UML Class Diagram
               └───────────────────────────────────────────────┘     │ + isSpam(r)  «cooldown»                  │
                                                                     └──────────────────────────────────────────┘
 
-  AHA: submitReview() runs an ORDERED filter chain; the FIRST filter to flag short-circuits (velocity cooldown OR Jaccard
-  text overlap > 0.8). Weighted avg = (1.5*sumVerified + sumUnverified) / (1.5*cntVerified + cntUnverified) so verified buyers
-  pull the score; degrades to simple average when none are verified. Ranking: helpful fraction, tie-break by recency, spam sinks.
+  AHA: submitReview() runs an ORDERED filter chain and the FIRST filter to flag short-circuits (Jaccard text overlap > 0.8
+  OR velocity cooldown). Weighted avg = (1.5*sumVerified + sumUnverified) / (1.5*cntVerified + cntUnverified) so verified buyers
+  pull the score, and it degrades to simple average when none are verified. Ranking: helpful fraction, tie-break by recency, spam sinks.
 
   Legend:   ──▶ association    △ implements    «interface» SpamFilter    helpful = upvotes / (upvotes + downvotes)
 `} />
@@ -874,9 +918,9 @@ Review & Rating System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Chain of Responsibility Pattern</strong>: Pipes newly submitted reviews through an extensible chain of spam checkers (velocity checker, text duplication scraper, bot detector).</li>
-            <li><strong>Strategy Pattern</strong>: Encapsulates review ranking logic under concrete sorting strategies (Helpful Score strategy, chronological strategy).</li>
-            <li><strong>Interface Segregation Principle (ISP)</strong>: Separates voting activities (Helpful Vote registers) from structural submission handlers.</li>
+            <li><strong>Chain of Responsibility Pattern</strong>: <code>ReviewManager.submitReview()</code> pipes each review through the ordered list of spam filters and stops at the first one that flags it. A new check such as a profanity filter is appended to the list.</li>
+            <li><strong>Strategy Pattern</strong>: <code>SpamFilter</code> is a one-method interface, so <code>ContentDuplicationFilter</code> and <code>VelocityAbuseFilter</code> are interchangeable rules behind it. Ranking and aggregation live in the concrete <code>ReviewRanker</code> and <code>RatingAggregator</code> classes and are not pluggable.</li>
+            <li><strong>Single Responsibility Principle</strong>: Filtering, aggregation, and ranking each have their own small class, and <code>ReviewManager</code> only coordinates them.</li>
           </ul>
         </div>
       ),
@@ -889,7 +933,7 @@ Review & Rating System  ·  UML Class Diagram
         <div className="stack-md">
           <p>A trustworthy review system solves three problems: keeping junk out, computing an average that reflects credibility, and surfacing the reviews that actually help buyers.</p>
           <h3>Spam As A Short-Circuiting Filter Chain</h3>
-          <p>Each submission runs through an ordered list of independent filters, and the first one to flag it stops the pipeline. One filter checks velocity, rejecting a user who posts faster than a cooldown; another checks content duplication using Jaccard word overlap against that user's past reviews. The aha moment is that each filter is a tiny, single-purpose rule, so adding a new defense such as a profanity or bot check is appending to a list, never editing existing logic.</p>
+          <p>Each submission runs through an ordered list of independent filters, and the first one to flag it stops the pipeline. One filter checks velocity, rejecting a user who posts faster than a cooldown. The other checks content duplication using Jaccard word overlap against that user's past reviews. The aha moment is that each filter is a tiny, single-purpose rule, so adding a new defense such as a profanity or bot check is appending to a list, never editing existing logic.</p>
           <h3>Verified-Weighted Average</h3>
           <p>A plain mean treats a drive-by rating the same as a confirmed buyer, which is easy to game. Instead the aggregator weights verified-purchase ratings higher, computing a weighted sum over a weighted count. This pulls the headline score toward people who actually bought the product while still letting unverified voices count partially, and it degrades gracefully to a simple average when every reviewer is unverified.</p>
           <h3>Helpfulness Ranking With Tie-Breaks</h3>
@@ -909,20 +953,20 @@ Review & Rating System  ·  UML Class Diagram
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <h3>Weighted Star Calculation &amp; Review Submission Workflow</h3>
+          <h3>Weighted Star Calculation and Review Submission Workflow</h3>
           <ol>
-            <li><strong>Validate Purchase</strong>: Check customer profile for order receipts associated with matching products. Set <code>isVerified</code> flag.</li>
-            <li><strong>Execute Spam Checks</strong>:
+            <li><strong>Accept the Verified Flag</strong>: The caller passes <code>isVerified</code> in when it builds the <code>Review</code>. The blueprint does not look up order receipts itself.</li>
+            <li><strong>Execute Spam Checks</strong>: Filters run in the order they were added and the first hit stops the chain.
               <ol type="a">
-                <li>Load past submission timestamps for this user. Block if duration is shorter than 5 seconds.</li>
-                <li>Compute word intersections against their historical posts. If duplicate overlap is above 80%, flag review as <code>FLAGGED_SPAM</code>.</li>
+                <li>Compute word overlap against this user's earlier reviews. If the Jaccard overlap is above 80%, flag the review as <code>FLAGGED_SPAM</code>.</li>
+                <li>Compare against this user's last submit time. Block if it was less than 5 seconds ago.</li>
               </ol>
             </li>
             <li><strong>Calculate Weighted Aggregate Rating</strong>:
               <ol type="a">
-                <li>Load all active reviews. Sum ratings separately based on purchase validation status.</li>
+                <li>Scan the product's <code>ACTIVE</code> reviews. Sum ratings separately for verified and unverified reviews.</li>
                 <li>Execute calculation: <code>(1.5 * SumVerified + SumUnverified) / (1.5 * CountVerified + CountUnverified)</code>.</li>
-                <li>Store simple and weighted aggregates in database cache.</li>
+                <li>Return the simple and weighted averages with the count. Nothing is cached, so each call rescans the list.</li>
               </ol>
             </li>
           </ol>
@@ -936,11 +980,13 @@ Review & Rating System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            Safeguarding aggregates under heavy simultaneous reviews:
+            The blueprints protect the shared state that simultaneous reviews and votes touch, and they leave caching and background workers as scaling ideas.
           </p>
           <ul>
-            <li><strong>Asynchronous Thread Queues</strong>: Submits aggregate rating calculations to worker threads to avoid stalling database locks during writes.</li>
-            <li><strong>Write-Ahead Redis Caches</strong>: Stores upvote/downvote tallies in an ephemeral key-value store, sync'ing batches to SQL servers periodically.</li>
+            <li><strong>Java</strong>: Vote counters are <code>AtomicInteger</code>, the product map is a <code>ConcurrentHashMap</code> of <code>CopyOnWriteArrayList</code>, and <code>VelocityAbuseFilter</code> checks and updates the last submit time inside one <code>compute</code> call. <code>ContentDuplicationFilter</code> locks each user's text list while it compares and appends, so two identical reviews sent together cannot both pass.</li>
+            <li><strong>Python</strong>: Each class guards its state with an <code>RLock</code>, and <code>ReviewManager</code> holds its lock for the whole submission.</li>
+            <li><strong>TypeScript</strong>: Single-threaded, so each filter call runs to completion without interleaving.</li>
+            <li><strong>At scale</strong>: Move vote tallies to a write-behind cache and recompute aggregates on a worker rather than on each read. The blueprints do neither.</li>
           </ul>
         </div>
       ),
@@ -982,7 +1028,7 @@ Review & Rating System  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> pipes a review through successive spam filters.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the review ranking formula.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes each spam rule an interchangeable <code>SpamFilter</code>.</li>
           </ul>
         </div>
       ),
@@ -1040,15 +1086,15 @@ function Simulator() {
     }
   ]);
 
-  const [inputUser, setInputUser] = useState<string>("");
-  const [inputRating, setInputRating] = useState<number>(5);
-  const [inputText, setInputText] = useState<string>("");
-  const [inputVerified, setInputVerified] = useState<boolean>(true);
-  const [showSpam, setShowSpam] = useState<boolean>(true);
+  const [inputUser, setInputUser] = useState("");
+  const [inputRating, setInputRating] = useState(5);
+  const [inputText, setInputText] = useState("");
+  const [inputVerified, setInputVerified] = useState(true);
+  const [showSpam, setShowSpam] = useState(true);
   const [spamAlert, setSpamAlert] = useState<string | null>(null);
 
   // Time stamp helpers for spam velocity simulation
-  const [lastSubmitTime, setLastSubmitTime] = useState<number>(0);
+  const [lastSubmitTime, setLastSubmitTime] = useState(0);
 
   const activeReviews = reviews.filter(r => r.status === "ACTIVE");
 
@@ -1237,7 +1283,7 @@ function Simulator() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }}>
         <div>
           <h2 style={{ fontSize: "1.5rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ color: "#38bdf8" }}>❖</span> Product Review &amp; Spam Shield Simulator
+            <span style={{ color: "#38bdf8" }}>❖</span> Product Review and Spam Shield Simulator
           </h2>
           <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
             Weighted star calculators, velocity limit triggers, duplicate text checkers, and helpfulness voting arrays.

@@ -2122,6 +2122,45 @@ export const content: ProblemContent = {
       "Satisfaction survey on close: add a status listener that fires on CLOSED and stores the customer rating on the ticket.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two dispatchers pick the same agent who has one free slot. Walk me through who wins and where the loser ends up.",
+        answer: "The strategy only suggests from a snapshot, so both may pick the same Agent. Ticket.assignTo() then calls Agent.tryReserve(), which checks active against capacity and increments in one monitor. The winner gets ASSIGNED. The loser gets AGENT_FULL, and Dispatcher.place() removes that agent from its pool and asks the strategy again. If the pool empties it returns NO_AGENT and the ticket stays queued for assignQueued() to retry.",
+        level: "senior",
+      },
+      {
+        question: "Product wants a MERGED status for duplicate tickets. What do you touch and what could go wrong?",
+        answer: "Add MERGED to TicketStatus and a row in TicketStateMachine, with no outgoing edges like CLOSED. Allow it from OPEN, ASSIGNED, IN_PROGRESS and WAITING_ON_CUSTOMER. In Helpdesk add a merge method that moves comments to the survivor, calls sla.cancelAll(loserId) and releases the agent through the same releaseAgent() path. The risk is forgetting the release, which leaks a capacity slot forever, so put the release inside Ticket.transition().",
+        level: "senior",
+      },
+      {
+        question: "How do you test that a first response breach reassigns a ticket, without waiting an hour?",
+        answer: "Helpdesk takes a Clock, and the demo uses ManualClock. Create an URGENT ticket, assign it, advance the clock past firstResponseWindow, then call checkSla(). SlaTracker.tick() pops the due events and EscalationObserver calls dispatcher.reassign(). Assert the assignee changed and the old agent active count dropped. For the no agent case, fill the others and assert the priority raised to URGENT with an audit entry.",
+        level: "senior",
+      },
+      {
+        question: "A customer replies and the first response SLA should stop, but an at risk event for it is already popped by tick(). How does the design stay correct?",
+        answer: "tick() collects due events inside the lock and runs listeners outside it, so an event can go stale in between. EscalationObserver calls ticket.isSlaOpen(type) first. That method re-checks under the Ticket monitor that the ticket is not RESOLVED or CLOSED and that firstRespondedAt is still unset for first response types. A stale event is dropped. The cost is that the check is duplicated knowledge of what makes a deadline still relevant.",
+        level: "staff",
+      },
+      {
+        question: "Why are SLA deadlines in one heap, and what changes with business hours or 100,000 open tickets?",
+        answer: "SlaTracker keeps one PriorityQueue ordered by time then seq, so tick() only looks at the head and costs O(k log n) for k due events. With 100,000 tickets that stays cheap. Business hours only change how arm() computes at, via a calendar that converts a window into a due time, so the heap stays. The weak spot is the single SlaTracker monitor and the in memory heap, which a multi node system would replace with a shared delayed queue.",
+        level: "staff",
+      },
+      {
+        question: "Walk through the lock order in the escalation path and say how a deadlock could be introduced by a change.",
+        answer: "The rule is Ticket monitor first, then one Agent monitor at a time. Agent never calls Ticket. reassignTo() takes next.tryReserve() then previous.release(), one after the other, never nested. SlaTracker never holds its lock while calling listeners, because tick() runs them after the synchronized block. A deadlock would appear if Agent called ticket.getStatus(), or if arm() read ticket.getPriority() while holding the tracker lock, which is why the priority is passed in.",
+        level: "staff",
+      },
+      {
+        question: "Why a transition table in TicketStateMachine and not a State class per status?",
+        answer: "Statuses here differ in which moves are legal, not in behavior, so a table is enough. canTransition() and allowedFrom() give a readable error in Ticket.transition(). Two moves need extra work, which is releaseAgent() on OPEN and RESOLVED, and assignTo() which needs an agent. Those are handled with two small checks in Ticket. If each status grew its own rules, such as different comment permissions, state classes would pay off, but today they would be ceremony.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Helpdesk Ticketing System",
   order: 109,
   sections: [

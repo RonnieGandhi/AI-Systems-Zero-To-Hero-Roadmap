@@ -228,7 +228,7 @@ export const content: ProblemContent = {
       },
       {
         phase: "Phase 2: Asynchronous notifications with Redis autocomplete",
-        description: "Synchronous path executes parsing and event publishing; asynchronous workers deliver pushes; Redis trie powers autocomplete; block lists evaluate pre-insert.",
+        description: "Synchronous path executes parsing and event publishing, asynchronous workers deliver pushes, Redis trie powers autocomplete, and block lists evaluate pre-insert.",
         components: ["Kafka mention-events", "Notification consumer", "Redis autocomplete trie", "Privacy service"],
         trigger: "50K autocomplete QPS causing relational database prefix queries to timeout"
       },
@@ -265,7 +265,7 @@ export const content: ProblemContent = {
       incidents: [
         {
           scenario: "Kafka consumer lag causing delayed mention notifications",
-          detection: "Consumer lag exceeds 5 minutes; missing notification reports rise",
+          detection: "Consumer lag exceeds 5 minutes and missing notification reports rise",
           mitigation: "Scale notification consumers, inspect dead-letter queues, and replay from safe checkpoints"
         },
         {

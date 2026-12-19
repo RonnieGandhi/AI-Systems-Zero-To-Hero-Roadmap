@@ -88,9 +88,16 @@ export interface VariantOf {
   changes: string[];
 }
 
+/** Staff-level follow-up questions for an LLD problem, the machine coding counterpart of an HLD `seniorDepth`. */
+export interface LldDepth {
+  /** 6 to 8 probes that name real classes from the blueprint and say what changes. */
+  probes: SeniorProbe[];
+}
+
 export interface ProblemContent {
   slug: string;
   quickCard?: QuickCard;
+  lldDepth?: LldDepth;
   variantOf?: VariantOf;
   category?: string;
   difficulty?: "easy" | "medium" | "hard";

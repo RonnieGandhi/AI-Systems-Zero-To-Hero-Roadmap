@@ -440,15 +440,54 @@ export const content: ProblemContent = {
       "Post",
     ],
     patterns: [
-      { pattern: "Strategy", where: "Ranking models can be swapped, moving from manual linear weights to machine-learned heuristics, without touching retrieval." },
       { pattern: "Single Responsibility", where: "Scoring math lives in `SignalExtractor` and graph queries live in `FeedService`." },
+      { pattern: "Read-Write Lock", where: "`getFeed()` takes the shared read lock while `addPost()`, `followUser()` and `setAffinity()` take the exclusive write lock." },
     ],
     keyIdea: "Score each candidate as engagement times recency decay times author affinity, so a post must be engaging, fresh and relevant to rank. Decay is `e^(-λ * ageInHours)`. Sort descending, cap posts per author in a pass after the sort, then slice the page.",
     hazard: "Feed reads racing with `addPost()` and `followUser()`. `getFeed()` holds the `ReentrantReadWriteLock` read lock and the mutators take the write lock over `ConcurrentHashMap` state, so one request scores a stable snapshot.",
     extensions: [
       "Precompute and cache historical scores in Redis to take signal computation off the read path.",
-      "Add hashtag or media-type signals as extra factors in `SignalExtractor` with no change to `FeedService`.",
+      "Add hashtag or media-type signals as new methods in `SignalExtractor` and one extra factor in the score.",
       "Limit candidates to a recent window such as the last 48 hours before scoring, to bound work per request.",
+    ],
+  },
+  lldDepth: {
+    probes: [
+      {
+        question: "Likes and comments keep changing after a post is created. How does the current design handle that?",
+        answer: "It does not. Post has final likes, comments and shares, and getFeed reads them straight into SignalExtractor.computeEngagementScore. To reflect new engagement you must replace the Post in the author list, or make the counters AtomicInteger fields on Post. Atomic counters are cheap and lock free, but a score can then change between two page requests. A cleaner path is a separate engagement store keyed by post id that the scorer reads at request time.",
+        level: "senior",
+      },
+      {
+        question: "getFeed calls System.currentTimeMillis inside. How do you test ranking deterministically?",
+        answer: "The recency decay depends on now, so tests would flake. computeRecencyDecay already takes currentMillis as a parameter, so I can test it directly, for example age zero gives one. For the full path I would give FeedService a LongSupplier or Clock through the constructor and pass a fixed value in tests. Then I build posts with chosen ages and assert the exact order, and that diversityCap of 2 drops a third post from the same author.",
+        level: "senior",
+      },
+      {
+        question: "Page 2 sometimes repeats or skips a post. Why, and what fixes it?",
+        answer: "Each getFeed call rebuilds and rescores everything with a new current time, then slices by page and pageSize. Between calls a new post can arrive or decay can reorder scores, so offsets shift. I would return a cursor made of the last score and post id, and continue strictly after it, or cache the ranked id list for a short session. The cost is stale items in the cached list, and the cursor must include the id because scores can tie.",
+        level: "senior",
+      },
+      {
+        question: "Explain the read write lock. What happens when a burst of posts arrives during heavy reading?",
+        answer: "getFeed holds the read lock for the whole scoring and sorting pass, so many feeds run in parallel, while addPost, followUser and setAffinity take the exclusive write lock. A writer must wait for all long reads to drain, and with a fair queue new readers then wait behind it, so feed latency spikes in a burst. Since the maps are already concurrent and the author lists are copy on write, I could drop the lock and accept a slightly stale snapshot.",
+        level: "staff",
+      },
+      {
+        question: "A user follows 5000 authors with long histories. What breaks and how would you restructure?",
+        answer: "getFeed scores every post of every followed author on every request, then sorts all candidates, so cost grows with follows times history. I would first cut candidates to a recent window per author, and use a bounded heap for the top results instead of a full sort. At larger scale, precompute a per user ranked list on write and read it from a cache, with a read time merge for very popular authors to avoid huge fan out.",
+        level: "staff",
+      },
+      {
+        question: "Product wants a machine learned score, or a per user choice of formula. Where does that plug in?",
+        answer: "The formula is inlined in getFeed as engagement plus one, times recency, times edge, and SignalExtractor is a set of static methods, so it cannot be swapped. I would introduce a FeedScorer interface with a score method that takes the Post, now and the affinities, and inject it into FeedService. The current formula becomes one implementation. The cost is an extra object, but tests can then use a fake scorer and pin sorting without caring about math.",
+        level: "senior",
+      },
+      {
+        question: "Two posts end up with the same score. Is the order stable?",
+        answer: "FeedCandidate.compareTo compares only the score, and Collections.sort is stable, so ties keep insertion order. That order comes from iterating the followed set, a concurrent hash set with no defined order, and then each author list. The same request can therefore return ties differently across runs, which makes tests flaky and pages unstable. I would add tie breakers on newest timestamp and then post id inside compareTo.",
+        level: "senior",
+      },
     ],
   },
   title: "News Feed Ranker",
@@ -498,7 +537,7 @@ News Feed Ranker  ·  UML Class Diagram
                              │ - userAffinities: Map<String, Map<String, Double>>                         │
                              │ - lock: ReentrantReadWriteLock                                             │
                              ├────────────────────────────────────────────────────────────────────────────┤
-                             │ + addPost(p)  + followUser(a, b)                                           │
+                             │ + addPost(p)  + followUser(a, b)  + setAffinity(user, author, w)           │
                              │ + getFeed(user, page, size, cap, decay): List<Post>  «AHA score+sort+cap»  │
                              └──────────────────────────────────────┬─────────────────────────────────────┘
                                                                     │
@@ -520,11 +559,11 @@ News Feed Ranker  ·  UML Class Diagram
   relevant to rank. Decay = e^(-λ·ageHours) keeps the feed fresh. After sorting, a per-author cap is applied
   as a post-sort pass so the best posts still win but no single author dominates; then slice for the page.
 
-  Legend:   ◆── owns    ──▶ scores/ranks/retrieves
+  Legend:   ──▶ scores/ranks/retrieves
 `} />
           <ul>
             <li><strong>Candidate scoring</strong>: <code>FeedCandidate</code> pairs a post with a transient score, so ranking never mutates the underlying <code>Post</code>.</li>
-            <li><strong>Pluggable signals</strong>: <code>SignalExtractor</code> keeps recency, engagement, and affinity as separate pure functions that combine into one score.</li>
+            <li><strong>Separate signals</strong>: <code>SignalExtractor</code> keeps recency, engagement, and affinity as separate pure functions that <code>FeedService</code> combines into one score.</li>
             <li><strong>Graph-backed retrieval</strong>: <code>FeedService</code> gathers candidates only from authors the user follows, bounding the work per request.</li>
           </ul>
         </div>
@@ -537,9 +576,9 @@ News Feed Ranker  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Enables swappable rank evaluation models, supporting switching from manual linear weights to machine-learned heuristics cleanly.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates scoring maths (<code>SignalExtractor</code>) entirely from graph queries (<code>FeedService</code>).</li>
-            <li><strong>Open-Closed Principle (OCP)</strong>: Adding new signals (e.g. hashtags, media types) requires no architectural redesign of the core traverser.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Scoring maths lives in <code>SignalExtractor</code> and graph queries live in <code>FeedService</code>, so a new signal is a new pure function and does not touch retrieval.</li>
+            <li><strong>Read-Write Lock</strong>: <code>getFeed()</code> takes the shared read lock so many feed requests run together, while the mutators take the exclusive write lock.</li>
+            <li><strong>Natural ordering</strong>: <code>FeedCandidate</code> implements <code>Comparable</code> in descending score order, so sorting needs no extra comparator.</li>
           </ul>
         </div>
       ),
@@ -574,9 +613,9 @@ News Feed Ranker  ·  UML Class Diagram
         <div className="stack-md">
           <h3>News Feed Generation Lifecycle</h3>
           <ol>
-            <li>Client invokes <code>getFeed(userId, page, pageSize)</code>.</li>
-            <li>Fetch followed user IDs matching active relationships.</li>
-            <li>Load posts from followed authors published within the active temporal window (e.g., last 48 hours).</li>
+            <li>Client invokes <code>getFeed(userId, page, pageSize, diversityCap, decayRate)</code>.</li>
+            <li>Fetch the IDs of the users being followed.</li>
+            <li>Load every post from those followed authors.</li>
             <li>For each post, compute recency decay, baseline engagement score, and author affinity edge weight.</li>
             <li>Calculate final score, sort candidate array descending.</li>
             <li>Traverse sorted candidates and filter out items violating the diversity cap limits.</li>
@@ -591,12 +630,12 @@ News Feed Ranker  ·  UML Class Diagram
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>
-            Ensuring high-speed read/write performance during feed loading:
-          </p>
+          <p>The service is read-heavy, because many users load feeds while far fewer posts and follows arrive, so the Java blueprint guards its state with one read-write lock.</p>
           <ul>
-            <li><strong>Concurrent Collections</strong>: Utilize read-heavy concurrency tools (e.g., Java's ConcurrentHashMap or locking structures) to support concurrent writes from posting and follower additions.</li>
-            <li><strong>Precomputation Decoupling</strong>: Decouple intensive signal computation from the checkout flow, storing historical scores in fast redis structures.</li>
+            <li><strong>Read path</strong>: <code>getFeed()</code> holds the shared read lock for the whole request, so scoring, sorting and capping see one stable snapshot and any number of feeds can be built in parallel.</li>
+            <li><strong>Write path</strong>: <code>addPost()</code>, <code>followUser()</code> and <code>setAffinity()</code> take the exclusive write lock, so a mutation never lands halfway through a feed build. The maps are concurrent collections and the per-author lists are copy-on-write as extra protection.</li>
+            <li><strong>Other languages</strong>: Python uses a single re-entrant lock around every method, which is simpler but serializes readers. The TypeScript blueprint has no lock because a single event loop runs each method to completion.</li>
+            <li><strong>Scaling note</strong>: Under heavy load the scoring work could be precomputed and cached, for example in Redis, so it leaves the read path.</li>
           </ul>
         </div>
       ),
@@ -631,8 +670,8 @@ News Feed Ranker  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps ranking and scoring models.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates signal extraction from graph retrieval.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> lets many feed reads run beside exclusive writes.</li>
           </ul>
         </div>
       ),

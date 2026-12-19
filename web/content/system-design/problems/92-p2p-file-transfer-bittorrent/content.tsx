@@ -6,138 +6,146 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
-  { metric: "File size", calculation: "Given (assumption documented in value)", value: "4 GB (typical movie)" },
-  { metric: "Piece size", calculation: "Given (assumption documented in value)", value: "2 MB resulting in 2,000 pieces" },
-  { metric: "Peers in swarm", calculation: "Given (assumption documented in value)", value: "10,000" },
-  { metric: "Seeders (have complete file)", calculation: "Given (assumption documented in value)", value: "2,000" },
-  { metric: "Leechers (downloading)", calculation: "Given (assumption documented in value)", value: "8,000" },
-  { metric: "Per-peer upload capacity", calculation: "Given (assumption documented in value)", value: "1 Mbps avg" },
-  { metric: "Total swarm upload capacity", calculation: "10,000 x 1 Mbps", value: "10 Gbps" },
-  { metric: "Download time (single peer, 10 Mbps)", calculation: "4 GB / 10 Mbps", value: "~53 min" },
-  { metric: "Download time (full swarm)", calculation: "4 GB / 10 Gbps aggregate upload", value: "~5 min at equilibrium" },
+  { metric: "File size", calculation: "Given", value: "4 GB (32 Gb)" },
+  { metric: "Piece count", calculation: "4 GiB / 2 MiB per piece", value: "2,048 pieces" },
+  { metric: "Piece hashes in the .torrent", calculation: "2,048 x 20 B (SHA-1)", value: "~40 KB" },
+  { metric: "Blocks per piece", calculation: "2 MiB / 16 KiB per request", value: "128" },
+  { metric: "Peers in swarm", calculation: "Given", value: "10,000 (2,000 seeders, 8,000 leechers)" },
+  { metric: "Upload per peer", calculation: "Given (home connections are asymmetric)", value: "1 Mbps avg" },
+  { metric: "Total swarm upload", calculation: "10,000 x 1 Mbps", value: "10 Gbps" },
+  { metric: "Fair share per leecher", calculation: "10 Gbps / 8,000 leechers", value: "1.25 Mbps" },
+  { metric: "Flash-crowd completion at fair share", calculation: "32 Gb / 1.25 Mbps = 25,600 sec", value: "~7.1 hours" },
+  { metric: "One leecher from one 10 Mbps source", calculation: "32 Gb / 10 Mbps = 3,200 sec", value: "~53 min" },
+  { metric: "Client-server with a 1 Gbps origin", calculation: "1 Gbps / 8,000 = 125 kbps, 32 Gb / 125 kbps", value: "~71 hours, 32 TB sent by the origin" },
+  { metric: "Tracker announces per swarm", calculation: "10,000 peers / 1,800 sec interval", value: "~5.6/sec (56/sec at 100K peers)" },
 ];
 
 const rarestFirst = `Problem: If every peer downloads piece 1 first, piece 1 becomes abundant
-while rare pieces risk permanent unavailability if the originating seeder departs.
+while rare pieces risk permanent unavailability if the only seeder holding them departs.
 
 Rarest-first strategy:
   1. Track which pieces each connected peer advertises via bitfield and have messages.
-  2. Compute the aggregate availability count for each piece across all active peer connections.
-  3. Prioritize downloading the piece with the lowest global availability first.
-  4. Bootstrap exception: the first few pieces are selected uniformly at random to acquire uploadable data quickly.
+  2. Count how many connected peers hold each piece (local availability).
+  3. Request blocks of the piece with the lowest count first.
+  4. Bootstrap exception: the first few pieces are chosen at random (mainline clients use about 4)
+     so the peer has something to upload and enters the reciprocation pool quickly.
 
 Concrete priority example:
-  Piece 1: Available across 50 peers -> Low priority
-  Piece 42: Available from only 2 peers -> High priority (download immediately)
-  Piece 99: Available from only 1 peer -> Critical priority
-  
-  If the single peer serving piece 99 disconnects, that piece is lost and the swarm cannot complete.`;
+  Piece 1: held by 50 peers -> low priority
+  Piece 42: held by 2 peers -> high priority (download immediately)
+  Piece 99: held by 1 peer -> critical priority
 
-const titForTat = `Problem: Free-riding leechers who consume swarm download bandwidth without uploading degrade performance.
+  If the single peer holding piece 99 disconnects and no seeder has it, the swarm cannot complete.`;
 
-Solution: Tit-for-tat reciprocating choking algorithm
-  1. Every 10 seconds, unchoke the top 4 peers ranked by their upload rate to this node.
-  2. Every 30 seconds, perform optimistic unchoking: select 1 random peer to evaluate its upload capacity.
-  3. All other connected peers remain choked, meaning this node will not upload blocks to them.
+const titForTat = `Problem: Free-riding leechers who download without uploading degrade the swarm.
+
+Solution: tit-for-tat choking (BEP 3 reference behavior)
+  1. A node uploads to about 4 peers at a time. Every 10 seconds it re-ranks interested peers by the rate
+     at which they upload to it, and unchokes the 3 fastest.
+  2. The 4th slot is the optimistic unchoke: one random peer, rotated every 30 seconds.
+  3. All other connected peers stay choked, meaning this node sends them no blocks.
 
 Algorithmic outcome:
-  - High-bandwidth uploaders receive reciprocal high-bandwidth downloads.
-  - Non-contributing or throttled peers experience severely restricted download speeds.
-  - Newly joined peers bootstrap successfully through the optimistic unchoke rotation.
-  - Reaches a Nash equilibrium where mutual uploading maximizes aggregate swarm health.`;
+  - Fast uploaders receive fast downloads in return.
+  - Non-contributing peers only get what the single optimistic slot gives them.
+  - New peers bootstrap through the optimistic slot and can start reciprocating once they hold a piece.
+  - It is a heuristic and not a proven equilibrium: research clients such as BitTyrant showed it can be gamed.`;
 
-const dhtLookup = `Kademlia XOR Routing Example:
-  Local Node A ID: 01101001
-  Target Info Hash: 01100011
-  Initial XOR Distance: 01101001 XOR 01100011 = 00001010 (decimal 10)
+const dhtLookup = `Kademlia XOR routing example (8-bit IDs for illustration, real IDs are 160 bits):
+  Local node A ID:   01101001
+  Target info hash:  01100011
+  Initial distance:  01101001 XOR 01100011 = 00001010 (decimal 10)
 
 Iteration 1:
-  Select alpha=3 closest known routing contacts to target info hash.
-  Dispatch parallel find_node(01100011) RPC queries over UDP.
+  Pick the alpha = 3 closest contacts in the routing table.
+  Send get_peers(info_hash) to all three over UDP in parallel.
 
 Iteration 2:
-  Nearest responding peer returns its own closest known contacts:
+  A responder with no peer list returns its closest known nodes and a write token:
     [01100001, 01100010, 01100100]
-  Distance evaluation: 01100010 XOR 01100011 = 00000001 (distance = 1, closer match).
-  Dispatch follow-up find_node queries to these refined contacts.
+  Distance check: 01100010 XOR 01100011 = 00000001 (distance 1, closer).
+  Send get_peers to those new contacts.
 
 Iteration 3:
-  Node 01100010 responds directly with target contact [01100011].
-  Issue get_peers(info_hash) to retrieve the active swarm peer IP list.
+  Node 01100010 holds peers for the info hash and returns them in "values".
+  Stop when no closer nodes appear. Then announce_peer(info_hash, port, token)
+  to the closest nodes so this peer becomes discoverable.
 
-Theoretical hops: O(log2 N), yielding at most ~23 hops across 10M nodes.
-Practical traversal: Resolves in 4 to 8 hops in real-world swarms.`;
+Complexity: O(log2 N) iterations, about 23 for 10M nodes in the worst case. Real lookups usually finish in far fewer
+because each hop can cut the remaining distance by more than one bit.`;
 
-const chokingAlgorithm = `Connection state machine per peer connection tracks 4 flags:
-  am_choking:      This node is currently choking the remote peer (not uploading)
-  am_interested:   This node is interested in pieces held by the remote peer
-  peer_choking:    The remote peer is choking this node (not uploading to us)
-  peer_interested: The remote peer is interested in pieces held by this node
+const chokingAlgorithm = `Each connection tracks 4 flags:
+  am_choking:      this node is not uploading to the remote peer
+  am_interested:   this node wants pieces the remote peer has
+  peer_choking:    the remote peer is not uploading to us
+  peer_interested: the remote peer wants pieces we have
 
 Evaluation cycles:
-  1. Connection established -> Bitfield exchanged -> Evaluate every 10 seconds.
-  2. Rank all interested peers by incoming upload speed to us -> Unchoke top 4 bidders.
-  3. Every 30 seconds: Optimistically unchoke 1 random peer to discover prospective high-speed seeders.
+  1. Connection established, bitfields exchanged, interest flags set.
+  2. Every 10 seconds: rank interested peers by the rate they upload to us and unchoke the top 3.
+  3. Every 30 seconds: rotate the optimistic unchoke slot to one random interested peer.
 
-Seeder operational policy:
-  Seeders possess all pieces and do not receive uploaded data.
-  Instead, seeders rank interested peers by their download speeds to maximize distribution rate.`;
+Seeder policy:
+  A seeder downloads nothing, so there is no upload rate to reward.
+  Older clients unchoke the peers it can upload to fastest, which spreads data quickly.
+  Newer clients rotate unchoke slots round-robin, so one fast peer cannot hog the seed.`;
 
-const wireProtocol = `Peer handshake over TCP:
+const wireProtocol = `Peer handshake over TCP (or uTP):
   <pstrlen=19><pstr="BitTorrent protocol"><reserved=8 bytes>
   <info_hash=20 bytes><peer_id=20 bytes>
 
-Core wire protocol messages:
-  choke          -> Notifies peer that this node will not fulfill data requests.
-  unchoke        -> Notifies peer that data transfers are now permitted.
-  interested     -> Expresses desire for pieces advertised in peer's bitfield.
-  not interested -> Declares that the peer possesses no needed pieces.
-  have           -> Broadcasts completion of a specific piece index.
-  bitfield       -> Transmits initial bitmap of all completed pieces.
-  request        -> Solicits a 16 KB sub-piece block (piece index, byte offset, length).
-  piece          -> Delivers raw binary payload corresponding to a requested block.`;
+Messages after the handshake: <length prefix 4 bytes><message id 1 byte><payload>
+  choke          Tells the peer this node will not answer its requests.
+  unchoke        Tells the peer requests are now allowed.
+  interested     Says the peer has pieces this node wants.
+  not interested Says the peer has nothing this node wants.
+  have           Announces that a piece has been verified (piece index).
+  bitfield       Sends a bitmap of all completed pieces, once, right after the handshake.
+  request        Asks for one 16 KiB block (piece index, byte offset, length).
+  piece          Delivers the requested block.
+  cancel         Withdraws an outstanding request (used heavily in endgame mode).`;
 
 const pieceSizeTradeoff = `Small piece size (256 KB):
-  - Finer granularity enables superior rarest-first distribution across early swarm stages.
-  - Faster initial piece completion unlocks earlier reciprocal upload capability.
-  - Minimal bandwidth wasted if a single piece fails SHA-1 checksum verification.
-  - Cost: larger .torrent metadata files and increased disk seek overhead on spinning media.
+  - Finer granularity gives rarest-first more choices and lets a peer start uploading sooner.
+  - Less data is wasted when one piece fails its hash check.
+  - Cost: for 4 GB that is 16,384 pieces and a ~320 KB hash list in the .torrent, plus more have messages.
 
 Large piece size (4 MB):
-  - Compact .torrent metadata file with minimal protocol header overhead.
-  - Superior sequential disk I/O performance on modern NVMe and storage arrays.
-  - Cost: slower initial piece completion delays entering the tit-for-tat upload pool.
-  - Substantial bandwidth penalty if a 4 MB payload fails SHA-1 hash validation.
+  - Smaller .torrent (1,024 pieces, ~20 KB of hashes) and less protocol overhead.
+  - Better sequential disk I/O.
+  - Cost: a peer cannot upload a piece until it has all of it, so reciprocation starts later,
+    and a failed hash check wastes 4 MB.
 
-Industry standard: 256 KB to 2 MB, dynamically selected based on overall file size.`;
+Our choice: 2 MiB, which gives 2,048 pieces and ~40 KB of hashes. Clients usually pick the piece size
+so the hash list stays small, and for very large files that means pieces of several MB.`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "92-p2p-file-transfer-bittorrent",
   quickCard: {
     kind: "hld",
-    archetype: "A swarm where every downloader also uploads, so capacity grows with demand. Rarest-first pieces, tit-for-tat choking and DHT discovery make it hold together.",
+    archetype: "A swarm where every downloader also uploads, so supply grows with demand. Rarest-first, tit-for-tat choking and a DHT make it work.",
     decisions: [
-      { choice: "2 MB pieces, each verified with SHA-1", why: "A 4 GB file becomes 2,000 pieces. Corrupt ones are discarded and re-requested elsewhere, and repeat offenders are blacklisted." },
+      { choice: "2 MiB pieces, each verified with SHA-1", why: "A 4 GB file becomes 2,048 pieces and a ~40 KB hash list. Corrupt pieces are discarded and re-requested elsewhere." },
       { choice: "Rarest-first piece selection", why: "Fetching pieces held by the fewest peers keeps the last pieces from vanishing when their only seeder leaves." },
-      { choice: "Tit-for-tat choking with optimistic unchoke", why: "Unchoke the top 4 uploaders every 10 seconds and 1 random peer every 30, so free-riders starve and newcomers bootstrap." },
-      { choice: "Tracker to bootstrap, Kademlia DHT to scale", why: "XOR routing resolves in 4 to 8 hops in practice and removes the tracker as a single point of failure." },
-      { choice: "STUN hole punching with TURN relay fallback", why: "About 60% of consumer peers sit behind NAT. TURN covers the symmetric NAT cases where punching fails." },
+      { choice: "Tit-for-tat choking with optimistic unchoke", why: "Unchoke the 3 fastest uploaders every 10 seconds plus 1 random peer rotated every 30, so free-riders starve and newcomers bootstrap." },
+      { choice: "Tracker to bootstrap, Kademlia DHT to scale", why: "XOR routing finds peers in O(log N) steps and removes the tracker as a single point of failure." },
+      { choice: "Port mapping and UDP hole punching, relay last", why: "Many peers sit behind NAT. UPnP or NAT-PMP opens ports, hole punching covers more, and other peers cover the rest." },
     ],
     numbers: [
-      { label: "pieces for 4 GB at 2 MB each", value: "2,000" },
+      { label: "pieces for 4 GB at 2 MiB each", value: "2,048" },
       { label: "aggregate swarm upload", value: "10 Gbps" },
-      { label: "download time, one peer at 10 Mbps", value: "~53 min" },
-      { label: "download time, full swarm", value: "~5 min at equilibrium" },
+      { label: "one leecher from a 10 Mbps source", value: "~53 min" },
+      { label: "flash-crowd completion at 1 Mbps upload", value: "~7.1 hours" },
     ],
     failures: [
-      { what: "Swarm dies when every seeder leaves", fix: "Run super-seeding on the original seeds, add incentive bonuses, or fall back to HTTP web seeds." },
-      { what: "Free-riders soak up swarm bandwidth", fix: "Enforce strict choking, cut unchoke slots, and drop leechers that upload nothing after 5 minutes." },
-      { what: "NAT traversal failures spike TURN relay load", fix: "Add TURN relay nodes, require uTP transport, and prefer IPv6 peering where available." },
+      { what: "Swarm dies when every seeder leaves", fix: "Run super-seeding on the original seed, add an HTTP web seed, or ask a seedbox to rejoin." },
+      { what: "Free-riders soak up swarm bandwidth", fix: "Keep them choked so they only get the optimistic slot, and ban peers that serve corrupt data." },
+      { what: "Tracker saturates under a flash crowd", fix: "Add DHT and peer exchange, cache peer lists on clients and use longer announce intervals." },
     ],
     followUps: [
       "A swarm grows to 100K peers and tracker queries saturate. How do you move discovery off the tracker?",
-      "How does a magnet link find peers and metadata when no `.torrent` file exists?",
+      "How does a magnet link find peers and metadata when no .torrent file exists?",
       "Why is a 4 MB piece size worse than 256 KB for early swarm health, and what size do you pick?",
     ],
   },
@@ -149,63 +157,122 @@ export const content: ProblemContent = {
     "slug": "92-p2p-file-transfer-bittorrent",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "2 MB pieces, SHA-1 hash per piece. Rarest-first selection. Tracker for peer discovery.",
-      "arch50": "10K peer swarm, 4 GB file, 10 Gbps aggregate upload. Tit-for-tat choking.",
-      "arch75": "DHT decentralized discovery, NAT traversal (STUN/TURN), optimistic unchoking."
+      "arch25": "Split the file into 2 MiB pieces with a SHA-1 hash each, find peers through a tracker, and download with rarest-first selection over 16 KiB block requests.",
+      "arch50": "Do the swarm math: 10,000 peers at 1 Mbps upload give 10 Gbps, a fair share of 1.25 Mbps per leecher and about 7 hours for a flash crowd, then add tit-for-tat choking with 4 upload slots.",
+      "arch75": "Go to staff depth with Kademlia DHT lookups and magnet links, NAT traversal, endgame mode, poisoning and eclipse defenses, and what breaks first at 10x."
     },
     "preamble": {
-      "prompt": "Design a BitTorrent-style P2P file transfer system distributing a 4 GB file across a 10,000-peer swarm with 2 MB pieces, achieving download in ~5 minutes via rarest-first piece selection.",
+      "prompt": "Design a BitTorrent-style peer-to-peer system that distributes a 4 GB file to a swarm of 10,000 peers (2,000 seeders and 8,000 leechers). Peers have about 1 Mbps of upload and 10 Mbps of download, no peer is trusted, and discovery must keep working when the tracker is down.",
       "clarifyingQuestions": [
-        { "question": "Centralized tracker or fully decentralized DHT?", "why": "A centralized tracker is simpler but introduces a single point of failure, whereas DHT scales infinitely at the expense of slight discovery latency." },
-        { "question": "How to handle free-riders who download but never upload?", "why": "Tit-for-tat choking starves uncooperative leechers while optimistic unchoking discovers capable new contributors." },
-        { "question": "NAT traversal strategy for peers behind firewalls?", "why": "Approximately 60% of consumer peers operate behind NAT, necessitating STUN hole-punching with TURN relay fallback." },
-        { "question": "Piece size trade-off: 256 KB vs 2 MB vs 4 MB?", "why": "A 4 GB file divided into 2 MB chunks yields 2,000 pieces, balancing rarest-first scheduling granularity against metadata footprint." }
+        {
+          "question": "Is a central tracker acceptable, or must discovery work without any server?",
+          "why": "A tracker is simple and cheap, but it is a single point of failure and a takedown target. A Kademlia DHT removes it at the cost of slower, eventually consistent discovery, so the answer decides whether we build both."
+        },
+        {
+          "question": "Are peers trusted, and how do we handle free-riders and corrupt data?",
+          "why": "Untrusted peers force a hash check on every piece and a choking policy that rewards uploaders, so a leecher that never uploads gets only the optimistic slot."
+        },
+        {
+          "question": "Do all peers have public addresses, or are most behind NAT?",
+          "why": "Home peers are mostly behind NAT, so we need port mapping, hole punching and a plan for pairs of peers that cannot connect at all."
+        },
+        {
+          "question": "Is this a flash crowd for one hot file or a steady stream of arrivals?",
+          "why": "A flash crowd is limited by total upload (10 Gbps shared by 8,000 leechers), while steady arrivals are helped by finished peers who keep seeding."
+        }
       ],
       "inScope": [
-        "Piece selection (rarest first)",
-        "Peer discovery (DHT/tracker)",
-        "Tit-for-tat incentive",
-        "NAT traversal (STUN/TURN)",
-        "Swarm management",
-        "Capacity estimation with shown math"
+        "Pieces, blocks and SHA-1 verification",
+        "Rarest-first selection and endgame mode",
+        "Tit-for-tat choking with optimistic unchoke",
+        "Tracker announces and Kademlia DHT lookups, including magnet links",
+        "NAT traversal and uTP",
+        "Swarm math, poisoning defenses and seeder loss"
       ],
       "outOfScope": [
-        "Detailed frontend/UI pixel implementation",
-        "Org structure, staffing, and hiring plan"
+        "Search over torrents and content indexing",
+        "Legal and takedown handling",
+        "Client user interface",
+        "BitTorrent v2 hybrid torrents beyond a short mention"
       ],
       "assumptions": [
-        "4 GB file, 2 MB pieces resulting in 2,000 pieces per torrent",
-        "10,000 peers per swarm (2,000 seeders, 8,000 leechers) with 1 Mbps average upload per peer",
-        "10 Gbps aggregate swarm upload capacity, enabling ~5 minute download completion at equilibrium"
+        "4 GB (4 GiB) file with 2 MiB pieces, so 2,048 pieces, 128 blocks of 16 KiB per piece and about 40 KB of SHA-1 hashes",
+        "10,000 peers with 1 Mbps average upload and 10 Mbps download, so 10 Gbps of total upload",
+        "Trackers set an announce interval of about 30 minutes",
+        "About 10M nodes in the DHT, and each client keeps a few dozen connections open"
       ]
     },
     "probes": [
-      { "question": "How would you design Piece selection (rarest first)?", "answer": "The core invariant is that every piece must replicate rapidly across the swarm to prevent data starvation. Each client monitors piece availability across its connected peers and prioritizes requesting the rarest pieces first. A 4 GB file split into 2 MB chunks produces 2,000 pieces. Rarest-first prevents the last-piece problem where the final surviving chunks lack active seeders, whereas naive random selection leaves rare pieces stranded and stalls up to 10% of downloads.", "level": "senior" },
-      { "question": "How would you design peer discovery (DHT/tracker)?", "answer": "Peers must discover swarm members without requiring continuous central server coordination. A centralized tracker maintains in-memory peer lists keyed by info hash and serves random subsets of active IPs. In trackerless deployments, a Kademlia Distributed Hash Table enables decentralized lookups using XOR distance metrics. Production clients adopt a hybrid architecture, querying trackers for rapid bootstrapping and relying on DHT for resilience and scale.", "level": "senior" },
-      { "question": "How would you design tit-for-tat incentive?", "answer": "Contributing upload bandwidth must directly correlate with download throughput to discourage free-riding. Each peer ranks connected leechers by incoming transfer rate and unchokes only the top 4 uploaders every 10 seconds. To prevent deadlock and discover new bandwidth, the node optimistically unchokes 1 random peer every 30 seconds. Leechers who upload nothing are choked, ensuring the 10 Gbps swarm capacity remains self-sustaining.", "level": "senior" },
-      { "question": "How would you design NAT traversal (STUN/TURN)?", "answer": "Peers situated behind residential firewalls must establish direct TCP or UDP connections. STUN discovers external public IP and port mappings, enabling simultaneous UDP hole punching with a 60% to 80% success rate. For restrictive symmetric NAT topologies, TURN relays provide guaranteed fallback transmission. In addition, the micro Transport Protocol (uTP) runs over UDP to implement congestion control that yields automatically to competing home traffic.", "level": "staff" },
-      { "question": "How would you design swarm management?", "answer": "Swarm health improves endogenously as participating downloaders transition into uploaders. Trackers monitor seeder-to-leecher ratios, while clients initiate endgame mode when less than 5% of the file remains by requesting missing blocks from all unchoked peers in parallel. Each 2 MB chunk is validated against its SHA-1 hash before marking completion. With 2,000 seeders contributing 1 Mbps each, the swarm sustains 2 Gbps of dedicated seeding bandwidth.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Tracker server query saturation. Having 100K peers per swarm announcing every 30 seconds generates over 3,300 requests per second per active torrent. The remediation shifts swarm discovery to the Kademlia DHT, retains trackers solely for cold bootstrapping, and enforces client-side peer list caching with alerts configured if tracker response latencies exceed 100ms.", "level": "senior" }
+      {
+        "question": "Why split the file into pieces and blocks, and how do you stop a bad peer from corrupting a download?",
+        "answer": "Pieces are the unit of verification and sharing. A 4 GiB file in 2 MiB pieces gives 2,048 pieces, and the .torrent stores a 20-byte SHA-1 hash for each, about 40 KB in total. Pieces are requested as 16 KiB blocks (128 per piece), so one request is small and a peer can pipeline many requests across many connections. A peer announces a piece with have only after the whole piece passes its hash check. A failed check discards the 2 MiB, re-requests it from another peer and counts a strike against the sources, and a peer that keeps sending bad data is banned. The info_hash is the SHA-1 of the info dictionary, so the hash list itself is protected. The cost of a larger piece is wasted bandwidth on failure.",
+        "level": "senior"
+      },
+      {
+        "question": "Why rarest-first, and what is the last-piece problem?",
+        "answer": "If every peer fetches the same popular pieces, those pieces become abundant while the rest depend on a few seeders. If the only holder of piece 99 leaves, no one in the swarm can finish. Each client counts how many connected peers hold each piece from bitfield and have messages and requests the lowest count first. This spreads rare pieces quickly and lets the swarm tolerate seeder loss. The first few pieces (about 4) are picked at random so a new peer has something to upload sooner. Near the end, endgame mode sends requests for the remaining blocks to all unchoked peers and cancels the duplicates as blocks arrive, so one slow peer cannot stall the tail. Local counts are only an estimate of global rarity because a client sees just its own connections.",
+        "level": "senior"
+      },
+      {
+        "question": "Explain choking. Who gets unchoked, how often, and how does a brand-new peer get started?",
+        "answer": "A node uploads to about 4 peers at a time. Every 10 seconds it ranks interested peers by the rate they upload to it and unchokes the 3 fastest. The 4th slot is the optimistic unchoke, a random peer rotated every 30 seconds. A new peer has nothing to upload, so it can only get data from optimistic slots, which is how it bootstraps. A free-rider gets that same single slot and nothing more, so its speed collapses as the swarm fills with reciprocators. The design is a heuristic and not a proven equilibrium, since clients that upload to just the right peers can game it, and the optimistic slot is a deliberate leak to find better partners. Seeders cannot rank by download rate, so they unchoke by how fast a peer can take data or rotate round-robin.",
+        "level": "senior"
+      },
+      {
+        "question": "Show the swarm math. Can 10,000 peers really finish a 4 GB download in 5 minutes?",
+        "answer": "No. Total upload is 10,000 x 1 Mbps = 10 Gbps, and all of it serves the 8,000 leechers, so each gets 10 Gbps / 8,000 = 1.25 Mbps. A 32 Gb file at 1.25 Mbps takes 25,600 seconds, about 7.1 hours. Five minutes would need about 107 Mbps of upload per peer. A single leecher from one 10 Mbps source needs 3,200 seconds, about 53 minutes, and that is also the best any peer can do from its own 10 Mbps downlink. A client-server origin with 1 Gbps serves 8,000 leechers at 125 kbps each, about 71 hours, and it must send 32 TB. The P2P win is that supply grows with demand, and that finished peers keep seeding, so later arrivals see more capacity. Speed rises with average upload until the 10 Mbps downlink caps it.",
+        "level": "senior"
+      },
+      {
+        "question": "Most peers sit behind NAT. How do two of them connect?",
+        "answer": "Start with the cheap options. The client asks the router to open a port with UPnP or NAT-PMP, and a peer with a mapped port accepts incoming connections. Where that fails, uTP over UDP supports hole punching with a rendezvous message relayed by a third peer that both already talk to (the BEP 55 extension). Success depends on the NAT type, and symmetric NATs usually defeat punching. When a pair cannot connect, the client simply uses other peers, because a swarm of 10,000 offers many that can. BitTorrent itself does not use TURN relays since relaying file traffic is expensive, but a browser swarm (WebTorrent) must use WebRTC with STUN and optional TURN. uTP also uses a delay-based congestion controller that backs off when home users start other traffic.",
+        "level": "senior"
+      },
+      {
+        "question": "Walk through a Kademlia lookup and how a magnet link finds the file with no tracker.",
+        "answer": "A magnet link carries only the 20-byte info_hash. The client looks up that key in the DHT by sending get_peers to the alpha = 3 closest known nodes in parallel over UDP. Each response returns either peers (values) or closer nodes, and the client iterates until no closer node appears, which takes O(log2 N) steps, up to about 23 for 10M nodes and usually fewer. Then it connects to the peers, fetches the info dictionary from them through the metadata extension (ut_metadata), and verifies it against the info_hash before use. To be discoverable it sends announce_peer to the closest nodes with the token from get_peers, and these entries expire, so it re-announces periodically. Each node keeps 160 k-buckets of k = 8 contacts, refreshed when idle for 15 minutes. DHT discovery is slower than a tracker, so clients use both.",
+        "level": "staff"
+      },
+      {
+        "question": "When do you need more than a single tracker, and what does the DHT cost you?",
+        "answer": "Tracker load is peers divided by announce interval. At 10,000 peers and a 30-minute interval a swarm sends about 5.6 announces per second, and 100K peers send about 56 per second, which is small for one swarm. The pain comes from many swarms, flash crowds where thousands join in a minute, and the fact that a tracker is a single point of failure. A tracker is therefore replicated, and clients add peer exchange and the DHT. The DHT costs more per lookup, gives eventually consistent results, and is open to anyone, so an attacker can crowd a key. Defenses are node IDs tied to the node's IP (BEP 42) and verifying every peer set through the info_hash and piece hashes. We keep the tracker for fast bootstrap and the DHT for resilience.",
+        "level": "staff"
+      },
+      {
+        "question": "The last seeder leaves and the swarm is stuck at 97%. What do you do?",
+        "answer": "The swarm can complete only if every piece exists somewhere among the remaining peers, which is called distributed copies. If the count drops below 1, some piece has no holder. Prevention comes first. The original seed uses super-seeding, advertising one piece at a time and giving the next only after it appears elsewhere, so every piece leaves the origin once. Clients seed for a while after finishing, and we monitor the distributed copy count with an alert when it falls below 1.5. Recovery comes from an HTTP web seed (a plain URL serving the same file), a seedbox that rejoins, or a CDN fallback. The remaining peers keep the pieces they have, so a seed that returns for a few minutes can unblock all of them.",
+        "level": "staff"
+      },
+      {
+        "question": "How do you defend against poisoned data, fake peers and hash weaknesses?",
+        "answer": "Every piece is checked against the hash from the .torrent, and that file is identified by the info_hash, so a poisoned peer can only waste bandwidth. We track blocks per source, re-download a failed piece, and ban peers after repeated failures. Because a piece can contain blocks from many peers, a failed check does not immediately say who cheated, so clients attribute fault by re-requesting the blocks from a single peer when needed. Sybil attackers can fill the peer list and the DHT, which is why we cap connections per IP range and mix tracker, DHT and peer-exchange sources. SHA-1 is considered weak against collisions, and BitTorrent v2 moves to SHA-256 Merkle trees with 16 KiB leaves, which also lets a peer verify a block against the tree before the piece completes.",
+        "level": "staff"
+      },
+      {
+        "question": "Traffic grows 10x to a 100K-peer swarm for a hot file. What breaks first?",
+        "answer": "Per-peer speed does not get worse, because both supply and demand grow, so fair share stays about 1.25 Mbps. The first things to break are the start of the flash crowd and discovery. At the start only the origin seed holds the file, so the first copy of 4 GB leaves a 100 Mbps origin in about 5 minutes and rarest-first needs more time to spread it, which makes super-seeding and a web seed important. Announce traffic is about 56 per second for this one swarm and thousands per second across many hot swarms, so a single tracker needs replicas, and clients lean on the DHT and peer exchange for the rest. Each client still keeps only a few dozen connections, so the connection count per peer does not grow with swarm size.",
+        "level": "staff"
+      }
     ],
     "evolution": [
-      { "phase": "Phase 1: Centralized Download", "description": "Single HTTP server serves file. No P2P. Bandwidth limited to server capacity.", "components": ["HTTP file server", "CDN distribution"], "trigger": "Popular file overwhelms server bandwidth" },
-      { "phase": "Phase 2: Tracker-Based P2P", "description": "BitTorrent protocol with tracker, rarest-first, tit-for-tat. 2 MB pieces with SHA-1.", "components": ["Tracker server", "Peer wire protocol", "Piece management", "Choking algorithm"], "trigger": "Tracker becomes bottleneck or single point of failure" },
-      { "phase": "Phase 3: Decentralized Swarm", "description": "DHT peer discovery, uTP congestion control, NAT traversal. 10K peer swarms.", "components": ["Kademlia DHT", "STUN/TURN NAT traversal", "uTP protocol", "Endgame mode"], "trigger": "Tracker censorship or need for trackerless operation" }
+      { "phase": "Phase 1: Centralized Download", "description": "One HTTP server or CDN serves the file. Cost and bandwidth scale linearly with downloaders, and 8,000 leechers on a 1 Gbps origin get about 125 kbps each.", "components": ["HTTP file server", "CDN distribution"], "trigger": "A popular file overwhelms origin bandwidth or the egress bill" },
+      { "phase": "Phase 2: Tracker-Based P2P", "description": "Torrent files with 2 MiB pieces and SHA-1 hashes, a tracker for peers, rarest-first selection and tit-for-tat choking.", "components": ["Tracker server", "Peer wire protocol", "Piece management", "Choking algorithm"], "trigger": "The tracker becomes a bottleneck, a single point of failure or a takedown target" },
+      { "phase": "Phase 3: Decentralized Swarm", "description": "Kademlia DHT, magnet links, peer exchange, uTP congestion control, NAT traversal and web seeds as a fallback.", "components": ["Kademlia DHT", "UPnP and hole punching", "uTP protocol", "Endgame mode", "Web seeds"], "trigger": "Tracker outages or the need for trackerless operation" }
     ],
     "operational": {
       "slos": [
-        { "metric": "Download completion rate", "target": "> 95% of started downloads", "rationale": "Swarm health is evaluated by overall successful download completion percentages." },
-        { "metric": "Time to first byte", "target": "< 5 seconds after torrent add", "rationale": "Encompasses initial peer discovery and first validated piece download." },
-        { "metric": "Upload/download ratio per peer", "target": "> 0.8 average", "rationale": "Tit-for-tat incentives require reciprocal contribution for swarm viability." },
-        { "metric": "Piece integrity", "target": "100% SHA-1 verified", "rationale": "Corrupted or poisoned pieces must be discarded and re-downloaded immediately." }
+        { "metric": "Download completion rate", "target": "Above 95% of started downloads", "rationale": "A swarm that cannot finish is the clearest sign of missing pieces or lost seeders." },
+        { "metric": "Time to first verified piece", "target": "Under 30 seconds after adding a torrent, at p95", "rationale": "It covers peer discovery, handshakes and one piece download, and a long wait makes users abandon." },
+        { "metric": "Upload to download ratio per peer", "target": "Above 0.8 on average", "rationale": "Tit-for-tat only works if peers upload roughly what they take." },
+        { "metric": "Distributed copies per swarm", "target": "At least 1.5", "rationale": "Below 1.0 some piece has no holder and nobody can finish." }
       ],
       "incidents": [
-        { "scenario": "Swarm dies (all seeders leave)", "detection": "Active seeder count drops to 0 and incomplete downloads stall above 90%.", "mitigation": "Activate super-seeding mode on original seed nodes, provide incentive bonuses, or fall back to HTTP web seeds." },
-        { "scenario": "Free-rider dominates swarm bandwidth", "detection": "Upload-to-download ratio falls below 0.3 for more than 20% of connected peers.", "mitigation": "Enforce strict tit-for-tat choking, restrict unchoke slots, and disconnect leechers providing zero upload after 5 minutes." },
-        { "scenario": "NAT traversal failure rate spikes", "detection": "Over 40% of direct peer handshakes fail, driving massive spikes in TURN relay bandwidth.", "mitigation": "Provision supplementary TURN relay nodes, mandate uTP transport, and prioritize IPv6 peer peering." }
+        { "scenario": "Swarm stalls because the last seeders left", "detection": "Distributed copies fall below 1 and downloads stop at the same percentage.", "mitigation": "Enable super-seeding on the origin, bring up an HTTP web seed and ask seedboxes to rejoin." },
+        { "scenario": "Free-riders dominate swarm bandwidth", "detection": "The upload to download ratio falls below 0.3 for more than 20% of peers.", "mitigation": "Keep them choked so they use only the optimistic slot and prefer reciprocating peers." },
+        { "scenario": "Tracker overload during a flash crowd", "detection": "Announce latency passes 100ms and error rates rise.", "mitigation": "Add tracker replicas, lengthen the announce interval, and rely on the DHT and peer exchange." }
       ],
-      "costDrivers": ["TURN relay bandwidth (~20% of peers)", "Tracker/DHT infrastructure", "Seeder bandwidth incentive (super-seeding)", "IPv6 transition infrastructure"],
-      "multiRegion": "DHT is inherently global via Kademlia routing. Trackers are deployed regionally for rapid bootstrapping. Peers favor geographically proximate connections for lower latency and higher throughput. No central data store: file data lives exclusively on peers."
+      "costDrivers": ["Origin or web seed egress during the first hour", "Tracker and DHT bootstrap node infrastructure", "Seedbox capacity for long-tail files", "Optional relay bandwidth for WebRTC peers"],
+      "multiRegion": "The DHT is global by construction and has no regions. Trackers run in several regions for fast bootstrap, and clients prefer nearby peers through round-trip time and the peer list ordering. File data lives only on peers, so there is no central store to replicate."
     }
   },
   title: "Design a P2P File Transfer System (like BitTorrent)",
@@ -217,17 +284,17 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by clarifying whether tracker-based BitTorrent, trackerless DHT, or both are in scope, because peer discovery represents the first architectural fork.</p>
+          <p>Start by clarifying whether tracker-based BitTorrent, a trackerless DHT or both are in scope, because peer discovery is the first architectural fork.</p>
           <ul>
             <li><strong>Distribute massive files</strong> (100 MB to 100 GB) across thousands of distributed peers without central bandwidth bottlenecks</li>
-            <li><strong>Fixed-size piece decomposition</strong>: Partition files into 256 KB to 4 MB chunks that can be downloaded independently and out of order</li>
+            <li><strong>Fixed-size piece decomposition</strong>: Split files into pieces of 256 KB to a few MB that can be downloaded independently and out of order, requested as 16 KiB blocks</li>
             <li><strong>Peer discovery</strong>: Locate active swarm members possessing needed pieces using centralized trackers or decentralized DHT</li>
             <li><strong>Rarest-first piece scheduling</strong>: Prioritize downloading pieces held by the fewest peers to maximize replication</li>
             <li><strong>Tit-for-tat fairness</strong>: Incentivize contribution by preferentially uploading to peers who reciprocate with download bandwidth</li>
-            <li><strong>Torrent metadata and magnet links</strong>: Encapsulate file metadata, SHA-1 piece hashes, and tracker discovery endpoints</li>
+            <li><strong>Torrent metadata and magnet links</strong>: Carry file metadata, SHA-1 piece hashes and tracker endpoints in a .torrent, or only the info hash in a magnet link</li>
             <li><strong>Kademlia DHT</strong>: Provide trackerless peer discovery using XOR distance routing</li>
             <li><strong>Cryptographic piece validation</strong>: Verify each completed chunk against its SHA-1 hash before advertising availability</li>
-            <li><strong>Resumable transfers</strong>: Support resumption of interrupted downloads and enable immediate seeding of completed pieces</li>
+            <li><strong>Resumable transfers</strong>: Resume interrupted downloads by re-checking pieces on disk, and upload completed pieces immediately</li>
           </ul>
         </>
       ),
@@ -238,10 +305,10 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>The counterintuitive architectural quality of peer-to-peer networks is scalability through peers, where more downloaders generate more aggregate upload bandwidth. Ensure you address free-riding defenses and cryptographic integrity verification.</p>
+          <p>The distinctive quality of a peer-to-peer system is that more downloaders bring more upload bandwidth. Be ready to cover free-riding defenses and hash verification as well.</p>
           <ul>
-            <li><strong>Inverse Scalability</strong>: Swarm capacity grows proportionally with downloader count, reversing traditional client-server bottlenecks</li>
-            <li><strong>High Fault Tolerance</strong>: Any participating peer can disconnect without degrading file availability across the remaining swarm</li>
+            <li><strong>Inverse Scalability</strong>: Per-peer speed stays roughly constant as the swarm grows, because supply grows with demand, unlike a client-server origin</li>
+            <li><strong>High Fault Tolerance</strong>: Any single peer can leave without hurting availability, as long as every piece still exists on some remaining peer</li>
             <li><strong>True Decentralization</strong>: Eliminate single points of failure by supporting trackerless operation via Kademlia DHT</li>
             <li><strong>Strict Data Integrity</strong>: Detect and discard corrupted or tampered blocks before writing them to disk</li>
             <li><strong>Economic Fairness</strong>: Enforce game-theoretic tit-for-tat rules to prevent free-riding leechers from exhausting capacity</li>
@@ -255,12 +322,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Contrast single-client download durations against aggregate swarm throughput, because interviewers want to see that you understand why P2P outperforms client-server architectures only when the swarm is healthy.</p>
+          <p>Do the swarm math honestly, because it is easy to overstate what a swarm delivers. The useful comparison is total upload supply against total download demand, and the file size is 4 GiB split into 2 MiB pieces.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            <strong>Reconciling download times:</strong> A single leecher downloading from a lone 10 Mbps source requires approximately 53 minutes to transfer a 4 GB file.
-            In a healthy swarm of 10,000 peers employing rarest-first piece scheduling, aggregate swarm upload reaches approximately 10 Gbps, allowing effective downloads to complete in roughly 5 minutes at equilibrium.
-            The 53-minute metric represents the worst-case solo leecher, whereas the 5-minute target demonstrates the exponential scaling of collaborative upload swarms.
+            A lone leecher on a 10 Mbps source needs 32 Gb / 10 Mbps = 3,200 seconds, about 53 minutes, and that is also the floor for any peer on a 10 Mbps downlink.
+            In a flash crowd, total upload is 10,000 x 1 Mbps = 10 Gbps and all of it serves 8,000 leechers, so each gets 1.25 Mbps and finishes in about 7.1 hours. A five minute finish would need roughly 107 Mbps of upload per peer.
+            The client-server alternative is far worse, since a 1 Gbps origin gives each of 8,000 leechers 125 kbps (about 71 hours) and must send 32 TB. The swarm helps because supply grows with demand and because finished peers keep seeding. So per-peer speed is limited by the larger of the downlink time and the supply time.
           </p>
         </>
       ),
@@ -272,10 +339,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the interview room, clarify tracker vs DHT discovery as the initial fork, making NAT hole punching critical when explaining how peers behind firewalls connect.</p>
+            <p className="text-sm text-muted">Clarify tracker versus DHT discovery as the first fork, and explain how peers behind NAT connect.</p>
           </div>
 
-          <p>The architecture consists of three principal subsystems: discovery services (centralized trackers and Kademlia DHT nodes), the peer wire protocol governing bi-directional TCP data transfer, and the local choking state machine that prevents free-riding. NAT traversal mechanisms such as STUN and TURN ensure peers behind consumer firewalls can establish direct connections.</p>
+          <p>The architecture has three subsystems. Discovery uses trackers and Kademlia DHT nodes, the peer wire protocol moves data in both directions over TCP or uTP, and a local choking state machine prevents free-riding. For NAT, clients use UPnP or NAT-PMP port mapping and UDP hole punching, and they fall back to other peers when a pair cannot connect.</p>
           <p>For foundational context on how peer coordination replaces centralized file servers, review <Link prefetch={false} href="/system-design/core-concepts/02-client-server-vs-peer-to-peer" className="content-internal-link">Client-Server vs Peer-to-Peer Architectures</Link>.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -287,22 +354,22 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>This section explores the core algorithms underpinning BitTorrent: rarest-first piece scheduling to prevent swarm starvation, tit-for-tat unchoking to incentivize uploading, and Kademlia DHT routing for decentralized discovery.</p>
+          <p>This section covers the core algorithms. Rarest-first scheduling prevents swarm starvation, tit-for-tat unchoking rewards uploaders, and Kademlia DHT routing gives decentralized discovery.</p>
           <section>
             <h3>Piece Selection: Rarest-First Algorithm</h3>
-            <p>Rarest-first ensures that poorly replicated chunks receive immediate download priority, protecting the swarm against seeder attrition.</p>
+            <p>Rarest-first gives poorly replicated pieces priority, which protects the swarm when seeders leave.</p>
             <CodeBlock language="text" code={rarestFirst} />
           </section>
 
           <section>
             <h3>Tit-for-Tat (Choking Algorithm)</h3>
-            <p>Game-theoretic unchoking rewards nodes that contribute upload bandwidth, reaching a cooperative Nash equilibrium across the swarm.</p>
+            <p>Choking gives upload slots to peers that upload to us, which makes contributing the best strategy for most peers.</p>
             <CodeBlock language="text" code={titForTat} />
           </section>
 
           <section>
             <h3>Kademlia DHT Lookup</h3>
-            <p>Kademlia employs an XOR metric to organize 160-bit node identifiers into binary routing trees, achieving O(log N) lookup complexity.</p>
+            <p>Kademlia uses an XOR metric over 160-bit node IDs to organize routing tables, so a lookup takes O(log N) steps.</p>
             <CodeBlock language="text" code={dhtLookup} />
           </section>
         </div>
@@ -316,7 +383,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>BitTorrent Wire Protocol</h3>
-            <p>BitTorrent does not rely on a REST API because the wire protocol itself acts as the interface. The protocol runs over persistent TCP sockets using compact binary framed messages.</p>
+            <p>BitTorrent has no REST API, because the wire protocol is the interface. Peers keep long-lived TCP (or uTP) connections and exchange compact length-prefixed binary messages. Tracker announces are plain HTTP GET requests with the info hash, peer id, port and counters, and DHT queries are small UDP messages.</p>
             <CodeBlock language="text" code={wireProtocol} />
           </section>
           <section>
@@ -335,7 +402,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>.torrent File (Bencoded)</h3>
-            <p>The .torrent metadata file contains tracker announce URLs and a concatenated list of SHA-1 hashes covering every fixed-size piece.</p>
+            <p>The .torrent file holds the tracker URL and a concatenated list of 20-byte SHA-1 hashes, one per piece. For this file that is 2,048 hashes, about 40 KB.</p>
             <CodeBlock language="json" code={`{
   "announce": "http://tracker.example.com/announce",
   "info": {
@@ -346,11 +413,11 @@ export const content: ProblemContent = {
   }
 }
 
-info_hash = SHA-1(bencoded info dict) yielding a 20-byte swarm identifier`} />
+info_hash = SHA-1 of the bencoded info dict, a 20-byte swarm identifier (BitTorrent v2 uses SHA-256 and Merkle trees)`} />
           </section>
           <section>
             <h3>Kademlia DHT Routing Table</h3>
-            <p>Each node generates a 160-bit random identifier. The routing table maintains 160 k-buckets, where each bucket retains up to k=8 contact records for nodes residing within specific XOR distance intervals.</p>
+            <p>Each node picks a 160-bit identifier (BEP 42 derives it from the IP address to resist Sybil nodes). The routing table has up to 160 k-buckets, each holding up to k = 8 contacts in one XOR distance range, and the buckets split lazily, so only the ones near the node ID are populated.</p>
           </section>
         </div>
       ),
@@ -363,15 +430,15 @@ info_hash = SHA-1(bencoded info dict) yielding a 20-byte swarm identifier`} />
         <div className="stack-md">
           <section>
             <h3>Endgame Mode</h3>
-            <p>When fewer than 5% of pieces remain incomplete, slow peer links can delay transfer completion. The client broadcasts requests for all outstanding blocks to all unchoked peers in parallel, accepting the first valid response and cancelling outstanding duplicates.</p>
+            <p>Near the end of a download, the last blocks may be stuck on a slow peer. Once every remaining block has already been requested from someone, which is typically the last few percent of the file, the client sends duplicate requests for them to all unchoked peers. It accepts the first valid response and sends cancel messages for the rest.</p>
           </section>
           <section>
             <h3>Peer Churn and Swarm Maintenance</h3>
-            <p>Peers continuously join and depart. Clients re-announce to trackers every 30 minutes and republish to the DHT every 15 minutes, while maintaining a pool of 20 to 50 active TCP connections and replacing disconnected sockets dynamically.</p>
+            <p>Peers join and leave constantly. Clients re-announce to the tracker about every 30 minutes (the tracker sets the interval) and re-announce to the DHT periodically before stored entries expire. They keep a few dozen connections open and replace dropped ones from the peer list.</p>
           </section>
           <section>
             <h3>Piece Corruption and Anti-Poisoning</h3>
-            <p>Every downloaded piece is verified against its authoritative SHA-1 hash. If a checksum mismatch occurs, the block is discarded and re-requested from an alternate peer, while peers sending corrupt blocks repeatedly are blacklisted.</p>
+            <p>Every piece is verified against its SHA-1 hash before it is marked complete or announced. On a mismatch the piece is discarded and re-requested from other peers, and peers that repeatedly contribute to failed pieces are banned.</p>
           </section>
         </div>
       ),
@@ -384,35 +451,35 @@ info_hash = SHA-1(bencoded info dict) yielding a 20-byte swarm identifier`} />
         <div className="stack-md">
           <section>
             <h3>Why P2P Outperforms Client-Server for Large Files</h3>
-            <p>In client-server architectures, server bandwidth is the bottleneck and infrastructure cost scales linearly with downloaders. In P2P architectures, additional downloaders contribute aggregate upload bandwidth, accelerating transfer speeds for the entire swarm. For example, 10,000 peers uploading at 1 Mbps yield 10 Gbps of collective transfer capacity.</p>
+            <p>In a client-server design the origin bandwidth is the bottleneck, and its cost grows linearly with downloaders. In a swarm each downloader also uploads, so 10,000 peers at 1 Mbps add 10 Gbps of capacity, while the origin only has to send each piece once. The gain is cost and scale, and it is not magic speed, since each leecher still gets about 1.25 Mbps in the flash crowd.</p>
           </section>
           <section>
             <h3>Magnet Links and Trackerless Torrents</h3>
-            <p>Magnet URIs encapsulate only the 20-byte cryptographic info hash. Clients bootstrap discovery through DHT nodes and fetch piece metadata directly from connected swarm peers via extension protocols, rendering centralized .torrent hosting unnecessary.</p>
+            <p>A magnet URI carries only the 20-byte info hash. The client finds peers through the DHT, then fetches the info dictionary from those peers using the ut_metadata extension and checks it against the info hash, so no .torrent hosting is needed.</p>
           </section>
           <section>
             <h3>WebTorrent: Browser-Based P2P</h3>
-            <p>WebTorrent facilitates peer-to-peer data exchange directly inside web browsers using WebRTC data channels. WebRTC signaling executes over WebSocket trackers, enabling streaming video distribution directly between browser tabs to minimize CDN egress bills.</p>
+            <p>WebTorrent exchanges data between browsers over WebRTC data channels, with signaling through WebSocket trackers. This is where STUN and TURN belong, because browsers cannot open raw TCP or UDP sockets, and it can cut CDN egress for streaming video.</p>
           </section>
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on rarest-first scheduling, tit-for-tat incentives, and Kademlia DHT routing.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on rarest-first scheduling, tit-for-tat incentives and Kademlia DHT routing.</p>
                 <ul className="minute-cut-list">
-                  <li>2 MB pieces with SHA-1 hash verification per chunk (8 min)</li>
+                  <li>2 MiB pieces with SHA-1 hash verification per piece (8 min)</li>
                   <li>Rarest-first piece scheduling across active peer connections (9 min)</li>
                   <li>Tracker and Kademlia DHT for robust peer discovery (8 min)</li>
                 </ul>
               </li>
-              <li>Frame the design around content-addressed chunking: the 20-byte info hash identifies the swarm, embedding integrity verification and deduplication directly into the protocol.</li>
-              <li>Detail how trackers and DHT provide peer discovery, with clients maintaining 20 to 50 connections and replacing churned peers continuously.</li>
+              <li>Frame the design around content-addressed chunking, where the 20-byte info hash identifies the swarm and the piece hashes give integrity verification for free.</li>
+              <li>Detail how trackers and the DHT provide peer discovery, with clients keeping a few dozen connections and replacing churned peers continuously.</li>
               <li>Explain rarest-first piece selection: prioritizing the pieces held by the fewest peers accelerates overall swarm completion and prevents missing tail chunks.</li>
-              <li>Walk through tit-for-tat choking: upload bandwidth is allocated to peers who upload to you, while optimistic unchoking periodically probes new peers.</li>
-              <li>Describe endgame mode when less than 5% of data remains, requesting missing blocks from all peers in parallel to prevent tail latency stalls.</li>
+              <li>Walk through tit-for-tat choking. Upload slots go to the 3 fastest peers that upload to you, and one optimistic slot rotates every 30 seconds to probe new peers.</li>
+              <li>Describe endgame mode, where the last outstanding blocks are requested from all unchoked peers in parallel to prevent tail stalls.</li>
               <li>Explain cryptographic verification: every piece is validated via SHA-1 upon receipt, corrupt chunks are discarded, and offending peers are blacklisted.</li>
-              <li>Highlight the common pitfall of downloading pieces in sequential order, which ignores the rarest-first strategy and starves the swarm when popular pieces saturate.</li>
+              <li>Highlight the common pitfall of downloading pieces in sequential order, which ignores rarest-first and starves the swarm of rare pieces.</li>
             </ul>
           </section>
         </div>
@@ -424,21 +491,21 @@ info_hash = SHA-1(bencoded info dict) yielding a 20-byte swarm identifier`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>P2P systems trade decentralization against discoverability, contrasting tracker simplicity against DHT complexity.</p>
+          <p>P2P systems trade decentralization against discoverability, which is tracker simplicity against DHT complexity.</p>
           <section>
             <h3>Choking and Unchoking Algorithm: State Machine</h3>
-            <p>The peer wire state machine governs upload throttling and reciprocal bandwidth allocation across four distinct connection states.</p>
+            <p>Four flags per connection drive upload throttling and reciprocal bandwidth allocation.</p>
             <CodeBlock language="text" code={chokingAlgorithm} />
           </section>
 
           <section>
             <h3>Routing Table Maintenance in Kademlia</h3>
-            <p>When a message arrives from node X, the local node calculates XOR distance and checks the corresponding k-bucket. If the bucket is full, the node pings the least-recently-seen entry. If that contact responds, it is retained because empirical studies show long-lived nodes remain online significantly longer, and node X is discarded. Buckets refresh periodically every 15 minutes.</p>
+            <p>When a message arrives from node X, the local node computes the XOR distance and picks the matching k-bucket. If the bucket is full, the node pings the least-recently-seen entry. If that contact responds, it is kept and node X is dropped, because nodes that have been up longer tend to stay up longer. A bucket with no activity for 15 minutes is refreshed with a lookup.</p>
           </section>
 
           <section>
             <h3>Why Piece Size Matters</h3>
-            <p>Selecting piece chunk sizes represents a delicate trade-off between metadata overhead, disk I/O efficiency, and rarest-first scheduling flexibility.</p>
+            <p>Piece size trades metadata size and disk efficiency against scheduling flexibility.</p>
             <CodeBlock language="text" code={pieceSizeTradeoff} />
           </section>
         </div>

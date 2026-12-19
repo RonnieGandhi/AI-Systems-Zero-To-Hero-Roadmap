@@ -499,6 +499,45 @@ export const content: ProblemContent = {
       "Track stock per ingredient (milk, sugar, syrup) and let each decorator check its own reserve before brewing.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Add per ingredient stock for milk, sugar and syrup. Where does the check live?",
+        answer: "Today CoffeeMachine only tracks coffeeBeans in tryConsumeIngredients. Replace it with a map of ingredient to count, and give Beverage a method that returns the ingredients it needs, which each decorator extends by adding its own. Then tryConsumeIngredients checks every needed item and decrements them all inside one lock hold. The failure mode is decrementing the first item and then failing on the second, so verify all before changing any.",
+        level: "senior",
+      },
+      {
+        question: "A customer inserts coins and wants to cancel. What does the current design do?",
+        answer: "Nothing, because CoffeeMachineState has only selectBeverage, insertCoin and brew, and PaymentPendingState prints a message that says complete it or cancel. Add a cancel method to the interface. IdleState and BrewingState reject it, and PaymentPendingState refunds getInsertedCash, calls resetCash, clears the selected beverage and moves to IdleState. Every existing state class must implement the new method, which is the cost of a wider interface.",
+        level: "senior",
+      },
+      {
+        question: "Two customers use the machine from two threads. What is protected and what is not?",
+        answer: "Only tryConsumeIngredients and restock take the machine lock, so two brews cannot both take the last bean. The state field, selectedBeverage and insertedCash are plain fields, so a select from one thread can interleave with an insertCoin from another, mixing cash across customers. The honest answer is that a real machine serves one person, so serialize the three proxy methods on the machine lock, which also lets setState happen safely.",
+        level: "staff",
+      },
+      {
+        question: "Money is a double. What bug can that cause and how do you fix it?",
+        answer: "PaymentPendingState.insertCoin compares getInsertedCash against getCost with a double, and the cost is a sum of decorator deltas like 0.20 and 0.60. Binary rounding can leave a total that is a hair under the price even when exact coins were inserted, so the machine never moves to BrewingState. Store money as integer cents in Beverage and CoffeeMachine, and format only when printing. Change then becomes an exact integer subtraction.",
+        level: "staff",
+      },
+      {
+        question: "Brewing fails on ingredients. Walk through what the customer gets.",
+        answer: "BrewingState.brew calls tryConsumeIngredients. If it returns false, the machine prints the refund message, calls resetCash and moves to IdleState. Note that selectedBeverage is not cleared on that branch, unlike the success branch, and nothing returns the money as an amount, since the cash is only zeroed. A fix is to print or return the refunded amount and clear the beverage in both branches.",
+        level: "senior",
+      },
+      {
+        question: "Why Decorator for add ons and not a list of condiments on one Beverage?",
+        answer: "With decorators, getCost and getDescription recurse down the wrapper chain, so a new SyrupDecorator needs no change to Espresso or CoffeeMachine, and order and repeats are natural, like double sugar. A list on Beverage would be simpler to inspect and to ask for ingredients. The cost of decorators is that you cannot read what is inside without extra methods, and the stock check needs the chain walked, so a list is better once you need inventory.",
+        level: "staff",
+      },
+      {
+        question: "How do you test the last bean race and the payment flow deterministically?",
+        answer: "For payment, drive CoffeeMachine through selectBeverage, insertCoin and brew with SugarDecorator around MilkDecorator around Espresso, and assert the cost is 2.70 within a tolerance and that the state ends in IdleState. For the race, restock down to one bean, release two threads from a latch that both call tryConsumeIngredients, and assert exactly one returns true. The coffeeBeans count is the only shared state under the lock, so the test is small.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Coffee Machine",
   order: 26,
   sections: [
@@ -641,7 +680,7 @@ Coffee Machine  ·  UML Class Diagram
           <ol>
             <li>In the idle state only selecting a drink is meaningful; it records the selection and advances to payment-pending.</li>
             <li>In payment-pending, inserted coins accumulate and the machine advances to brewing only once the running total meets or exceeds the drink&rsquo;s cost.</li>
-            <li>In brewing, the machine checks ingredients, dispenses the drink and any change, resets state, and returns to idle; if ingredients are short it refunds and returns to idle.</li>
+            <li>In brewing, the machine checks ingredients, dispenses the drink and any change, resets state, and returns to idle. If ingredients are short, it refunds and returns to idle.</li>
           </ol>
           <p>Because every out-of-order action (paying before selecting, brewing before paying) is handled by the current state rejecting it, the machine can never reach an inconsistent condition, and adding a new phase is just one more state class.</p>
         </div>

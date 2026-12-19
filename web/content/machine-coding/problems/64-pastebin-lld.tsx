@@ -717,6 +717,45 @@ export const content: ProblemContent = {
       "Custom aliases for short keys with a collision check against `pasteStore`.",
     ],
   },
+  lldDepth: {
+    probes: [
+      {
+        question: "Two clients paste the same text at the same moment. Walk through what createPaste does.",
+        answer: "Both compute the SHA-256 outside the lock, then queue for the write lock. The first finds nothing in contentHashToKey, takes the next id from the AtomicLong, encodes it with Base62Encoder, and stores the Paste. The second then sees the hash, finds a live Paste with the same creator and visibility, and returns the same short key. Doing the check and the puts in one critical section is what prevents two keys for one paste.",
+        level: "senior",
+      },
+      {
+        question: "Why does getPaste release the read lock before taking the write lock to evict?",
+        answer: "A ReentrantReadWriteLock cannot upgrade, so asking for the write lock while holding the read lock would block forever. getPaste lets go of the read lock, takes the write lock, and looks the paste up again. Another thread may already have evicted it, or a sweep may have run, so the second check on isExpired decides whether to remove it. The cost is a second lookup, and that only happens on the rare expired path.",
+        level: "senior",
+      },
+      {
+        question: "A user pastes the same text twice with different TTLs. What does the second call return?",
+        answer: "The dedup branch only compares creator, visibility and that the old paste is not expired, so it returns the existing short key and the new ttlSeconds is ignored. A one hour request can come back with a key that expires in a minute, or never. I would include the expiry in the dedup condition, or skip reuse when the requested ttl differs. Also contentHashToKey holds one key per hash, so two creators with equal text overwrite each other's entry.",
+        level: "senior",
+      },
+      {
+        question: "Keys come from a counter, so they are sequential. What is the risk and how do you change it?",
+        answer: "Anyone can walk the key space and read UNLISTED pastes, and getPaste does not even take a requester, so PRIVATE is stored on Paste but never enforced. I would pass a requesterId into getPaste and check visibility against creatorId. To hide the order I would scramble the id before Base62Encoder.encode with a bijection modulo 62 to the seventh power, which keeps uniqueness without a collision retry. Random keys with a retry loop are the simpler alternative.",
+        level: "staff",
+      },
+      {
+        question: "What breaks at 10x pastes, and when the service runs on many servers?",
+        answer: "Every create takes the single write lock, and purgeExpiredPastes scans all of pasteStore under that same lock and recomputes SHA-256 per removed paste, so each sweep stalls writers. I would store the hash in Paste and use a min heap by expiry so the sweeper pops only due items. Across servers the in memory AtomicLong repeats ids, so each node leases id blocks from a counter service, and dedup moves to a unique index.",
+        level: "staff",
+      },
+      {
+        question: "How do you test expiry without the demo's one second sleep?",
+        answer: "PasteService calls System.currentTimeMillis directly in createPaste, getPaste and purgeExpiredPastes, so tests must sleep. I would inject a LongSupplier clock in the constructor and let tests move it. Then I create a paste with ttl 1, advance two seconds, assert getPaste returns null and the entry left pasteStore, and call purgeExpiredPastes directly for the sweeper path. The scheduled executor should be optional so tests do not start a thread.",
+        level: "senior",
+      },
+      {
+        question: "Add burn after read. Why can the current getPaste not just delete on first view?",
+        answer: "getPaste serves hits under the read lock, so many readers can pass at once and two of them could both see the paste before either deletes it. For a burn flag, getPaste must take the write lock for those pastes, remove the entry from pasteStore and contentHashToKey, then return the content. Readers of normal pastes keep the shared lock. The cost is that burn pastes serialize, and a crash after removal but before the response loses the content.",
+        level: "senior",
+      },
+    ],
+  },
   title: "Pastebin (LLD)",
   order: 64,
   sections: [

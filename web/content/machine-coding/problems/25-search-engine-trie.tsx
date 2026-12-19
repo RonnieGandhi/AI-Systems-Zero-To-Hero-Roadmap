@@ -542,15 +542,15 @@ export const content: ProblemContent = {
       "SearchResult",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`TFIDFRankingStrategy` and `SimpleFrequencyRankingStrategy` implement `RankingStrategy`, swapped with `setRankingStrategy()`." },
-      { pattern: "Data structure encapsulation", where: "`Trie` owns character paths, the inverted index owns `Posting` lists, and the ranker owns scoring, so each can change alone." },
+      { pattern: "Strategy", where: "`TFIDFRankingStrategy` and `SimpleFrequencyRankingStrategy` implement different document-scoring methods." },
+      { pattern: "Data structure encapsulation", where: "`Trie` manages prefix paths, the inverted index manages `Posting` lists, and the ranking strategy calculates scores." },
     ],
-    keyIdea: "Cache a top-5 suggestion list at every `TrieNode` on insert, so autocomplete is an O(length of prefix) walk plus an O(1) read. A multi-term query is OR: each term's scores are summed per document, so any matching document is returned.",
-    hazard: "Indexing documents while users autocomplete. `TrieNode.addSuggestion()` takes the node's write lock, `getSuggestions()` returns a copy under the read lock, and child links use `ConcurrentHashMap.computeIfAbsent`.",
+    keyIdea: "Each `TrieNode` caches its top five suggestions when a word is inserted. Autocomplete only walks the prefix and reads that list. Search combines document scores for each query term.",
+    hazard: "Index updates can run while users request suggestions. Each trie node uses a write lock for updates and returns a copy under the read lock. Child nodes are created safely for concurrent writers.",
     extensions: [
-      "Rank suggestions by query frequency instead of word length, keeping the top 5 per node with a small min-heap.",
-      "Add a `BM25RankingStrategy` as one more `RankingStrategy` without touching `SearchEngine`.",
-      "Add strict AND queries by intersecting document-ordered posting lists with an O(N+M) merge, and NOT with a set difference.",
+      "Rank suggestions by query frequency and keep the best five at each node.",
+      "Add `BM25RankingStrategy` for another document-scoring method.",
+      "Support strict AND queries by intersecting sorted posting lists.",
     ],
   },
   lldDepth: {
@@ -798,6 +798,6 @@ Search Engine with Trie  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

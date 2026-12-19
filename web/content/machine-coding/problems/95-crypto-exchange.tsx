@@ -639,16 +639,16 @@ export const content: ProblemContent = {
       "TransactionStatus",
     ],
     patterns: [
-      { pattern: "Status state machine", where: "`TransactionStatus` drives each lifecycle, and a deposit flips from `PENDING_CONFIRMATION` to `CONFIRMED` at 6 blocks." },
-      { pattern: "Idempotent receiver", where: "`registerDeposit()` adds the `txHash` to `seenTxHashes` first and ignores a repeat report." },
-      { pattern: "Threshold gate with fallback", where: "Over 1 BTC a `WithdrawalRequest` starts in `PENDING_MANUAL_AUDIT`, and a dry hot wallet sends small ones there too." },
+      { pattern: "Status state machine", where: "`TransactionStatus` tracks a deposit from `PENDING_CONFIRMATION` to `CONFIRMED`." },
+      { pattern: "Idempotent receiver", where: "`registerDeposit()` checks `seenTxHashes` before accepting a transaction." },
+      { pattern: "Threshold gate with fallback", where: "Large withdrawals and insufficient hot-wallet funds enter manual review." },
     ],
-    keyIdea: "A deposit is not final on arrival because a reorg can orphan it, so hold it pending and credit only at 6 confirmations. Registration is idempotent on `txHash`. Keep a small hot float online and sweep any excess over 10 BTC to cold.",
-    hazard: "Spending the same funds twice. `requestWithdrawal()` debits the user balance before any payout is queued, but its read, check and write is not atomic. In Java `debitHotWallet()` is `synchronized`, so the float cannot be overdrawn.",
+    keyIdea: "Deposits remain pending until enough confirmations protect them from chain reorganization. `txHash` prevents duplicate deposits. Excess hot-wallet funds move to cold storage.",
+    hazard: "Withdrawal balance checking and debiting are not atomic, so concurrent requests need stronger protection. `debitHotWallet()` is synchronized to protect the hot-wallet float.",
     extensions: [
-      "Per-asset confirmation depth, so each chain gets its own target instead of one `TARGET_CONFIRMATIONS`.",
-      "Replace the manual cold pull with a low-water mark that tops up the hot wallet from cold automatically.",
-      "Replace the single 1 BTC check with a chain of approval handlers for limits, AML/KYC and multi-sig, each able to stop a payout.",
+      "Configure confirmation requirements separately for each blockchain.",
+      "Top up the hot wallet automatically when its balance falls below a threshold.",
+      "Run payout limits, compliance checks, and multi-signature approval as separate handlers.",
     ],
   },
   lldDepth: {
@@ -913,7 +913,7 @@ Crypto Exchange  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

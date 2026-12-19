@@ -490,16 +490,16 @@ export const content: ProblemContent = {
       "NonRefundableCancellationStrategy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`CancellationStrategy` swaps flexible and non-refundable refund rules without touching the service." },
-      { pattern: "Interval evaluation", where: "`Reservation.overlaps` hides the half-open overlap test, which keeps the service loop trivial." },
-      { pattern: "Per-room fine-grained lock", where: "A `ReentrantLock` lives on each `Room`, so bookings for different rooms run in parallel." },
+      { pattern: "Strategy", where: "`CancellationStrategy` provides flexible and non-refundable refund rules." },
+      { pattern: "Interval evaluation", where: "`Reservation.overlaps` centralizes the date conflict check used by the booking service." },
+      { pattern: "Per-room fine-grained lock", where: "Each `Room` has a `ReentrantLock`, so different rooms can be booked in parallel." },
     ],
-    keyIdea: "Treat each stay as the half-open range `[checkIn, checkOut)`. Overlap means `existingCheckIn < newCheckOut && newCheckIn < existingCheckOut`, so a same-day checkout and check-in is not a conflict.",
-    hazard: "Two guests both see the last room free, then both book it. `bookRoom` takes the room's lock and re-scans for overlap inside it before adding the `Reservation`. `cancelled` is `volatile` and cancel runs under that lock.",
+    keyIdea: "Each stay uses a half-open date range that includes check-in but excludes check-out. This lets one guest check in on the same day another guest checks out. `Reservation.overlaps` performs the shared conflict check.",
+    hazard: "Two guests may see the same room as available. `bookRoom` checks for conflicts and saves the reservation while holding the room lock. Cancellation uses the same lock.",
     extensions: [
-      "Add a new refund tier such as a 7-day window as one more `CancellationStrategy`, with no change to the service.",
-      "Index reservations per room in a sorted structure so overlap checks stop scanning the whole ledger.",
-      "Multi-room bookings: lock the rooms in sorted id order to avoid deadlock, as the wallet design does.",
+      "Add another refund window with a new `CancellationStrategy`.",
+      "Store reservations in date order to avoid scanning every booking for a room.",
+      "Lock multiple rooms in sorted id order when one reservation covers several rooms.",
     ],
   },
   lldDepth: {
@@ -749,7 +749,7 @@ Hotel Booking System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

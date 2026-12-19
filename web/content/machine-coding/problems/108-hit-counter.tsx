@@ -645,16 +645,16 @@ export const content: ProblemContent = {
       "HitCounterFactory",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`QueueHitCounter` and `BucketHitCounter` both implement `HitCounter`, and `HitCounterFactory` picks one by `Strategy`." },
-      { pattern: "Decorator", where: "`MonotonicClock` wraps the injected `Clock` and raises a backwards reading to the highest second seen." },
-      { pattern: "Fine-grained locking", where: "Each `Bucket` guards its own second and count, so hits in different seconds never contend." },
+      { pattern: "Strategy", where: "`QueueHitCounter` and `BucketHitCounter` implement `HitCounter`, and `HitCounterFactory` selects one." },
+      { pattern: "Decorator", where: "`MonotonicClock` wraps a `Clock` and prevents time from moving backwards." },
+      { pattern: "Fine-grained locking", where: "Each `Bucket` protects its own timestamp and count." },
     ],
-    keyIdea: "Keep W buckets indexed by `second % W`, each storing the second it owns and a count. A bucket whose owner no longer matches is stale and is reset on the next hit, so memory stays fixed at W, `hit` is O(1) and `getHits` sums W buckets.",
-    hazard: "Two threads can both see a stale bucket, reset it and lose a hit. `Bucket.add()` does the owner check, reset and increment atomically (per-bucket lock in Java and Python, one event-loop turn in TypeScript) and never rewinds a newer second.",
+    keyIdea: "A ring has one bucket per second in the window. Each bucket stores its second and count. An old bucket resets on its next hit, keeping memory fixed and updates constant-time.",
+    hazard: "Two threads could reset the same stale bucket and lose a hit. `Bucket.add()` checks the second, resets if needed, and increments atomically.",
     extensions: [
-      "Per-key counters in a concurrent map, evicting a key once a full window passes with no hits.",
-      "Rolling rate limiter: allow a call while `getHits()` is under the limit, using an atomic check-and-hit to stay exact.",
-      "Approximate counting at huge scale with sharded counters merged on read, or a Redis `INCR` per bucket with expiry.",
+      "Keep counters per key and remove a key after a full inactive window.",
+      "Combine `getHits()` and `hit()` atomically to build a rolling rate limiter.",
+      "Use sharded counters or expiring Redis buckets for higher scale.",
     ],
   },
   lldDepth: {
@@ -1026,6 +1026,6 @@ Hit Counter  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

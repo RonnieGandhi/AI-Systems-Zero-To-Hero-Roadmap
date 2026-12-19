@@ -474,15 +474,15 @@ export const content: ProblemContent = {
       "StandardDice",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`DiceStrategy` lets `StandardDice` be swapped for a loaded or scripted die so tests are deterministic and the game loop never changes." },
-      { pattern: "Single Responsibility", where: "The dice only generates values, `Board` only resolves cell jumps, and `GameManager` only runs the turn loop." },
+      { pattern: "Strategy", where: "`StandardDice` implements `DiceStrategy`, allowing tests to use a fixed sequence of rolls." },
+      { pattern: "Single Responsibility", where: "The dice generates rolls, `Board` handles cell jumps, and `GameManager` controls turns." },
     ],
-    keyIdea: "A snake and a ladder are the same move, a jump to another cell. One `specialCells` map from head or base to destination models both, so `Board.getNextPosition()` is one lookup, repeated while the destination is also a jump, and no snake or ladder classes are needed.",
-    hazard: "Overshooting the last cell. `GameManager.takeTurn()` rejects a roll past the final cell, leaves the position unchanged and re-queues the player. A win counts only on exact landing, checked after the jump resolves.",
+    keyIdea: "Snakes and ladders both move a player to another cell. The `specialCells` map stores each start and destination, so `Board.getNextPosition()` can follow jumps until the player reaches a normal cell.",
+    hazard: "A roll can move past the last cell. `GameManager.takeTurn()` rejects that move and keeps the player in place. The player wins only by landing exactly on the final cell after all jumps.",
     extensions: [
-      "Fewest throws to win: BFS from cell 1 over the six faces, rewriting landings through `specialCells`, in O(N) time.",
-      "Scripted or loaded dice for tests as one more `DiceStrategy` implementation.",
-      "A teleport power-up added as extra edges in the board graph instead of rewriting the traversal.",
+      "Use breadth-first search to calculate the fewest dice rolls needed to win.",
+      "Add scripted or loaded dice with another `DiceStrategy` implementation for repeatable tests.",
+      "Support teleport cells by adding more jumps to `specialCells`.",
     ],
   },
   lldDepth: {
@@ -727,6 +727,6 @@ Snake & Ladder  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

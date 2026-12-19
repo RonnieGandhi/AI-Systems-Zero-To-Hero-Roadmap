@@ -811,15 +811,15 @@ export const content: ProblemContent = {
       "SecondPriceVickreyAuction",
     ],
     patterns: [
-      { pattern: "Specification", where: "Geo and device `TargetingSpecification` classes stack on an `AdCampaign` and every one must pass." },
-      { pattern: "Strategy", where: "`AuctionStrategy` isolates `SecondPriceVickreyAuction`, so a first-price model can replace it." },
+      { pattern: "Specification", where: "Geo and device rules implement `TargetingSpecification` for each `AdCampaign`." },
+      { pattern: "Strategy", where: "`SecondPriceVickreyAuction` implements `AuctionStrategy`, allowing another auction model." },
     ],
-    keyIdea: "Filter campaigns cheapest-first by targeting, frequency cap and remaining budget, then run a second-price auction. The winner pays the runner-up bid plus $0.01, never more than its own bid, or a reserve floor when only one bidder is left.",
-    hazard: "A parallel request drains the winner's budget between selection and charge. `AdCampaign.tryDeductBudget()` does compare-and-set on an `AtomicLong` of micro-cents, and on failure the engine drops that winner and re-auctions.",
+    keyIdea: "The engine filters campaigns by targeting, frequency limits, and budget before running an auction. In a second-price auction, the winner pays just above the next bid, capped by its own bid.",
+    hazard: "Another request could spend the winner’s budget before charging. `AdCampaign.tryDeductBudget()` updates micro-cents atomically. A failed charge removes that winner and runs the auction again.",
     extensions: [
-      "Reset impression counts on a schedule by keying `FrequencyCapper` on user and date, instead of calling `resetDailyCaps()` by hand.",
-      "Add a first-price `AuctionStrategy` and compare revenue against second price.",
-      "Pace each campaign's daily budget evenly across the day instead of spending it early.",
+      "Reset frequency counts by user and date instead of manually calling `resetDailyCaps()`.",
+      "Compare revenue with a first-price `AuctionStrategy`.",
+      "Spread each campaign’s daily budget across the day instead of spending it early.",
     ],
   },
   lldDepth: {
@@ -1077,6 +1077,6 @@ Ad-Serving Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

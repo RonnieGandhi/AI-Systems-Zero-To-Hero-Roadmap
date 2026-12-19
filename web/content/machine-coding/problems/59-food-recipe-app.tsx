@@ -526,15 +526,15 @@ export const content: ProblemContent = {
       "DietaryTag",
     ],
     patterns: [
-      { pattern: "Single Responsibility", where: "`UnitConverter` owns unit math while `RecipeService` owns scaling and pantry ranking." },
-      { pattern: "Immutable Value Object", where: "`Ingredient` is final and never mutated, so scaling and conversion return fresh instances." },
+      { pattern: "Single Responsibility", where: "`UnitConverter` handles measurements, while `RecipeService` scales recipes and calculates pantry matches." },
+      { pattern: "Immutable Value Object", where: "`Ingredient` is immutable, so conversion and scaling return new instances." },
     ],
-    keyIdea: "Route every conversion through one base unit per family. Crossing weight and volume needs the ingredient's density, since weight divided by density gives volume and volume times density gives weight. A cup of flour and a cup of lead differ.",
-    hazard: "A big recipe that merely shares staples outranking a small makeable one. `getMatchScore()` divides matched by total ingredients after the dietary filter. `scaleRecipe()` returns fresh `Ingredient` objects, never mutating the shared recipe.",
+    keyIdea: "Every unit conversion goes through a base unit for weight or volume. Converting between weight and volume uses the ingredient’s density. Recipe scaling returns new ingredient values.",
+    hazard: "A recipe with many common ingredients could outrank a smaller recipe that is easier to make. `getMatchScore()` uses the fraction of matched ingredients after dietary filtering.",
     extensions: [
-      "Add ingredient substitutions, such as a vegan swap, that lift a recipe's match score.",
-      "Weight the pantry score by ingredient importance instead of a flat fraction.",
-      "Report unknown ingredient densities instead of silently converting with a default.",
+      "Support ingredient substitutions when calculating the pantry match.",
+      "Weight essential ingredients more heavily in the match score.",
+      "Report missing ingredient densities instead of using a default conversion.",
     ],
   },
   lldDepth: {
@@ -776,6 +776,6 @@ Food Recipe App  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

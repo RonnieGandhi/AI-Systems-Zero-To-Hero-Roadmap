@@ -1023,16 +1023,16 @@ export const content: ProblemContent = {
       "ShuffleMode",
     ],
     patterns: [
-      { pattern: "Indexed linked list", where: "`nodeMap` finds a `PlaylistNode` in O(1) and the doubly linked list relinks it without shifting." },
-      { pattern: "Enum state machine", where: "`RepeatMode` and `ShuffleMode` decide what `next()` and `prev()` mean over one stored order." },
-      { pattern: "Single Responsibility", where: "`Song` is plain data while `PlaylistManager` owns list layout and navigation rules." },
+      { pattern: "Indexed linked list", where: "`nodeMap` finds each `PlaylistNode`, and the doubly linked list supports local relinking." },
+      { pattern: "Enum state machine", where: "`RepeatMode` and `ShuffleMode` define how `next()` and `prev()` navigate." },
+      { pattern: "Single Responsibility", where: "`Song` stores track data, while `PlaylistManager` manages order and navigation." },
     ],
-    keyIdea: "Pair a hash map from song id to node with a doubly linked list, so lookup is O(1) and a move relinks only two neighbors. Repeat and shuffle are a policy layer, so shuffle walks a Fisher-Yates id permutation and never rearranges the list.",
-    hazard: "Removing the currently playing node leaves `current` dangling. `removeSong()` advances `current` as `next()` would before unlinking, clears it if the sole song wrapped onto itself, re-syncs `shuffleIndex`, and fixes `head` and `tail`.",
+    keyIdea: "A hash map finds each song’s linked-list node directly. Moving a song only changes its neighboring links. Shuffle uses a separate shuffled order and does not rearrange the playlist.",
+    hazard: "Removing the current song could leave an invalid `current` reference. `removeSong()` selects the next song before unlinking and updates the list ends and shuffle state.",
     extensions: [
-      "Add undo and redo for removes and moves by storing each edit as a command.",
-      "Add a play-next insert right after `current` using `nodeMap` and a relink.",
-      "Let several playlists share one `Song` catalog, each with its own `PlaylistManager`.",
+      "Store move and remove commands to support undo and redo.",
+      "Insert a song immediately after `current` to support play next.",
+      "Share one song catalog among several independent playlists.",
     ],
   },
   lldDepth: {
@@ -1273,6 +1273,6 @@ Music Playlist Manager  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

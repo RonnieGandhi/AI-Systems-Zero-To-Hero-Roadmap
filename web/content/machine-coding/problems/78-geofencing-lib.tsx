@@ -613,16 +613,16 @@ export const content: ProblemContent = {
       "EventType",
     ],
     patterns: [
-      { pattern: "Two-Phase Filter", where: "`SpatialIndex.getCandidates()` rejects far zones with min and max lat and lng checks before `PointInPolygonTester` runs any polygon math." },
-      { pattern: "Set-Difference State Tracking", where: "`GeofenceMonitor` compares each user's previous and current zone sets to emit ENTER and EXIT events." },
-      { pattern: "Single Responsibility", where: "Coordinates, bounding boxes, crossing geometry, index lookups and transition state each live in their own class." },
+      { pattern: "Two-Phase Filter", where: "`SpatialIndex.getCandidates()` performs cheap bounds checks before `PointInPolygonTester` runs." },
+      { pattern: "Set-Difference State Tracking", where: "`GeofenceMonitor` compares old and new zone sets to calculate transitions." },
+      { pattern: "Single Responsibility", where: "Coordinates, bounding boxes, geometry, indexing, and transition state are separated." },
     ],
-    keyIdea: "Layer the work. A bounding box rejects most zones for free, ray casting with the even-odd rule decides exact containment for the few candidates, and ENTER and EXIT fall out of a set difference between a user's previous and current zones.",
-    hazard: "A zone added mid-query corrupting the index, or two updates for one user producing wrong transitions. Java `SpatialIndex` methods and `updateLocation()` are `synchronized`, and Python locks the same spots.",
+    keyIdea: "A bounding-box check removes distant zones before exact polygon tests. Ray casting then determines containment. Comparing previous and current zone sets produces ENTER and EXIT events.",
+    hazard: "Zones could change during a query, or two updates could produce incorrect transitions. `SpatialIndex` methods and `updateLocation()` synchronize the relevant state.",
     extensions: [
-      "Replace the linear zone scan in `getCandidates()` with a grid or R-tree so lookup is sublinear in zone count.",
-      "Dwell time: fire ENTER only after a user stays inside a zone for N seconds, which absorbs GPS jitter at the boundary.",
-      "Circular zones with a radius via another containment test behind the same `contains()` signature.",
+      "Use a grid or R-tree to avoid scanning every zone for candidates.",
+      "Require a user to remain inside for a configured time before sending ENTER.",
+      "Support circular zones with a radius-based containment check.",
     ],
   },
   lldDepth: {
@@ -882,6 +882,6 @@ Geofencing Library  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

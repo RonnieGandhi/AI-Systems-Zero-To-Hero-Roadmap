@@ -526,15 +526,15 @@ export const content: ProblemContent = {
       "ExperimentStatus",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`HashStrategy` hides the hash function, so `MD5HashStrategy` can give way to SHA-256 without touching allocation logic." },
-      { pattern: "Single Responsibility", where: "`Experiment` stores config, `ExposureLogger` drops duplicate hits and `ABTestingEngine` does the matching." },
+      { pattern: "Strategy", where: "`MD5HashStrategy` implements `HashStrategy`, allowing another hash function without changing allocation." },
+      { pattern: "Single Responsibility", where: "`Experiment` stores configuration, `ExposureLogger` removes duplicates, and `ABTestingEngine` assigns variants." },
     ],
-    keyIdea: "Store nothing per user. Hash `userId:experimentId` modulo 100 for a bucket, then walk variant weights (which sum to 100) and take the first whose cumulative weight exceeds it. Same user, same variant, on any server.",
-    hazard: "Repeat or racing evaluations inflate exposure counts. `ExposureLogger` logs only when `add()` on a `ConcurrentHashMap.newKeySet()` returns true. `Experiment.start()` rejects weights that do not total 100.",
+    keyIdea: "The engine hashes `userId:experimentId` into one of 100 buckets. Variant weights divide those buckets among variants. The same user receives the same variant on every server without stored assignments.",
+    hazard: "Repeated evaluations could inflate exposure counts. `ExposureLogger` records each user and experiment only once. `Experiment.start()` rejects weights that do not total 100.",
     extensions: [
-      "Mutually exclusive experiments: add a layer id to the hash key so each layer carves its own bucket ranges.",
-      "Gradual rollout: only buckets below a configurable percentage enter the experiment, widened over time.",
-      "Attribute targeting such as country or plan, checked before hashing so only eligible users get bucketed.",
+      "Add a layer id to the hash key to keep experiments mutually exclusive.",
+      "Limit the experiment to a percentage of buckets and increase it gradually.",
+      "Check attributes such as country or plan before assigning a bucket.",
     ],
   },
   lldDepth: {
@@ -778,6 +778,6 @@ A/B Testing Library  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -763,16 +763,16 @@ export const content: ProblemContent = {
       "DeviceObserver",
     ],
     patterns: [
-      { pattern: "Command", where: "Each device action is a `Command` with `execute()` and `undo()`, so `RemoteControl` never touches device logic." },
-      { pattern: "Composite", where: "`MacroCommand` is a `Command` holding child commands, so a Good Night scene acts like one action." },
-      { pattern: "Observer", where: "`SmartLight` and `SmartLock` push every state change to their `DeviceObserver` list." },
+      { pattern: "Command", where: "Each `Command` provides `execute()` and `undo()`, keeping device-specific work out of `RemoteControl`." },
+      { pattern: "Composite", where: "`MacroCommand` combines child commands into one scene that can be undone together." },
+      { pattern: "Observer", where: "`SmartLight` and `SmartLock` notify their `DeviceObserver` lists after state changes." },
     ],
-    keyIdea: "Each command snapshots prior state in `execute()`, such as `wasOn`, `prevBrightness` or `wasLocked`, so `undo()` restores the true before state. A macro undoes children in reverse order and sits in history as one entry, so one undo rolls back the scene.",
-    hazard: "Concurrent controls corrupt device state or the undo log. Devices wrap changes in a `ReentrantLock`, and `RemoteControl` guards its bounded `Deque` history with `historyLock`, dropping the oldest entry at the cap.",
+    keyIdea: "Each command saves the previous device state before executing. `undo()` restores that state. `MacroCommand` groups several commands and undoes them in reverse order.",
+    hazard: "Concurrent controls can corrupt device state or history. Devices protect changes with locks, and `RemoteControl` protects its bounded history with `historyLock`.",
     extensions: [
-      "Redo: push popped commands onto a second deque and replay them with `execute()`.",
-      "Scheduled scenes: fire a `MacroCommand` at a set time, since commands are plain objects.",
-      "Add a thermostat device whose command snapshots the previous setpoint.",
+      "Store undone commands on a second stack to support redo.",
+      "Run a `MacroCommand` at a scheduled time to automate a scene.",
+      "Add thermostat commands that save the previous temperature setting.",
     ],
   },
   lldDepth: {
@@ -1040,6 +1040,6 @@ Smart Home System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -634,16 +634,16 @@ export const content: ProblemContent = {
       "CheckInService",
     ],
     patterns: [
-      { pattern: "Stateless Rule Engine", where: "`BadgeEngine.evaluateBadges` keeps Adventurer, Local Hero and Explorer as separate pure rules over a user's history." },
-      { pattern: "Idempotent Award Set", where: "`checkIn` re-runs the rules each time and only a set `add` returning true unlocks a badge." },
-      { pattern: "Single Responsibility", where: "Check-in storage, Haversine distance, badge rules and mayor tracking stay in separate pieces." },
+      { pattern: "Stateless Rule Engine", where: "`BadgeEngine.evaluateBadges` applies separate rules to a user’s check-in history." },
+      { pattern: "Idempotent Award Set", where: "The awarded-badge set makes repeated evaluation idempotent." },
+      { pattern: "Single Responsibility", where: "Storage, distance calculation, badges, and mayor tracking are separate responsibilities." },
     ],
-    keyIdea: "Index every `CheckIn` twice, by user for badges and by venue for the mayor. The mayor is a windowed mode computed at query time against `now - 60 days`, so the window slides with no cleanup job.",
-    hazard: "Re-running badge rules after every check-in could award a badge twice. Awards go through a per-user concurrent set and only an `add` returning true unlocks. Python and TypeScript have no locks.",
+    keyIdea: "Each `CheckIn` is indexed by user and venue. Mayor status uses check-ins from the last 60 days at query time, so the window advances without a cleanup job.",
+    hazard: "Repeated badge evaluation could award the same badge twice. A per-user set accepts each badge only once, so repeated checks do not duplicate awards.",
     extensions: [
-      "Replace the linear Haversine scan with a geohash or quadtree index, then run Haversine only on nearby cells.",
-      "Add a new badge as one more rule in `BadgeEngine` without touching `CheckInService`.",
-      "Throttle repeat check-ins at one venue using each `CheckIn` timestamp so nobody farms the mayor tally.",
+      "Use a geohash or quadtree index before calculating exact distances.",
+      "Add another badge rule to `BadgeEngine` without changing check-in storage.",
+      "Limit repeated check-ins at one venue to prevent mayor-count abuse.",
     ],
   },
   lldDepth: {
@@ -898,6 +898,6 @@ Foursquare Check-In System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -1113,15 +1113,15 @@ export const content: ProblemContent = {
       "Cell",
     ],
     patterns: [
-      { pattern: "Interpreter", where: "`evaluateCell()` parses `A1` references, `A1:B3` ranges and `+` terms from the formula text and evaluates `=` formulas such as `SUM`." },
-      { pattern: "Observer", where: "A `Cell`'s `dependents` set is its subscriber list, and `recalculate()` walks it to refresh every consumer." },
+      { pattern: "Interpreter", where: "`evaluateCell()` interprets cell references, ranges, and formulas such as `SUM`." },
+      { pattern: "Observer", where: "`Cell.dependents` identifies every consumer that `recalculate()` must update." },
     ],
-    keyIdea: "Each `Cell` keeps two edge sets, `dependencies` for its inputs and `dependents` for its consumers. Cycle checks walk dependencies. Recalculation walks only the edited cell's dependents in reversed post-order, so each cell follows its inputs. Errors travel as values.",
-    hazard: "A formula that creates a cycle. `setCell()` installs the new dependencies as a trial set, runs stack-colored DFS, and on a back edge restores the old set and rejects. In Java writes take the write lock and reads share the read lock.",
+    keyIdea: "Each `Cell` tracks the cells it reads and the cells that depend on it. Cycle detection follows its inputs, while recalculation updates only its dependents after an edit.",
+    hazard: "A formula could create a dependency cycle. `setCell()` tests the new dependencies before keeping them and restores the previous set if a cycle is found.",
     extensions: [
-      "Recalculate only cells whose inputs actually changed value, so an edit that leaves a result unchanged stops the cascade early.",
-      "Add `AVERAGE`, `MIN` and `MAX` beside `SUM`, reusing the same expanded range cells.",
-      "Lock per topological path instead of one `rwLock` so very large sheets accept parallel edits.",
+      "Stop recalculation when a cell’s computed value has not changed.",
+      "Add `AVERAGE`, `MIN`, and `MAX` using the existing range expansion.",
+      "Use finer-grained locks for independent calculation paths in large sheets.",
     ],
   },
   lldDepth: {
@@ -1353,6 +1353,6 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

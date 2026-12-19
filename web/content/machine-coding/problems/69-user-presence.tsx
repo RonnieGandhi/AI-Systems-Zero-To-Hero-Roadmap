@@ -490,15 +490,15 @@ export const content: ProblemContent = {
       "PresenceStatus",
     ],
     patterns: [
-      { pattern: "Observer", where: "`subscriberMap` maps a watched user to the subscribers who receive each status change." },
-      { pattern: "State", where: "`PresenceStatus` models `ONLINE`, `AWAY` and `OFFLINE`, with idle-time thresholds driving the transitions in an enum-based state machine." },
+      { pattern: "Observer", where: "`subscriberMap` identifies who should receive each watched user’s status changes." },
+      { pattern: "State", where: "`PresenceStatus` represents ONLINE, AWAY, and OFFLINE based on idle-time thresholds." },
     ],
-    keyIdea: "Presence is inferred from silence, not announced. The sweeper maps the gap since `lastHeartbeatMs` onto `ONLINE`, `AWAY` (over 500ms) or `OFFLINE` (over 1.5s), so a crashed client is handled like a graceful one.",
-    hazard: "A broadcast flood from a frequent sweeper. It fans out only when the computed status differs from the stored one. A per-user monitor serializes heartbeats against the sweeper, so a stale sweep cannot overwrite a fresh heartbeat.",
+    keyIdea: "Presence is calculated from the time since `lastHeartbeatMs`. A sweeper changes users to AWAY or OFFLINE after configured idle periods, including clients that disappear without logging out.",
+    hazard: "Frequent sweeps could send too many updates. A status is broadcast only when it changes. Per-user synchronization prevents an old sweep from overwriting a new heartbeat.",
     extensions: [
-      "Carry per-device presence in the payload, not just the merged status.",
-      "Replace the per-user scan with a min-heap of next deadlines so each sweep is not O(users).",
-      "Move `presenceStore` to Redis keys with TTLs so several nodes share one view.",
+      "Include presence for each device instead of only one combined status.",
+      "Use a deadline-ordered heap to avoid scanning every user on each sweep.",
+      "Store presence with expiry times in Redis so several servers share it.",
     ],
   },
   lldDepth: {
@@ -738,6 +738,6 @@ User Presence System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -513,16 +513,16 @@ export const content: ProblemContent = {
       "StorageTier",
     ],
     patterns: [
-      { pattern: "Inverted index", where: "Each `IndexSegment` maps every lowercase token to the events containing it, so a keyword query reads one posting list." },
-      { pattern: "Time-partitioned segments", where: "`query()` skips segments whose time range misses the window, then keeps only events inside it." },
-      { pattern: "Tier lifecycle enum", where: "`manageTiers()` advances `StorageTier` by segment age and drops PURGED segments from the list. It is a flag, not a State class hierarchy." },
+      { pattern: "Inverted index", where: "Each `IndexSegment` maps lowercase tokens to the events that contain them." },
+      { pattern: "Time-partitioned segments", where: "`query()` removes segments outside the time window before searching." },
+      { pattern: "Tier lifecycle enum", where: "`manageTiers()` changes `StorageTier` by segment age and removes purged segments." },
     ],
-    keyIdea: "Seal the hot segment when a log's timestamp crosses its end boundary, so an unbounded stream becomes immutable time-bounded shards. A query prunes by time overlap first, then runs the inverted index on survivors and keeps only events inside the window.",
-    hazard: "Two threads crossing the boundary could both rotate. In Java, `ingest()` checks the boundary and calls `rotate()` inside one `synchronized` method and `query()` reads copy-on-write snapshots. Python has no lock.",
+    keyIdea: "A log segment closes when a timestamp passes its end boundary. Queries skip segments outside the requested time range, then search the inverted index in the remaining segments.",
+    hazard: "Two writers could rotate the same segment together. `ingest()` checks the boundary and rotates under synchronization. Queries read stable snapshots. Python has no lock.",
     extensions: [
-      "Rotate on segment size as well as time, whichever limit is hit first.",
-      "Support multi-keyword AND and OR queries by intersecting or merging each segment's posting lists.",
-      "Run `manageTiers()` on a scheduler with configurable age thresholds instead of only on rotation.",
+      "Rotate a segment when either its time or size limit is reached.",
+      "Support AND and OR keyword queries by combining posting lists.",
+      "Run `manageTiers()` on a schedule with configurable age thresholds.",
     ],
   },
   lldDepth: {
@@ -776,7 +776,7 @@ Log Search (ELK-style)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

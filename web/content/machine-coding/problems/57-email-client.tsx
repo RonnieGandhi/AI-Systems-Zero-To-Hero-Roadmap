@@ -710,15 +710,15 @@ export const content: ProblemContent = {
       "FilterStrategy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`FilterRule` delegates to `FilterStrategy`, so sender and subject routing swap without touching `EmailClient`." },
-      { pattern: "Factory", where: "`FilterStrategyFactory` builds sender and subject filters through static methods, so callers never name the concrete classes." },
+      { pattern: "Strategy", where: "Each `FilterRule` uses a `FilterStrategy` to decide where a message belongs." },
+      { pattern: "Factory", where: "`FilterStrategyFactory` creates sender and subject filters for callers." },
     ],
-    keyIdea: "Search inverts mail into token postings with separate subject and body indexes, and a subject hit counts 3x a body hit. A reply inherits its parent's `threadId`, so a deep chain collapses to one key. Filter rules run first-match-wins.",
-    hazard: "One email landing in two folders. `receiveEmail()` walks `filterRules` and breaks on the first match, defaulting to INBOX, and `moveEmail()` removes the id from every folder before adding it to one. Concurrent maps avoid split reads.",
+    keyIdea: "Search indexes words from the subject and body separately, with subject matches weighted more heavily. Replies share their parent’s `threadId`. Folder filters use the first matching rule.",
+    hazard: "An email could appear in two folders. `receiveEmail()` stops at the first matching rule, and `moveEmail()` removes the message from every folder before adding it to its destination.",
     extensions: [
-      "Re-resolve `threadId` for a reply that arrived before its parent once the parent lands.",
-      "Add a body keyword rule as one more `FilterStrategy` without editing `EmailClient`.",
-      "Make the 3x and 1x field weights a pluggable ranking strategy.",
+      "Link a reply to its parent when the parent arrives after the reply.",
+      "Add body-keyword routing with another `FilterStrategy`.",
+      "Make subject and body search weights configurable through a ranking strategy.",
     ],
   },
   lldDepth: {
@@ -954,6 +954,6 @@ Email Client  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

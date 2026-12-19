@@ -443,15 +443,15 @@ export const content: ProblemContent = {
       "SystemClockProvider",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`IdGenerationStrategy` swaps `SnowflakeIdStrategy` and `UUIDGenerationStrategy` behind `nextId()` with no caller change." },
-      { pattern: "Dependency Inversion", where: "`SnowflakeIdStrategy` reads time only via an injected `ClockProvider`, so tests feed a mock clock to force skew." },
+      { pattern: "Strategy", where: "`SnowflakeIdStrategy` and `UUIDGenerationStrategy` provide different id formats through `IdGenerationStrategy`." },
+      { pattern: "Dependency Inversion", where: "`SnowflakeIdStrategy` reads time through `ClockProvider`, allowing tests to simulate clock changes." },
     ],
-    keyIdea: "Pack three counters into one 64-bit number with shifts and OR: 41-bit timestamp from a custom epoch, 10-bit machine id, 12-bit sequence. Ids are unique across nodes with zero coordination and roughly sortable by time.",
-    hazard: "The clock moving backwards repeats a timestamp and duplicates ids. `nextId()` runs under a lock, sleeps a small drift and rechecks, then throws if still behind. A sequence wrap to 0 spin-waits for the next millisecond.",
+    keyIdea: "A 64-bit id contains a timestamp, machine id, and sequence number. Machines can create ids independently, and ids remain roughly ordered by creation time.",
+    hazard: "A backwards clock can repeat a timestamp and create duplicate ids. `nextId()` locks the generator, waits briefly, and rejects the request if the clock is still behind. A sequence rollover waits for the next millisecond.",
     extensions: [
-      "Add a ULID style generator as one more `IdGenerationStrategy`.",
-      "Replace the mutex with a CAS loop on a packed timestamp and sequence state for higher throughput.",
-      "Hand out the 10-bit machine id from a coordination service instead of static config, since the in-process registry cannot see other nodes.",
+      "Add a ULID generator as another `IdGenerationStrategy`.",
+      "Use compare-and-swap on the timestamp and sequence state instead of a mutex for higher throughput.",
+      "Assign machine ids through a coordination service rather than static configuration.",
     ],
   },
   lldDepth: {
@@ -709,6 +709,6 @@ Distributed ID Generator  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

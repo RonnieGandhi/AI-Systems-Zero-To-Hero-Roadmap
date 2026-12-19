@@ -924,16 +924,16 @@ export const content: ProblemContent = {
       "User",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`EqualSplitStrategy`, `ExactSplitStrategy` and `PercentSplitStrategy` each validate and compute shares, keeping the service closed." },
-      { pattern: "Factory", where: "`ExpenseSplitStrategyFactory` resolves one strategy per `SplitType` and hands it to `SplitwiseService`." },
-      { pattern: "Greedy settle solver", where: "`settleUp()` pairs the largest debtor with the largest creditor using two heaps, at most N minus 1 transfers." },
+      { pattern: "Strategy", where: "`EqualSplitStrategy`, `ExactSplitStrategy`, and `PercentSplitStrategy` calculate and validate their own split type." },
+      { pattern: "Factory", where: "`ExpenseSplitStrategyFactory` returns the correct strategy for each `SplitType`." },
+      { pattern: "Greedy settle solver", where: "`settleUp()` uses two heaps to pair the largest debtor and creditor, requiring at most N minus 1 transfers." },
     ],
-    keyIdea: "Keep one consolidated `balanceSheet` of who owes whom instead of a row per expense. `settleUp()` nets each person to a single figure, which sums to zero across everyone, then greedily settles `min(debt, credit)` each round and records it in the sheet.",
-    hazard: "Rounding drift. Ten dollars split three ways leaves one cent, so the equal and percent strategies floor shares to cents and push the remainder onto the first participant. Comparisons use an epsilon so no phantom one-cent debt survives.",
+    keyIdea: "The `balanceSheet` stores the current amount each person owes every other person. `settleUp()` combines these into one net balance per person, then pairs debtors and creditors to reduce the number of transfers.",
+    hazard: "Rounding can leave a small unpaid amount. The split strategies round shares to cents and assign any remainder to the first participant. Balance comparisons allow a tiny rounding difference.",
     extensions: [
-      "A new split type such as shares-based is one strategy class plus one `SplitType` entry in the factory.",
-      "Match on a point-in-time copy and lock only to apply transfers, so settling no longer blocks new expenses.",
-      "Provably minimum transfers is NP-hard, so offer brute-force subset search only for tiny groups.",
+      "Support share-based expenses with another split strategy and a new `SplitType` value.",
+      "Settle from a saved balance snapshot so new expenses can be added during the calculation.",
+      "Offer exhaustive settlement search for small groups when the fewest possible transfers matters.",
     ],
   },
   lldDepth: {
@@ -1225,6 +1225,6 @@ Splitwise  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

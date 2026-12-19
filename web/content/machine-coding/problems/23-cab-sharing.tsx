@@ -643,16 +643,16 @@ export const content: ProblemContent = {
       "TripStatus",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`StandardPricingStrategy` and `SurgePricingStrategy` implement `PricingStrategy`, swapped with `setPricingStrategy()`." },
-      { pattern: "Observer", where: "`RiderNotifier` and `DriverNotifier` receive `onTripStatusChanged` on each `Trip` transition." },
-      { pattern: "Compare-and-swap register", where: "`Driver.status` is an `AtomicReference<DriverStatus>` flipped with `compareAndSetStatus()`, so no lock guards the driver pool." },
+      { pattern: "Strategy", where: "`StandardPricingStrategy` and `SurgePricingStrategy` provide different fare calculations." },
+      { pattern: "Observer", where: "`RiderNotifier` and `DriverNotifier` receive each `Trip` status change." },
+      { pattern: "Compare-and-swap register", where: "`Driver.status` uses an `AtomicReference<DriverStatus>` so claiming does not require a lock." },
     ],
-    keyIdea: "Pick the closest available driver with a read-only scan, then claim it with one compare-and-swap from AVAILABLE to ON_TRIP. Check-then-act becomes a single atomic step, far cheaper than locking the whole list.",
-    hazard: "A request stampede choosing the same nearest driver. `compareAndSetStatus(AVAILABLE, ON_TRIP)` succeeds for exactly one caller and the rest report no match. Driver location is `volatile` so updates are seen immediately.",
+    keyIdea: "The service scans for the closest available driver, then uses compare-and-swap to change that driver from AVAILABLE to ON_TRIP. Only one request can claim the driver.",
+    hazard: "Many requests may choose the same nearest driver. `compareAndSetStatus(AVAILABLE, ON_TRIP)` succeeds for one request and rejects the rest. The driver location is visible across threads.",
     extensions: [
-      "On a lost compare-and-swap, rescan and try the next closest driver instead of returning no match.",
-      "Replace the full driver scan with a grid or geohash bucket lookup so matching only inspects drivers near the pickup.",
-      "Add a tiered surge as another `PricingStrategy`, scaling the multiplier with the demand to available driver ratio.",
+      "Try the next closest driver when the compare-and-swap claim fails.",
+      "Use a grid or geohash index to search only nearby drivers.",
+      "Scale surge prices with demand using another `PricingStrategy`.",
     ],
   },
   lldDepth: {
@@ -925,6 +925,6 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

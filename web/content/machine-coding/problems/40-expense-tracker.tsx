@@ -601,15 +601,15 @@ export const content: ProblemContent = {
       "BudgetObserver",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`CategorizationStrategy` lets a regex or model classifier replace `MerchantKeywordStrategy` without touching `ExpenseService`." },
-      { pattern: "Observer", where: "`BudgetObserver` hears warnings at 85% and critical alerts at 100%, keeping alerting off the posting path." },
+      { pattern: "Strategy", where: "`MerchantKeywordStrategy` implements `CategorizationStrategy` and can be replaced by another classifier." },
+      { pattern: "Observer", where: "`BudgetObserver` receives warning and critical alerts when spending crosses configured percentages." },
     ],
-    keyIdea: "Each `Budget` keeps a running `spent` total that grows with every expense, so the budget check is O(1) instead of re-summing all transactions. Full aggregation runs only in `getCategorySummaries()` on demand.",
-    hazard: "Parallel expenses in one category losing updates to `spent`. `Budget.addExpense()` adds under a `ReentrantLock` and returns the new total, and the percentage is computed from that returned value.",
+    keyIdea: "Each `Budget` keeps a running `spent` total as expenses are added. Budget checks read this total instead of summing every transaction. Category summaries are calculated only when requested.",
+    hazard: "Concurrent expenses could lose updates to `spent`. `Budget.addExpense()` updates the total under a lock and returns the new value used for the budget percentage.",
     extensions: [
-      "Chain regex and keyword strategies, falling back to `Category.OTHERS` when none match.",
-      "Persist `alertedBand` so alerts do not repeat after a restart.",
-      "Monthly rollover: key budgets by month so `spent` restarts when the month changes.",
+      "Try keyword and regular-expression classifiers in sequence before using `Category.OTHERS`.",
+      "Persist `alertedBand` so a restart does not send the same alert again.",
+      "Key budgets by month to reset spending automatically each month.",
     ],
   },
   lldDepth: {
@@ -846,6 +846,6 @@ Expense Tracker  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

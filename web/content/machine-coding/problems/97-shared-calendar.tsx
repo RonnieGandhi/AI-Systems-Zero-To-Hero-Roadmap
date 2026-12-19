@@ -566,15 +566,15 @@ export const content: ProblemContent = {
       "ResponseStatus",
     ],
     patterns: [
-      { pattern: "Flyweight", where: "Each `EventOccurrence` holds only start and end and shares the one `CalendarEvent`, built on demand and never stored." },
-      { pattern: "Single Responsibility", where: "The service queries, `RecurrenceRule` expands dates, and `CalendarEvent` holds data, so each changes alone." },
+      { pattern: "Flyweight", where: "`EventOccurrence` contains its times and shares the underlying `CalendarEvent`." },
+      { pattern: "Single Responsibility", where: "The service handles queries, `RecurrenceRule` expands dates, and `CalendarEvent` stores event data." },
     ],
-    keyIdea: "Store one `CalendarEvent` plus a compact `RecurrenceRule`, and expand instances lazily inside the queried window only. Cancelling a single instance adds its date to the exception set, so the series is never split or rewritten.",
-    hazard: "Daylight-saving shifts and mixed offsets put one meeting at different absolute times. Store and compare every instant in UTC and convert only for display. Overlap is the strict test `a.start < b.end` and `a.end > b.start`.",
+    keyIdea: "A recurring event stores one `CalendarEvent` and a `RecurrenceRule`. Occurrences are created only for the requested window. Cancelling one occurrence adds its date to an exception set.",
+    hazard: "Time zones and daylight-saving changes can create incorrect overlaps. All instants are stored and compared in UTC and converted only for display.",
     extensions: [
-      "Weekly rules on chosen weekdays by extending `RecurrenceRule.expand()` toward full RRULE.",
-      "Find a free slot for all attendees by merging their expanded schedules and scanning the gaps.",
-      "Edit 'this and following' by capping the old rule with `until` and creating a new `CalendarEvent`.",
+      "Support selected weekdays and fuller recurrence rules in `RecurrenceRule.expand()`.",
+      "Merge attendees’ schedules to find a shared free interval.",
+      "End the old recurrence and create a new event for this-and-following edits.",
     ],
   },
   lldDepth: {
@@ -821,7 +821,7 @@ Shared Calendar  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

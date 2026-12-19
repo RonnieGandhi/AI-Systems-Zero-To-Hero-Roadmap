@@ -1225,17 +1225,17 @@ export const content: ProblemContent = {
       "ReservationListener",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`TableAllocationStrategy` lets `BestFitStrategy` choose tables without `Restaurant` knowing the rule." },
-      { pattern: "Observer", where: "`ReservationListener` receives confirmed, waitlisted, cancelled and promoted events from `Restaurant`." },
-      { pattern: "Value object", where: "`TimeInterval` owns the half-open overlap test shared by every table." },
-      { pattern: "Ordered locking", where: "`Table.bookAll` locks a pair of tables in id order, then checks and inserts into all or none." },
+      { pattern: "Strategy", where: "`BestFitStrategy` implements `TableAllocationStrategy` for table selection." },
+      { pattern: "Observer", where: "`ReservationListener` receives reservation and waitlist events from `Restaurant`." },
+      { pattern: "Value object", where: "`TimeInterval` provides the shared overlap check." },
+      { pattern: "Ordered locking", where: "`Table.bookAll` locks multiple tables in id order to prevent deadlock." },
     ],
-    keyIdea: "A table's reservations never overlap, so sorting them by start also sorts them by end. A new interval can then only clash with its predecessor or successor, so availability is an O(log n) lookup, and best fit walks tables by ascending seats.",
-    hazard: "Two guests can both see the last table as free and both book it. `Table.bookAll` rechecks every table under its lock, in id order, and inserts into all or none, so a lost race leaves nothing behind.",
+    keyIdea: "Reservations for a table are sorted by start time, so a new booking only needs to check its immediate neighbors. `BestFitStrategy` considers tables by increasing capacity.",
+    hazard: "Two guests could reserve the last table together. `Table.bookAll` locks tables in id order, rechecks availability, and inserts either every reservation or none.",
     extensions: [
-      "Deposits and cancellation fees by charging at confirmation and refunding on a policy that depends on how close the cancel is to the start.",
-      "Multiple dining areas by giving each area its own sorted tables and letting the strategy filter by area.",
-      "Overbooking from the no-show rate by accepting extra bookings up to the expected no-shows per slot.",
+      "Charge deposits and calculate cancellation fees from the cancellation time.",
+      "Group tables by dining area and let the allocation strategy filter them.",
+      "Allow controlled overbooking based on expected no-shows.",
     ],
   },
   lldDepth: {
@@ -1628,6 +1628,6 @@ A joined pair is two Table objects linked through adjacent. Reservation.tables t
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

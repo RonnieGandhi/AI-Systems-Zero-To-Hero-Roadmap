@@ -727,15 +727,15 @@ export const content: ProblemContent = {
       "Location",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`NearestDriverStrategy` and `HighestRatedDriverStrategy` implement `DeliveryAssignmentStrategy`, swapped at runtime with `setStrategy()`." },
-      { pattern: "Observer", where: "`CustomerNotifier` and `RestaurantNotifier` receive `onOrderStatusChanged` on every valid `Order` status change." },
+      { pattern: "Strategy", where: "`NearestDriverStrategy` and `HighestRatedDriverStrategy` implement different driver-selection rules." },
+      { pattern: "Observer", where: "`CustomerNotifier` and `RestaurantNotifier` receive updates when an `Order` changes status." },
     ],
-    keyIdea: "Separate selecting a driver from claiming one. The scan is lock-free, so two orders may be offered the same driver. An atomic `Driver.acquire()` picks the winner and the loser stays PLACED for `retryAssignment()`. Cancel and delivery release it.",
-    hazard: "Double-booking one driver across concurrent orders. `Driver.acquire()` flips `isAvailable` under that driver's own `ReentrantLock` and returns false to every loser. `Order.updateStatus()` runs under a per-order lock.",
+    keyIdea: "Driver selection and driver claiming are separate steps. The system first finds a suitable driver, then `Driver.acquire()` claims that driver atomically. An order that loses the claim remains placed for another attempt.",
+    hazard: "Two orders could select the same available driver. `Driver.acquire()` changes availability under the driver’s lock and allows only one order to succeed. Order status has its own lock.",
     extensions: [
-      "Score drivers by distance and rating together in a third `DeliveryAssignmentStrategy` with a weighted formula.",
-      "Drain waiting PLACED orders automatically through `retryAssignment()` whenever `Driver.release()` frees someone.",
-      "Add a `REJECTED_BY_RESTAURANT` status entered through a side door like `Order.cancel()`, so it also frees the driver.",
+      "Combine distance and rating in another `DeliveryAssignmentStrategy`.",
+      "Retry waiting orders whenever `Driver.release()` makes a driver available.",
+      "Add restaurant rejection through `Order.cancel()` so the driver is also released.",
     ],
   },
   lldDepth: {
@@ -1009,6 +1009,6 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

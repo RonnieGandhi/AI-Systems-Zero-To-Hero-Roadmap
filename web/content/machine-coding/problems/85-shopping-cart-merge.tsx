@@ -689,7 +689,6 @@ enum MergePolicy {
 
 export const content: ProblemContent = {
   slug: "85-shopping-cart-merge",
-  variantOf: { slug: "61-ecommerce-cart", baseTitle: "E-commerce Cart & Checkout", relation: "variant", same: "Both keep carts as items keyed by product id with a quantity and price, and both merge a guest cart into the logged-in user's cart.", changes: ["Duplicate products are settled by a `MergePolicy` such as KEEP_GUEST or PREFER_HIGHER_QTY, where the base always sums quantities.", "Live stock clamps each resolved quantity, removing sold-out lines and trimming shortfalls, with a notification for each change.", "The guest cart is discarded after the merge so repeated logins cannot double-apply it, which the base does not do.", "Promotions, tax, shipping and order placement are dropped so the article focuses on merging."] },
   quickCard: {
     kind: "lld",
     entities: [
@@ -701,17 +700,18 @@ export const content: ProblemContent = {
       "MergePolicy",
     ],
     patterns: [
-      { pattern: "Facade", where: "`CartMergeService.merge()` hides the stock check, quantity trim, notifications and guest cleanup behind one call." },
-      { pattern: "Dependency Injection", where: "`CartMergeService` receives its `InventoryService` through the constructor and only calls `getAvailableStock()`." },
+      { pattern: "Facade", where: "`CartMergeService.merge()` handles stock limits, notifications, and guest-cart cleanup." },
+      { pattern: "Dependency Injection", where: "`CartMergeService` receives `InventoryService` through its constructor." },
     ],
-    keyIdea: "Both carts are maps keyed by `productId`, so merge is one linear pass over guest items with no cross-join. The policy only settles the quantity of a duplicate, then live stock clamps every resolved quantity before the guest cart is dropped.",
-    hazard: "Logging in twice must not double-apply guest items. `merge()` removes the guest cart from the map first, so it is a move and only one concurrent merge can claim it. Stock is read but never reserved.",
+    keyIdea: "Both carts are keyed by `productId`, so merging visits each guest item once. The merge policy resolves duplicate quantities, and available stock limits the result before the guest cart is removed.",
+    hazard: "Logging in twice must not merge the guest items twice. `merge()` removes the guest cart first, so only one concurrent merge can claim it. Stock is checked but not reserved.",
     extensions: [
-      "Add a `MergePolicy` that keeps the newer line by comparing `CartItem.addedAt`.",
-      "Reserve stock during the merge instead of only reading availability, so a later checkout cannot lose the units.",
-      "Expire abandoned guest carts with a sweeper keyed on `Cart.lastUpdated`.",
+      "Keep the newer duplicate line by comparing `CartItem.addedAt` in a `MergePolicy`.",
+      "Reserve stock during the merge so a later checkout cannot take it.",
+      "Remove abandoned guest carts based on `Cart.lastUpdated`.",
     ],
   },
+  variantOf: { slug: "61-ecommerce-cart", baseTitle: "E-commerce Cart & Checkout", relation: "variant", same: "Both keep carts as items keyed by product id with a quantity and price, and both merge a guest cart into the logged-in user's cart.", changes: ["Duplicate products are settled by a `MergePolicy` such as KEEP_GUEST or PREFER_HIGHER_QTY, where the base always sums quantities.", "Live stock clamps each resolved quantity, removing sold-out lines and trimming shortfalls, with a notification for each change.", "The guest cart is discarded after the merge so repeated logins cannot double-apply it, which the base does not do.", "Promotions, tax, shipping and order placement are dropped so the article focuses on merging."] },
   lldDepth: {
     probes: [
       {
@@ -970,7 +970,7 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

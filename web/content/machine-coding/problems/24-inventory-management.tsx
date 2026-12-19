@@ -526,16 +526,16 @@ export const content: ProblemContent = {
       "RestockAlertSystem",
     ],
     patterns: [
-      { pattern: "Two-phase soft hold", where: "`Product.reserve()` moves units from `availableQty` to `reservedQty`, then `confirm()` drains reserved or `release()` returns it." },
-      { pattern: "Observer", where: "`Product.reserve()` fires `onLowStock` to each `InventoryObserver`, such as `RestockAlertSystem`, after it releases the lock." },
-      { pattern: "Scheduled TTL sweeper", where: "A `ScheduledExecutorService` runs `cleanExpiredReservations()` so checkout stays free of cleanup work." },
+      { pattern: "Two-phase soft hold", where: "`Product.reserve()` creates a reversible hold that `confirm()` consumes or `release()` returns." },
+      { pattern: "Observer", where: "`Product.reserve()` notifies each `InventoryObserver` after releasing the product lock." },
+      { pattern: "Scheduled TTL sweeper", where: "A scheduled task calls `cleanExpiredReservations()` to reclaim abandoned holds." },
     ],
-    keyIdea: "Split stock into `availableQty` and `reservedQty` under one lock so a hold is reversible. The decrement and threshold check are atomic, so two buyers cannot both win the last unit, and a TTL sweeper reclaims abandoned holds.",
-    hazard: "Overselling the last unit. `Product.reserve()` checks and moves the count under the per-product `ReentrantLock`, then notifies observers after unlocking so none can stall buyers. `ConcurrentHashMap.remove()` settles expiry versus confirm.",
+    keyIdea: "Stock is split into `availableQty` and `reservedQty`. Reserving moves units between these values under one lock. Confirmation consumes the reservation, while release or expiry returns the units.",
+    hazard: "Two buyers could reserve the last unit. `Product.reserve()` changes the counts under the product lock and sends low-stock alerts after unlocking. Expiry and confirmation also remove reservations safely.",
     extensions: [
-      "Add a `cancelReservation()` that calls `Product.release()` at once on checkout failure instead of waiting for the TTL.",
-      "Fire `onLowStock` only when stock crosses the threshold, so alerts do not repeat on every reserve below it.",
-      "Replace the fixed-interval scan with a `DelayQueue` ordered by `expiryTime`, so reclaim wakes only when a hold is due.",
+      "Release a reservation immediately when checkout fails instead of waiting for expiry.",
+      "Send low-stock alerts only when stock crosses the threshold, not on every later reservation.",
+      "Use a `DelayQueue` so expired reservations are processed when they become due.",
     ],
   },
   lldDepth: {
@@ -777,6 +777,6 @@ Inventory Management  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

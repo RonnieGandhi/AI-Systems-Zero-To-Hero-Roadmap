@@ -821,15 +821,15 @@ export const content: ProblemContent = {
       "PNRStatus",
     ],
     patterns: [
-      { pattern: "Per-Segment Locking", where: "One `ReentrantLock` per train and date serializes booking and cancellation, so unrelated trains never contend." },
-      { pattern: "Iterator", where: "Java's `processWaitlistPromotions` walks a `CopyOnWriteArrayList` snapshot iterator, so removing a confirmed PNR mid-loop is safe." },
+      { pattern: "Per-Segment Locking", where: "A separate `ReentrantLock` protects each train and date combination." },
+      { pattern: "Iterator", where: "`processWaitlistPromotions` iterates over a `CopyOnWriteArrayList` snapshot while promotions update the list." },
     ],
-    keyIdea: "Quotas are separate counters over one physical seat pool. A request tries its preferred quota, then the shared General pool, else it waitlists. Promotion is event-driven and runs only on cancellation, walking the waitlist in queue order and trying the same General fallback.",
-    hazard: "Two bookings racing for the last seats of one train and date. `bookTicket()` and `cancelTicket()` hold one `ReentrantLock` per train and date while they check quota, deduct, assign seats and promote.",
+    keyIdea: "Each quota has its own counter over the same seat pool. Booking tries the preferred quota, then General, and otherwise waitlists. Cancellation processes the waitlist in order.",
+    hazard: "Two bookings could take the last seat for a train and date. `bookTicket()` and `cancelTicket()` share a lock for that train and date while updating quotas and assignments.",
     extensions: [
-      "Add an RAC status between waitlist and confirmed as one more `PNRStatus` transition.",
-      "Make refunds depend on quota, for example no refund on Tatkal, by extracting `computeRefund` into a swappable refund strategy.",
-      "Track availability per leg of a multi-stop route by keying seat pools on journey segment.",
+      "Add reservation-against-cancellation as another `PNRStatus`.",
+      "Move `computeRefund` into a strategy for quota-specific refund rules.",
+      "Track seats by journey segment for routes with multiple stops.",
     ],
   },
   lldDepth: {
@@ -1074,6 +1074,6 @@ Railway Booking System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

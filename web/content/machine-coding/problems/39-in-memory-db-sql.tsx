@@ -888,15 +888,15 @@ export const content: ProblemContent = {
       "Transaction",
     ],
     patterns: [
-      { pattern: "Memento", where: "`Transaction.begin()` copies every table's rows and `rollback()` restores them through `restoreRows()`." },
-      { pattern: "Single Responsibility", where: "`Table` owns rows and indexes, `Transaction` owns snapshots, `Database` only registers tables." },
+      { pattern: "Memento", where: "`Transaction.begin()` saves table rows, and `rollback()` restores them with `restoreRows()`." },
+      { pattern: "Single Responsibility", where: "`Table` manages rows and indexes, `Transaction` manages snapshots, and `Database` registers tables." },
     ],
-    keyIdea: "`select()` is a pipeline of filter, sort, limit, project. Hash indexes give O(1) equality probes and primary key uniqueness checks. Rollback copies rows on begin instead of keeping a per-operation undo log.",
-    hazard: "Duplicate primary keys under concurrent inserts. `Table.insert()` holds the write lock across type validation, the primary key index check and the row and index update. `select()` takes the read lock so readers run in parallel.",
+    keyIdea: "`select()` filters, sorts, limits, and projects rows in sequence. Hash indexes speed up equality lookups and primary-key checks. A transaction copies rows when it begins so rollback can restore them.",
+    hazard: "Concurrent inserts could create duplicate primary keys. `Table.insert()` validates and updates the row and indexes under the write lock. Reads share the read lock.",
     extensions: [
-      "Secondary hash indexes on chosen columns so equality WHERE clauses skip the full scan.",
-      "Swap a hash index for a sorted tree map to serve range predicates and ORDER BY.",
-      "Snapshot only the tables a transaction touches to cut rollback memory on large databases.",
+      "Add secondary hash indexes to speed up equality filters on selected columns.",
+      "Use a sorted tree index for range filters and ordered results.",
+      "Snapshot only tables used by a transaction to reduce memory use.",
     ],
   },
   lldDepth: {
@@ -1153,6 +1153,6 @@ In-Memory SQL Database  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

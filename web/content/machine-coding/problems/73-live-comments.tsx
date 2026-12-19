@@ -405,16 +405,16 @@ export const content: ProblemContent = {
       "ModerationStatus",
     ],
     patterns: [
-      { pattern: "Server-side sequencer", where: "`ingestComment()` stamps each approved comment with a per-stream `AtomicLong` sequence number." },
-      { pattern: "Bounded buffer", where: "`catchUpBuffers` keeps only the last `catchUpBufferSize` comments per stream and evicts the oldest." },
-      { pattern: "Moderation gate", where: "`runModerationFilter()` runs before sequencing, so rejected comments are never stored or numbered." },
+      { pattern: "Server-side sequencer", where: "`ingestComment()` assigns each approved comment its stream’s next sequence number." },
+      { pattern: "Bounded buffer", where: "`catchUpBuffers` retains only the latest configured number of comments per stream." },
+      { pattern: "Moderation gate", where: "`runModerationFilter()` runs before storage and numbering, so rejected comments leave no entries." },
     ],
-    keyIdea: "Decide order at one point. The server stamps a monotonic per-stream sequence number after moderation, so rejects never spend a number and every viewer renders the same despite client clock drift. A bounded deque serves joiners and a full archive serves replay.",
-    hazard: "Two threads ingesting on one stream could get duplicate or out-of-order sequence numbers. Each stream owns an `AtomicLong`, and a per-stream lock keeps numbering, archive append, buffer eviction and broadcast in the same order.",
+    keyIdea: "The server assigns an increasing sequence number after a comment passes moderation. Every viewer sees the same order. A bounded buffer supports catch-up, while the full archive supports replay.",
+    hazard: "Concurrent comments could receive duplicate or out-of-order numbers. Each stream has an `AtomicLong` and a lock that keeps numbering, storage, and broadcast in the same order.",
     extensions: [
-      "Chain a heavier check such as an NLP screen behind the blacklist scan so only comments that pass the fast path pay for it.",
-      "Resume after reconnect: the client sends its last seen `sequenceNumber` and gets only newer comments from the catch-up deque.",
-      "Cursor-based pagination on `sequenceNumber` for `getVODReplayRange()` instead of returning the whole window.",
+      "Run expensive moderation only after the basic blacklist check passes.",
+      "Request comments newer than the client’s last `sequenceNumber` after reconnecting.",
+      "Paginate `getVODReplayRange()` with a sequence-number cursor.",
     ],
   },
   lldDepth: {
@@ -656,6 +656,6 @@ Live Comments System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

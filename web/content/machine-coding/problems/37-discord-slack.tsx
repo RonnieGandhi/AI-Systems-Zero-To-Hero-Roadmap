@@ -738,16 +738,16 @@ export const content: ProblemContent = {
       "ReadReceiptTracker",
     ],
     patterns: [
-      { pattern: "Observer", where: "`Channel` is the topic and `publish()` calls every `MessageSubscriber`, so the sender never knows who is online." },
-      { pattern: "Single Responsibility", where: "`PresenceManager` and `ReadReceiptTracker` keep status and receipts off the fan-out path." },
-      { pattern: "Facade", where: "`MessagingService` is the single entry for login, logout and posting, hiding workspace, channel, presence and receipt wiring." },
+      { pattern: "Observer", where: "`Channel` notifies every `MessageSubscriber` when `publish()` is called." },
+      { pattern: "Single Responsibility", where: "`PresenceManager` and `ReadReceiptTracker` keep presence and read state outside message delivery." },
+      { pattern: "Facade", where: "`MessagingService` provides one entry point for sessions, channels, presence, and receipts." },
     ],
-    keyIdea: "A `UserSession` is itself a `MessageSubscriber`. Login subscribes it to every member channel and logout unsubscribes it, so being subscribed means being online and fan-out needs no online-user lookup.",
-    hazard: "Users join and leave while `publish()` iterates. `Channel` keeps subscribers in a concurrent key set and history in a `CopyOnWriteArrayList`, so reads never block appends. `userLogin` first unsubscribes any old session.",
+    keyIdea: "Each `UserSession` subscribes to the user’s channels at login and unsubscribes at logout. `Channel.publish()` delivers to its current subscribers without a separate online-user lookup.",
+    hazard: "Users can join or leave while a message is published. Subscriber sets and history support concurrent reads and writes. Logging in again first removes the previous session.",
     extensions: [
-      "Offline members: queue undelivered messages in a notification store and replay them on the next `userLogin()`.",
-      "Unread badges: compare each user's last-read id in `ReadReceiptTracker` with the tail of channel history.",
-      "Private channels and DMs: check membership inside `Channel.subscribe()` so login only subscribes allowed users.",
+      "Queue messages for offline users and deliver them at the next login.",
+      "Compare the latest message id with `ReadReceiptTracker` to calculate unread counts.",
+      "Check channel membership during subscription to support private channels and direct messages.",
     ],
   },
   lldDepth: {
@@ -1015,6 +1015,6 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

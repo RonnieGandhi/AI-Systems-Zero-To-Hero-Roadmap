@@ -613,15 +613,15 @@ export const content: ProblemContent = {
       "RetailerPrice",
     ],
     patterns: [
-      { pattern: "Factory", where: "`Normalizer.normalize()` builds a cleaned `NormalizedProduct` with brand and model from a raw title and barcode." },
-      { pattern: "Single Responsibility", where: "Normalizing, matching and indexing live in separate classes, so each can change alone." },
+      { pattern: "Factory", where: "`Normalizer.normalize()` creates a `NormalizedProduct` from a raw title and barcode." },
+      { pattern: "Single Responsibility", where: "Normalization, product matching, and price indexing are handled separately." },
     ],
-    keyIdea: "Match the cheapest and most certain way first. Lowercase and strip marketing tokens so titles become word sets, resolve by exact barcode, and only then accept Jaccard above 0.65. Filter by TTL before sorting so the winner is a price a shopper can still get.",
-    hazard: "A cheap but expired price winning the query. `BestPriceService.getBestPrices()` drops entries failing `isStale(maxAgeMs)` before sorting ascending. Java keeps prices in a `ConcurrentHashMap` of `CopyOnWriteArrayList`.",
+    keyIdea: "Titles are normalized into word sets. Products match by exact barcode first, then by word similarity. Expired prices are removed before sorting, so the cheapest result is still current.",
+    hazard: "An old low price could win the query. `BestPriceService.getBestPrices()` removes entries that fail `isStale(maxAgeMs)` before sorting.",
     extensions: [
-      "Convert `RetailerPrice` values to one currency before sorting so mixed-currency offers compare fairly.",
-      "Swap `calculateJaccard` for Levenshtein or embeddings behind the same match call.",
-      "Keep a price history per canonical id to drive trend charts and price-drop alerts.",
+      "Convert every `RetailerPrice` to one currency before comparing offers.",
+      "Use edit distance or embeddings behind the existing match operation.",
+      "Keep price history for trend charts and price-drop alerts.",
     ],
   },
   lldDepth: {
@@ -867,7 +867,7 @@ Price Comparison Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

@@ -769,15 +769,15 @@ export const content: ProblemContent = {
       "SegmentBasedFareSplitStrategy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`FareSplittingStrategy` isolates segment-based proration from routing, so other split rules drop in." },
-      { pattern: "Single Responsibility", where: "`RideRequest` holds rider limits, `Stop` holds location state and `PooledRoute` coordinates insertions." },
+      { pattern: "Strategy", where: "`FareSplittingStrategy` calculates fares separately from route selection." },
+      { pattern: "Single Responsibility", where: "`RideRequest` stores rider limits, `Stop` stores locations, and `PooledRoute` manages insertions." },
     ],
-    keyIdea: "`tryInsertRider()` tries every pickup index and every later dropoff index, keeps only orderings that pass the capacity and per-rider detour checks, and commits the shortest total distance. Fares split per leg among riders on board.",
-    hazard: "Two riders racing for the last seat. `matchRider()` holds a `ReentrantLock` across the whole search and commit. Each candidate is tested on a copy, `testStops`, so only the final commit mutates `stops`.",
+    keyIdea: "`tryInsertRider()` tests pickup and drop-off positions on the route. It accepts only routes that satisfy seat and detour limits, then chooses the shortest total distance. Fares are split by route segment.",
+    hazard: "Two riders could claim the last seat. `matchRider()` searches and commits under one lock. Candidate routes use a copied stop list, so rejected attempts do not change the route.",
     extensions: [
-      "Compare the best insertion across all `activeRoutes` instead of taking the first route that accepts.",
-      "Replace brute-force position pairs with a cheapest-insertion heuristic for long routes.",
-      "Add a distance-proportional `FareSplittingStrategy` and compare each rider's fare.",
+      "Compare insertions across all active routes instead of choosing the first route that fits.",
+      "Use a cheaper insertion heuristic when routes become long.",
+      "Split fares by each rider’s travelled distance with another `FareSplittingStrategy`.",
     ],
   },
   lldDepth: {
@@ -1045,6 +1045,6 @@ Ride Pooling Logic  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -579,16 +579,16 @@ export const content: ProblemContent = {
       "TransactionStatus",
     ],
     patterns: [
-      { pattern: "Command", where: "`P2PTransferCommand` has `execute()` and `undo()`, so each ledger entry can be applied and rolled back." },
-      { pattern: "Lock ordering", where: "Both wallets are locked in sorted id order, so opposite transfers never wait on each other in a cycle." },
-      { pattern: "Idempotency key cache", where: "`idempotencyStore` maps a key to its `TransactionCommand`, so a retry returns the original result." },
+      { pattern: "Command", where: "`P2PTransferCommand` provides `execute()` and `undo()` for applying and reversing a ledger transfer." },
+      { pattern: "Lock ordering", where: "Both wallets are locked by sorted id to prevent circular waiting." },
+      { pattern: "Idempotency key cache", where: "`idempotencyStore` returns the original command result when a request key is repeated." },
     ],
-    keyIdea: "Every transfer is a self-contained command on an append-only ledger. Money is `BigDecimal`, the debit is checked before the credit, and a failed balance check leaves both accounts untouched. A transfer to the same wallet is rejected as FAILED before any lock is taken.",
-    hazard: "X pays Y while Y pays X, and each thread holds one lock and waits for the other. `execute()` and `undo()` sort the two wallets by id and always lock the lower id first.",
+    keyIdea: "Each transfer is a command recorded in an append-only ledger. `BigDecimal` stores money precisely. The debit must succeed before the credit, and transfers between the same wallet are rejected.",
+    hazard: "Opposite transfers can deadlock if each holds one wallet lock. `execute()` and `undo()` always lock the wallets in sorted id order, so both directions use the same order.",
     extensions: [
-      "Add deposit and withdraw as new `TransactionCommand` implementations beside `P2PTransferCommand`.",
-      "Make the key check atomic with `putIfAbsent` before `execute()`, so two concurrent retries cannot both run.",
-      "Multi-currency wallets: store a currency on `Wallet` and convert the amount before `credit`.",
+      "Add deposit and withdrawal as new `TransactionCommand` implementations.",
+      "Use `putIfAbsent` to claim an idempotency key before executing the transfer.",
+      "Store a currency on each wallet and convert amounts before crediting.",
     ],
   },
   lldDepth: {
@@ -852,6 +852,6 @@ Digital Wallet  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

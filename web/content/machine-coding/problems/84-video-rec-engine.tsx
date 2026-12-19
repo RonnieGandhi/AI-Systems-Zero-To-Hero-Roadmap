@@ -862,16 +862,16 @@ export const content: ProblemContent = {
       "RecommendationService",
     ],
     patterns: [
-      { pattern: "Facade", where: "`RecommendationService` hides retrieval, ranking and diversity behind `getRecommendations` and `recordWatchEvent`." },
-      { pattern: "Pipeline", where: "Retrieval, ranking and diversity run as fixed stages in `getRecommendations`, each feeding the next." },
-      { pattern: "Copy-on-Write", where: "`UserFeature.shiftEmbeddingTowards` builds a new vector and swaps the reference." },
+      { pattern: "Facade", where: "`RecommendationService` coordinates recommendations and watch events." },
+      { pattern: "Pipeline", where: "`getRecommendations` runs retrieval, ranking, and diversity in sequence." },
+      { pattern: "Copy-on-Write", where: "`UserFeature.shiftEmbeddingTowards` replaces the old vector with a new complete vector." },
     ],
-    keyIdea: "A funnel keeps latency flat. Cheap retrieval drops watched videos and keeps 3 times the target by cosine similarity. Heavy ranking runs only on that pool, blending 0.6 similarity, 0.3 engagement and 0.1 freshness before the diversity caps.",
-    hazard: "A user vector shifting while a request reads it. Each shift builds a new vector and swaps the reference, so readers never see a half-shifted vector. The shift itself is synchronized, and each shift renormalizes to unit length.",
+    keyIdea: "Candidate retrieval removes watched videos and selects a small pool by similarity. Ranking then combines similarity, engagement, and freshness. A final filter limits repeated categories and creators.",
+    hazard: "A user vector could change while another request reads it. Each update creates a complete new vector before replacing the reference, and the vector is normalized.",
     extensions: [
-      "Add a trending generator beside the cosine one and merge both pools before ranking.",
-      "Replace the full cosine sort in `CandidateGenerator` with an approximate nearest neighbor index.",
-      "Handle new users by seeding `UserFeature` with a category average and falling back to fresh videos.",
+      "Merge trending candidates with similarity candidates before ranking.",
+      "Use an approximate nearest-neighbor index instead of sorting every video.",
+      "Initialize new users from category averages and fall back to fresh videos.",
     ],
   },
   lldDepth: {
@@ -1124,7 +1124,7 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

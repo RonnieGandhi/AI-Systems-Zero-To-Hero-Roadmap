@@ -550,17 +550,17 @@ export const content: ProblemContent = {
       "NullSink",
     ],
     patterns: [
-      { pattern: "Bridge", where: "`Logger` holds a `LogSink` implementor, so any formatter pairs with `ConsoleSink`, `FileSink` or `InMemorySink` freely." },
-      { pattern: "Null Object", where: "`NullSink` is the default sink when none is passed to `Logger`, so the logger never null checks and a silent logger just does nothing." },
-      { pattern: "Strategy", where: "`LogFormatter` makes `TextFormatter` and `JsonFormatter` interchangeable." },
-      { pattern: "Producer-consumer", where: "`AsyncLogManager` is a `LogSink` that `offer`s lines into a bounded `BlockingQueue` while one worker thread drains it to child sinks." },
+      { pattern: "Bridge", where: "`Logger` accepts any `LogSink`, including `ConsoleSink`, `FileSink`, and `InMemorySink`." },
+      { pattern: "Null Object", where: "`NullSink` discards messages when no output is needed, so callers do not need null checks." },
+      { pattern: "Strategy", where: "`TextFormatter` and `JsonFormatter` provide interchangeable output formats through `LogFormatter`." },
+      { pattern: "Producer-consumer", where: "`AsyncLogManager` uses a bounded `BlockingQueue` and one worker to write messages to its child sinks." },
     ],
-    keyIdea: "The `Logger` formats on the caller thread and hands a finished line to any `LogSink`. With `AsyncLogManager` the line goes onto a bounded queue so slow disk never blocks app threads, and one consumer keeps writes ordered with no per-write lock.",
-    hazard: "Losing buffered logs at shutdown. `shutdown()` sets `running` false, but the worker loop runs `while (running || !queue.isEmpty())` and polls with a 100 ms timeout, so the queue drains before exit.",
+    keyIdea: "`Logger` formats each message and sends it to a `LogSink`. `AsyncLogManager` places messages on a bounded queue, and one worker writes them in order so slow storage does not block application threads.",
+    hazard: "Buffered messages can be lost when the application stops. `shutdown()` stops new work, but the worker continues until the queue is empty.",
     extensions: [
-      "Replace drop-on-full with a policy: block, drop oldest, or spill to a backup stream when the queue hits its 1000 limit.",
-      "Per-sink minimum level, so `ConsoleSink` shows WARN and above while `FileSink` keeps DEBUG.",
-      "Add a `RemoteSink` that batches records before sending, still behind the `LogSink` interface.",
+      "Choose whether a full queue blocks, drops the oldest message, or writes to a backup stream.",
+      "Set a separate minimum log level for each sink.",
+      "Batch messages in a `RemoteSink` before sending them over the network.",
     ],
   },
   lldDepth: {
@@ -821,7 +821,7 @@ Logger Library  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

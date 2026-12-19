@@ -2109,17 +2109,17 @@ export const content: ProblemContent = {
       "EscalationObserver",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`AssignmentStrategy` swaps round robin, least loaded and skill based picking, and `SkillBasedStrategy` wraps another strategy." },
-      { pattern: "State", where: "`TicketStateMachine` holds the legal-transition table, so `Ticket.transition()` rejects any move not listed." },
-      { pattern: "Observer", where: "`SlaTracker` notifies listeners, and `EscalationObserver` raises priority or reassigns on at-risk and breach events." },
-      { pattern: "Lock ordering", where: "Ticket monitor first, then one `Agent` monitor at a time, so no wait cycle can form." },
+      { pattern: "Strategy", where: "`AssignmentStrategy` supports round-robin, least-loaded, and skill-based selection." },
+      { pattern: "State", where: "`TicketStateMachine` defines the transitions accepted by `Ticket.transition()`." },
+      { pattern: "Observer", where: "`EscalationObserver` handles SLA warnings and breaches from `SlaTracker`." },
+      { pattern: "Lock ordering", where: "Ticket locks are acquired before one agent lock, avoiding circular waits." },
     ],
-    keyIdea: "Keep every future deadline in one min-heap so the SLA check peeks only the head instead of scanning all open tickets, and treat each lifecycle move as a lookup in a transition table. Escalation never rewrites a deadline, so heap entries are only cancelled.",
-    hazard: "Two assigners can pick the same agent with one slot left, or two agents can claim one ticket. `Agent.tryReserve()` checks and increments in one monitor, and `Ticket.assignTo()` checks the table first, so the loser never takes a slot.",
+    keyIdea: "A minimum-heap stores upcoming SLA deadlines, so checks inspect the earliest deadline first. Ticket transitions use a table. Escalation cancels old events instead of changing heap entries.",
+    hazard: "Two assigners could claim one agent slot, or two agents could claim one ticket. `Agent.tryReserve()` checks and increments atomically, and `Ticket.assignTo()` validates the transition.",
     extensions: [
-      "Merge duplicates: move comments to the survivor, give the loser a terminal MERGED state and cancel its pending `SlaEvent`s.",
-      "Business-hours SLA clocks: add a calendar that turns a window into a due time skipping nights and holidays, and keep the heap as is.",
-      "Satisfaction survey on close: add a status listener that fires on CLOSED and stores the customer rating on the ticket.",
+      "Move comments to a surviving ticket when merging duplicates and cancel the old SLA events.",
+      "Calculate SLA deadlines with a business-hours calendar.",
+      "Send a satisfaction survey when a ticket closes.",
     ],
   },
   lldDepth: {
@@ -2543,6 +2543,6 @@ Helpdesk Ticketing  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

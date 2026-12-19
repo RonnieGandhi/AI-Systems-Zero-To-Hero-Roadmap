@@ -554,16 +554,16 @@ export const content: ProblemContent = {
       "Directory",
     ],
     patterns: [
-      { pattern: "Composite", where: "`File` is the leaf and `Directory` is the composite, both extend `FileSystemNode`, so `getSize()` sums children with no type checks." },
-      { pattern: "Single Responsibility", where: "`File` owns content and its lock, `Directory` owns the children map, `FileSystem` owns path parsing and traversal." },
-      { pattern: "Per-node read-write lock", where: "Each `File` and `Directory` holds a `ReentrantReadWriteLock`, so reads run in parallel and writes are exclusive." },
+      { pattern: "Composite", where: "`File` and `Directory` both extend `FileSystemNode`, allowing recursive size calculation without type checks." },
+      { pattern: "Single Responsibility", where: "`File` manages content, `Directory` manages children, and `FileSystem` handles paths." },
+      { pattern: "Per-node read-write lock", where: "Each file and directory uses a `ReentrantReadWriteLock` for shared reads and exclusive writes." },
     ],
-    keyIdea: "Treat `.` and `..` as ordinary tokens with special transitions in one linear walk from the root, with `..` clamped at the root so paths never escape. Let `getSize()` fold the tree through the shared node contract.",
-    hazard: "Concurrent edits corrupting a directory's child map. `addChild` and `removeChild` hold that directory's write lock, `getChildren()` returns a copy under the read lock, and `mkdir` takes the `globalLock` write lock.",
+    keyIdea: "Path resolution walks from the root and handles `.` and `..` as path components. Moving above the root stays at the root. `getSize()` uses the shared node interface to calculate file and directory sizes.",
+    hazard: "Concurrent edits can corrupt a directory’s children. Directory changes use the write lock, and `getChildren()` returns a copy under the read lock. `mkdir` also holds the global write lock.",
     extensions: [
-      "Add symlinks as a new `FileSystemNode` leaf holding a target path, resolved through `resolvePath` with a hop limit to stop loops.",
-      "Cache each directory's size and invalidate it up the `parent` chain on write, so `getSize()` stops walking whole subtrees.",
-      "Implement `mv` by taking both parent directories' write locks in a fixed order, such as sorted by path, so two moves cannot deadlock.",
+      "Add symbolic links with a hop limit to prevent cycles during path resolution.",
+      "Cache directory sizes and invalidate parent caches when content changes.",
+      "Support moves by locking both parent directories in a fixed path order.",
     ],
   },
   lldDepth: {
@@ -806,6 +806,6 @@ File System (Unix-like)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

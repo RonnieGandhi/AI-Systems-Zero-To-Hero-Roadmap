@@ -930,15 +930,15 @@ export const content: ProblemContent = {
       "DelayedStep",
     ],
     patterns: [
-      { pattern: "Saga", where: "Every `Step` pairs `execute()` with `compensate()`, and on failure the scheduler undoes completed steps in reverse completion order." },
-      { pattern: "Command", where: "A `Step` packages its forward and undo actions as an object the scheduler can run on a thread pool and retry up to `maxRetries`." },
+      { pattern: "Saga", where: "Each `Step` provides `execute()` and `compensate()`, allowing completed work to be undone after failure." },
+      { pattern: "Command", where: "The scheduler runs each `Step` on the thread pool and can retry it up to `maxRetries`." },
     ],
-    keyIdea: "Lazy topological sort. Each step tracks its in-degree, roots go to the pool first, and a finishing step decrements its children and submits any that reach zero. Parallelism emerges with no precomputed order.",
-    hazard: "A child submitted twice, or a step finishing after the failure and escaping rollback. In-degrees are atomic, `schedulerLock` guards the first failure, and late successes are recorded then compensated after in-flight steps settle.",
+    keyIdea: "Each workflow step tracks how many dependencies remain. Steps with no dependencies run first. Finishing a step reduces its children’s counts and schedules any that reach zero.",
+    hazard: "A child could run twice, or a late success could escape rollback. Atomic counters prevent duplicate scheduling. `schedulerLock` records the first failure, and late completions are compensated.",
     extensions: [
-      "Persist `StepStatus` per run so a crashed engine resumes after the last completed step instead of restarting.",
-      "Add exponential backoff between retries and a per-step timeout alongside `maxRetries`.",
-      "Name the exact cycle path in the error by tracking parents during a depth first search instead of listing blocked steps.",
+      "Persist `StepStatus` so a restarted engine resumes from saved progress.",
+      "Add a timeout and increasing retry delays for each step.",
+      "Track parent nodes during cycle detection to include the exact cycle in the error.",
     ],
   },
   lldDepth: {
@@ -1191,6 +1191,6 @@ Workflow Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

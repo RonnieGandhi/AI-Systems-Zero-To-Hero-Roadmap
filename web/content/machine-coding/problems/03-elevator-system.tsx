@@ -609,15 +609,15 @@ export const content: ProblemContent = {
       "OptimalDispatchStrategy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`DispatchStrategy` hides how a cabin is chosen, and `OptimalDispatchStrategy` is the shipped cost-based rule." },
-      { pattern: "Open Closed", where: "`ElevatorController` receives its strategy in the constructor, so a new dispatch policy is a new class and the controller is untouched." },
+      { pattern: "Strategy", where: "`OptimalDispatchStrategy` implements `DispatchStrategy` and chooses the cabin with the lowest cost." },
+      { pattern: "Open Closed", where: "`ElevatorController` accepts a dispatch strategy in its constructor, so a new policy does not change the controller." },
     ],
-    keyIdea: "Each `Elevator` sweeps one direction fully (SCAN) using two sorted sets, `upRequests` and `downRequests`. The controller picks a cabin by cost score, so an on-the-way cabin beats an idle but far one or one heading the wrong way.",
-    hazard: "Concurrent hall calls inserting into one cabin's sorted sets while it steps. `Elevator.addRequest()` and `step()` are synchronized per cabin, so an insert and a sweep step never interleave.",
+    keyIdea: "Each `Elevator` serves requests in one direction before reversing. Separate sorted sets hold its upward and downward stops. The controller assigns each hall call to the cabin with the lowest travel cost.",
+    hazard: "A hall call can arrive while a cabin is moving. `Elevator.addRequest()` and `step()` synchronize on the same cabin, so its request sets cannot change during a movement step.",
     extensions: [
-      "Load balancing or express zones by changing only the cost rule in a new `DispatchStrategy`.",
-      "Out-of-service cabin: a new state that `selectElevator()` skips when scoring candidates.",
-      "Priority or fire-mode requests as a new `Request` field that the cost function weighs.",
+      "Add express zones or load balancing with another `DispatchStrategy`.",
+      "Support out-of-service cabins by excluding them in `selectElevator()`.",
+      "Add request priorities for emergencies and include them in the dispatch cost.",
     ],
   },
   lldDepth: {
@@ -887,6 +887,6 @@ Elevator System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -786,16 +786,16 @@ export const content: ProblemContent = {
       "ConsoleNotificationDispatcher",
     ],
     patterns: [
-      { pattern: "State", where: "`AlertStatus` moves FIRING to ACKNOWLEDGED by atomic compare-and-set. RESOLVED is declared but never reached." },
-      { pattern: "Command", where: "Each escalation step is a scheduled task kept in `pendingTasks` so an acknowledgment can cancel it." },
-      { pattern: "Single Responsibility", where: "Rotation math, alert transitions, routing and the `NotificationDispatcher` are isolated from each other." },
+      { pattern: "State", where: "`AlertStatus` changes from FIRING to ACKNOWLEDGED with an atomic compare-and-set." },
+      { pattern: "Command", where: "Each pending escalation is stored in `pendingTasks` so acknowledgment can cancel it." },
+      { pattern: "Single Responsibility", where: "Schedule rotation, alert state, and `NotificationDispatcher` have separate responsibilities." },
     ],
-    keyIdea: "Run the policy as a self-rescheduling timer chain, not a blocking loop. Each tier pages its target and schedules one timeout that bumps the tier index and re-enters, so no thread waits per alert. The on-call engineer is computed from elapsed time, never stored.",
-    hazard: "An acknowledge landing as the timeout fires, paging the next tier for an answered alert. `compareAndSetStatus(FIRING, ACKNOWLEDGED)` lets one side win. The winner cancels the timer and a late escalation step sees it is not FIRING and exits.",
+    keyIdea: "Each escalation tier sends its notification and schedules the next timeout. Acknowledging an alert cancels the pending timer. The on-call engineer is calculated from the schedule and current time.",
+    hazard: "Acknowledgment and escalation could happen together. `compareAndSetStatus(FIRING, ACKNOWLEDGED)` lets only one operation win, and a late timer exits if the alert is no longer firing.",
     extensions: [
-      "Holiday or override layer on `OnCallSchedule` that takes priority over the rotation for a given time range.",
-      "Real SMS, email and phone gateways as new `NotificationDispatcher` implementations, with retry when delivery fails.",
-      "Persist alerts and their pending timers so a restart can rebuild each escalation chain from the stored tier index.",
+      "Add holiday and override schedules that take priority over normal rotation.",
+      "Implement SMS, email, and phone delivery through `NotificationDispatcher`.",
+      "Persist alerts and pending timers so escalation can resume after a restart.",
     ],
   },
   lldDepth: {
@@ -1051,6 +1051,6 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

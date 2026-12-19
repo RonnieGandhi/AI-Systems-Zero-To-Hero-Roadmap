@@ -504,15 +504,15 @@ export const content: ProblemContent = {
       "CacheStats",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`EvictionStrategy` hides LRU or LFU. The cache forwards `onAccess`, `onPut` and `onRemove`, then asks `evict()` for the victim." },
-      { pattern: "Single Responsibility", where: "`CacheStats` counts hits, misses and evictions, `CacheEntry` owns its expiry, `InMemoryCache` only coordinates." },
+      { pattern: "Strategy", where: "`EvictionStrategy` receives access, insertion, and removal events, then selects an entry to evict." },
+      { pattern: "Single Responsibility", where: "`CacheStats` tracks counters, `CacheEntry` stores expiry, and `InMemoryCache` coordinates them." },
     ],
-    keyIdea: "Eviction is pure bookkeeping kept outside the store. LRU uses an insertion-ordered `LinkedHashSet` so the oldest key is O(1). LFU keeps counts plus timestamps and breaks ties by oldest access. TTL is checked lazily inside `get`.",
-    hazard: "Threads corrupt the map and the strategy's ordering. `get` reorders recency and may purge an expired entry, so `get` and `put` both run under the `ReentrantReadWriteLock` write lock.",
+    keyIdea: "The cache delegates eviction to a strategy. LRU tracks access order with a `LinkedHashSet`, while LFU compares access counts and uses the oldest access to break ties. Expired entries are removed during `get`.",
+    hazard: "A read can change recency order or remove an expired entry. Both `get` and `put` therefore use the write lock, protecting the map and eviction metadata together.",
     extensions: [
-      "LFU in O(1): bucket keys by frequency instead of scanning for the minimum count.",
-      "Add FIFO as one more `EvictionStrategy` with no change to `InMemoryCache`.",
-      "Shard keys across several cache instances to cut lock contention under heavy traffic.",
+      "Group LFU keys by frequency to find the least-used entry without scanning all keys.",
+      "Add first-in-first-out eviction with another `EvictionStrategy`.",
+      "Split keys across cache shards to reduce lock contention.",
     ],
   },
   lldDepth: {
@@ -753,6 +753,6 @@ In-Memory Cache (LRU/LFU)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -639,7 +639,6 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "92-digital-wallet-advanced",
-  variantOf: { slug: "19-digital-wallet", baseTitle: "Digital Wallet", relation: "extension", same: "Both are peer to peer wallet transfers that order the two wallet locks by id in Java and record every completed transfer in an append-only ledger.", changes: ["Adds optimistic concurrency: each `Wallet` carries a `version`, and a transfer that loses a race retries up to `MAX_OCC_RETRIES` times.", "Fraud holds add `heldAmount`, and debits check available balance (`balance - heldAmount`) instead of the full balance.", "Transfers become plain debit and credit `LedgerEntry` rows audited by `BalanceReconciler`, replacing undoable `P2PTransferCommand` objects.", "The base idempotency key cache is not carried over, so a retried `referenceId` posts a second transfer."] },
   quickCard: {
     kind: "lld",
     entities: [
@@ -651,18 +650,19 @@ export const content: ProblemContent = {
       "WalletStatus",
     ],
     patterns: [
-      { pattern: "Optimistic concurrency", where: "`Wallet.version` is checked inside `compareAndSwapBalance()`, with bounded retries on conflict." },
-      { pattern: "Transaction script", where: "`WalletService.transfer()` runs read, validate, CAS and one ledger append as a single scripted flow." },
-      { pattern: "Single responsibility", where: "Transfer, fraud hold and reconciliation live in three separate services." },
+      { pattern: "Optimistic concurrency", where: "`Wallet.version` is checked by `compareAndSwapBalance()` before committing." },
+      { pattern: "Transaction script", where: "`WalletService.transfer()` validates, updates balances, and appends one ledger entry." },
+      { pattern: "Single responsibility", where: "Transfers, fraud holds, and reconciliation are handled by separate services." },
     ],
-    keyIdea: "Detect conflicts instead of preventing them. Read balance and version, compute, then CAS commit only if the version is unchanged, else retry up to a bound. Holds sit in a separate `heldAmount`, so quarantined money cannot be spent.",
-    hazard: "Double-spend and deadlock. In Java a stale read fails the version CAS and retries, and wallets lock in id order so opposite transfers cannot deadlock. A self transfer is rejected up front. Python has no locks.",
+    keyIdea: "A transfer reads the balance and version, calculates the new value, and commits only if the version is unchanged. Conflicts retry a bounded number of times. Held funds use `heldAmount`.",
+    hazard: "A stale balance could be spent twice, or opposite transfers could deadlock. Java checks versions atomically and locks wallets by id. Self-transfers are rejected. Python has no locks.",
     extensions: [
-      "Add idempotency keys on `referenceId` so a retried client request cannot post a second transfer.",
-      "Give each hold an expiry and a capture step so a fraud review settles or releases funds automatically.",
-      "Store the ledger append-only and treat balances as a projection that `BalanceReconciler` verifies.",
+      "Use `referenceId` as an idempotency key for transfer retries.",
+      "Expire or capture holds automatically after fraud review.",
+      "Keep an append-only ledger and verify projected balances with `BalanceReconciler`.",
     ],
   },
+  variantOf: { slug: "19-digital-wallet", baseTitle: "Digital Wallet", relation: "extension", same: "Both are peer to peer wallet transfers that order the two wallet locks by id in Java and record every completed transfer in an append-only ledger.", changes: ["Adds optimistic concurrency: each `Wallet` carries a `version`, and a transfer that loses a race retries up to `MAX_OCC_RETRIES` times.", "Fraud holds add `heldAmount`, and debits check available balance (`balance - heldAmount`) instead of the full balance.", "Transfers become plain debit and credit `LedgerEntry` rows audited by `BalanceReconciler`, replacing undoable `P2PTransferCommand` objects.", "The base idempotency key cache is not carried over, so a retried `referenceId` posts a second transfer."] },
   lldDepth: {
     probes: [
       {
@@ -908,7 +908,7 @@ Digital Wallet (Advanced)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

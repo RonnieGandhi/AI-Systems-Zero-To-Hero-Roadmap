@@ -552,15 +552,15 @@ export const content: ProblemContent = {
       "Espresso",
     ],
     patterns: [
-      { pattern: "Decorator", where: "`MilkDecorator`, `SugarDecorator` and `SyrupDecorator` wrap a `Beverage`, so no `EspressoWithMilkAndSugar` class per combination." },
-      { pattern: "State", where: "`IdleState`, `PaymentPendingState` and `BrewingState` each allow only the actions valid in that phase." },
+      { pattern: "Decorator", where: "`MilkDecorator`, `SugarDecorator`, and `SyrupDecorator` wrap a `Beverage` and add their own costs." },
+      { pattern: "State", where: "`IdleState`, `PaymentPendingState`, and `BrewingState` allow only the actions valid in each phase." },
     ],
-    keyIdea: "Each condiment is a decorator with a fixed cost delta, so `getCost()` recurses down the wrapper chain and the chain sums itself. The machine delegates every call to its current state, so out-of-order actions are rejected by the state, and `cancel()` refunds a partial payment.",
-    hazard: "Two brews both taking the last bean. `tryConsumeIngredients()` checks and decrements under the machine lock, so one wins and the other refunds. State, drink and cash are unsynchronised, so serve one customer at a time.",
+    keyIdea: "Each condiment wraps a drink and adds its own cost. Calling `getCost()` adds the costs through the wrapper chain. The current machine state accepts valid actions and rejects actions in the wrong order.",
+    hazard: "Two brews could consume the same ingredients. `tryConsumeIngredients()` checks and reduces stock under the machine lock. Only one customer should use the machine at a time because its session state is shared.",
     extensions: [
-      "Add a new drink or condiment as one more `Beverage` or `BeverageDecorator` class with its own cost delta.",
-      "Add an out-of-service or cleaning phase as one more `CoffeeMachineState` class.",
-      "Track stock per ingredient (milk, sugar, syrup) and let each decorator check its own reserve before brewing.",
+      "Add a drink or condiment with another `Beverage` or `BeverageDecorator` class.",
+      "Support cleaning or maintenance with another `CoffeeMachineState`.",
+      "Track milk, sugar, and syrup separately and let each decorator check its ingredient stock.",
     ],
   },
   lldDepth: {
@@ -827,6 +827,6 @@ Coffee Machine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

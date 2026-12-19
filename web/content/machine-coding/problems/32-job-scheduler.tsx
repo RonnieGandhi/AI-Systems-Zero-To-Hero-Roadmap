@@ -537,15 +537,15 @@ export const content: ProblemContent = {
       "JobObserver",
     ],
     patterns: [
-      { pattern: "Command", where: "`Job` wraps an opaque `Runnable`, so the scheduler runs any task without knowing what it does." },
-      { pattern: "Observer", where: "`JobObserver` hears submit, complete, fail and retry events without cluttering the dispatch loop." },
+      { pattern: "Command", where: "`Job` contains a `Runnable`, allowing the scheduler to execute arbitrary work." },
+      { pattern: "Observer", where: "`JobObserver` receives submission, completion, failure, and retry events." },
     ],
-    keyIdea: "A `PriorityQueue` ordered by `nextFireTime`, then priority, plus a dispatcher that does a timed `Condition` wait until the head is due. Retries and recurring runs re-enqueue the same `ScheduledJob`, so one path serves both.",
-    hazard: "A sleeping dispatcher misses a newly added earlier job, or a cancelled job still fires. `schedule()` signals `entryAdded` under the dispatcher's `ReentrantLock`, and `cancelledJobs` is checked before submit.",
+    keyIdea: "A `PriorityQueue` orders jobs by their next run time and priority. The dispatcher sleeps until the first job is due. Retries and recurring jobs are placed back into the same queue.",
+    hazard: "A new earlier job must wake the sleeping dispatcher. `schedule()` signals `entryAdded` while holding the scheduler lock. The dispatcher checks `cancelledJobs` before running a job.",
     extensions: [
-      "Cron expressions: derive `nextFireTime` from a cron rule instead of a fixed `intervalMs`.",
-      "Add jitter and a delay cap to the base times 2 to the attempt backoff to avoid retry storms.",
-      "Dead-letter list for jobs that exhaust `maxRetries`.",
+      "Calculate `nextFireTime` from a cron expression instead of a fixed interval.",
+      "Cap retry delays and add random jitter to avoid many jobs retrying together.",
+      "Move jobs that exceed `maxRetries` to a dead-letter list.",
     ],
   },
   lldDepth: {
@@ -798,6 +798,6 @@ Job Scheduler  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

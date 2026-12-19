@@ -396,15 +396,15 @@ export const content: ProblemContent = {
       "FeatureValue",
     ],
     patterns: [
-      { pattern: "CQRS", where: "The online store is the low-latency read side and the offline timestamp-sorted history serves bulk training reads." },
-      { pattern: "Point-in-time lookup", where: "`floorEntry(asOf)` returns the greatest timestamp at or before the cutoff, so a training join never sees a later value." },
+      { pattern: "CQRS", where: "The online store serves current values, and the offline store serves historical reads." },
+      { pattern: "Point-in-time lookup", where: "`floorEntry(asOf)` prevents historical queries from using future values." },
     ],
-    keyIdea: "One `ingestFeature()` call dual-writes. The online store keeps only the newest value per entity and feature for constant-time serving, while the offline store appends into a sorted `ConcurrentSkipListMap` so training can ask for the value as of any instant.",
-    hazard: "Label leakage from future values. `getHistoricalFeatures()` uses `floorEntry(asOf)`, the greatest timestamp at or before the cutoff. The online write also skips any value older than the one stored.",
+    keyIdea: "`ingestFeature()` writes to both stores. The online store keeps the latest value for fast serving, while the offline store keeps timestamped history for training.",
+    hazard: "Training could read a feature from after its label time. `getHistoricalFeatures()` uses `floorEntry(asOf)` to select the newest value at or before the cutoff.",
     extensions: [
-      "Expire online entries with a TTL so stale features stop being served.",
-      "Run the as-of join over many entity and label-time rows in one batch call.",
-      "Add a version to `FeatureDefinition` so schema changes do not break existing training sets.",
+      "Expire online values so stale features stop being served.",
+      "Process many entity and label-time lookups in one batch.",
+      "Version `FeatureDefinition` so schema changes remain compatible with old training sets.",
     ],
   },
   lldDepth: {
@@ -665,7 +665,7 @@ Feature Store (ML)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

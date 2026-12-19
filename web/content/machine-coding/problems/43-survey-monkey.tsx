@@ -814,15 +814,15 @@ export const content: ProblemContent = {
       "AnalyticsAggregator",
     ],
     patterns: [
-      { pattern: "Visitor", where: "`AnalyticsAggregator` implements `QuestionVisitor`, so choice counts, scale averages and text lists stay out of the `Question` classes." },
-      { pattern: "Strategy", where: "Each `Question` subclass is a swappable rule behind `validateResponse()`, so new types never touch `Survey`." },
+      { pattern: "Visitor", where: "`AnalyticsAggregator` implements `QuestionVisitor` to calculate results without adding analytics to each `Question`." },
+      { pattern: "Strategy", where: "Each `Question` subclass validates its own response format through `validateResponse()`." },
     ],
-    keyIdea: "Routing is a pure function of the current answer. `Survey.getNextQuestionId()` checks that question's `SkipRule` list, else falls to the next question in order, so one traversal drives both live navigation and final validation.",
-    hazard: "A client submits an answer for a question its branch skipped. `SurveyResponseValidator` replays the path from the first question, demands a valid answer at each step and rejects any answer off that path.",
+    keyIdea: "`Survey.getNextQuestionId()` uses the current answer and its `SkipRule` list to choose the next question. If no rule matches, it follows the normal question order. Validation uses the same traversal.",
+    hazard: "A response could contain an answer for a skipped question. `SurveyResponseValidator` follows the selected path and rejects answers that do not belong to it.",
     extensions: [
-      "Add a ranking question type by subclassing `Question` and adding one `visit()` overload to `QuestionVisitor`.",
-      "Compound skip conditions: swap the single `expectedAnswer` match in `SkipRule` for a predicate over several answers.",
-      "Save and resume a partial `SurveyResponse` by persisting its answers map, then replay the path on return.",
+      "Add a ranking question with a new `Question` subclass and visitor method.",
+      "Support skip rules that depend on several previous answers.",
+      "Save partial answers and reconstruct the question path when the user resumes.",
     ],
   },
   lldDepth: {
@@ -1083,6 +1083,6 @@ Survey Monkey  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

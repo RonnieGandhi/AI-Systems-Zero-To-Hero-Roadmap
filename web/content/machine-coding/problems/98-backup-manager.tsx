@@ -611,15 +611,15 @@ export const content: ProblemContent = {
       "BackupType",
     ],
     patterns: [
-      { pattern: "Memento", where: "`BackupManifest` freezes a file snapshot at a timestamp so any point can be restored." },
-      { pattern: "Chain of Responsibility", where: "`parentBackupId` links form the chain that `resolveState()` walks back to a FULL and replays forward." },
+      { pattern: "Memento", where: "`BackupManifest` records an immutable file snapshot for a point in time." },
+      { pattern: "Chain of Responsibility", where: "`parentBackupId` links let `resolveState()` find the full backup and replay later manifests." },
     ],
-    keyIdea: "An incremental keeps only files whose checksum differs from the resolved parent state, so size follows churn rather than total data. Restore walks the parent links to the nearest FULL, then replays forward with the latest write winning.",
-    hazard: "Retention deleting a parent a kept incremental needs, or another source's only backup. `applyRetention()` keeps each source's last N backups plus every ancestor up to the FULL and prunes only manifests outside that set.",
+    keyIdea: "An incremental backup stores files whose checksums differ from its parent state. Restore follows parent links to the nearest full backup and applies later changes in order.",
+    hazard: "Retention could delete a parent required by an incremental backup. `applyRetention()` preserves recent backups and every ancestor needed to reach their full backup.",
     extensions: [
-      "Record deleted files as tombstones in an incremental so a restore does not bring them back.",
-      "Force a new FULL after a set number of incrementals to bound the chain length and restore time.",
-      "Run a scheduled job that calls `isRpoBreached()` for each source and triggers an incremental when it returns true.",
+      "Record deleted files so restore does not recreate them.",
+      "Start a full backup after a fixed number of incrementals to limit restore time.",
+      "Check `isRpoBreached()` regularly and create a backup when necessary.",
     ],
   },
   lldDepth: {
@@ -868,7 +868,7 @@ Backup Manager  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

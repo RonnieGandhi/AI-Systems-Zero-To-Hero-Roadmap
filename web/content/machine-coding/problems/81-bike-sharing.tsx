@@ -1043,16 +1043,16 @@ export const content: ProblemContent = {
       "BikeSharingService",
     ],
     patterns: [
-      { pattern: "Compare-and-Set Guard", where: "`Bike.compareAndSetStatus` moves `BikeStatus` from AVAILABLE to IN_USE atomically, which blocks double booking." },
-      { pattern: "Hardware Gateway Stub", where: "`LockController` stands in for the IoT lock, so `BikeSharingService` stays testable without devices." },
-      { pattern: "Single Responsibility", where: "Fare math, geofence checks, IoT commands and trip storage each live in their own class." },
+      { pattern: "Compare-and-Set Guard", where: "`Bike.compareAndSetStatus` prevents two riders from claiming the same bike." },
+      { pattern: "Hardware Gateway Stub", where: "`LockController` represents the physical lock, keeping device communication separate." },
+      { pattern: "Single Responsibility", where: "Billing, geofencing, hardware commands, and trip storage are separate." },
     ],
-    keyIdea: "Win the bike with one atomic compare-and-set from AVAILABLE to IN_USE in `Bike.compareAndSetStatus`, not a lock around `unlockBike`. Roll back if the hardware unlock fails. On return, try docks first, then geofence circles.",
-    hazard: "Two riders scanning one bike, or two returns at one dock. The compare-and-set lets exactly one rider reach IN_USE, and `Dock.incrementOccupied()` is synchronized and refuses when full, so a dock never overfills.",
+    keyIdea: "`Bike.compareAndSetStatus` changes a bike from AVAILABLE to IN_USE atomically. A hardware failure restores its status. Returns check docks first and then geofenced areas.",
+    hazard: "Two riders could unlock one bike, or a dock could exceed capacity. The atomic status change allows one rider, and `Dock.incrementOccupied()` rejects a full dock.",
     extensions: [
-      "Add a RESERVED status with an expiry timer, entered through the same compare-and-set transition.",
-      "Turn `BillingEngine` into a strategy so subscriptions or free-minute plans swap in without touching trips.",
-      "Charge the out-of-zone surcharge into the fare, since a bad return is only flagged today.",
+      "Add expiring bike reservations with a RESERVED status.",
+      "Use a billing strategy for subscriptions and free-minute plans.",
+      "Include the out-of-zone surcharge in the final fare.",
     ],
   },
   lldDepth: {
@@ -1311,6 +1311,6 @@ Bike Sharing System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

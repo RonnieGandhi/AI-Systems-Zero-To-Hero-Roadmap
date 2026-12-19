@@ -818,17 +818,17 @@ export const content: ProblemContent = {
       "SearchResult",
     ],
     patterns: [
-      { pattern: "Inverted index", where: "`InvertedIndex` maps each term to `Posting` entries with term frequency, positions and a subject flag." },
-      { pattern: "Builder", where: "`SearchQuery.builder()` chains the filters and `limit`, and `build()` rejects a blank keyword or a limit below 1." },
-      { pattern: "Staged pipeline", where: "`QueryPlanner.search()` runs tokenize, score, filter, sort and thread fold as ordered stages." },
-      { pattern: "Single responsibility", where: "`InvertedIndex` stores postings, `QueryPlanner` scores and filters, and the query and result types only carry data." },
-          ],
-    keyIdea: "Invert the scan. Ask each term which emails contain it, not each email whether it matches. Score is TF times IDF with a 3x subject boost. Sender and attachment filters run after scoring, thread folding keeps the top email per `threadId`, and `limit` caps the final list.",
-    hazard: "Two emails ingested at once could interleave the find, remove and re-add of a `Posting`. In Java `recordToken()` and `getPostings()` are `synchronized`, so each write lands whole and a search reads a snapshot copy, never a live list.",
+      { pattern: "Inverted index", where: "`InvertedIndex` stores `Posting` entries with frequency, positions, and subject information." },
+      { pattern: "Builder", where: "`SearchQuery.builder()` validates and constructs the filters and result limit." },
+      { pattern: "Staged pipeline", where: "`QueryPlanner.search()` tokenizes, scores, filters, sorts, and folds threads." },
+      { pattern: "Single responsibility", where: "The index stores postings, while the query and result objects carry data." },
+    ],
+    keyIdea: "The inverted index maps each term to matching emails. Scoring uses term frequency, inverse document frequency, and a subject boost. Filters and thread folding happen before the result limit.",
+    hazard: "Concurrent ingestion could leave a `Posting` partially updated. `recordToken()` and `getPostings()` synchronize index access, and searches read a snapshot copy.",
     extensions: [
-      "Support quoted phrase queries by checking that stored `Posting.positions` are adjacent across terms.",
-      "Shard the index per mailbox so a search never touches other users' postings.",
-      "Add prefix or fuzzy matching with a sorted term dictionary kept beside the posting map.",
+      "Check adjacent `Posting.positions` to support quoted phrase searches.",
+      "Partition the index by mailbox so searches stay within one user’s messages.",
+      "Add a sorted term dictionary for prefix or fuzzy matching.",
     ],
   },
   lldDepth: {
@@ -1103,7 +1103,7 @@ Email Search Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

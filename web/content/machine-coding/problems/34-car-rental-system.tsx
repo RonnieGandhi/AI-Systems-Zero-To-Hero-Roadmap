@@ -695,16 +695,16 @@ export const content: ProblemContent = {
       "VehicleStatus",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`RentalPricingStrategy` gives each category its own base, late and mileage math, as in `SedanPricingStrategy` and `SUVPricingStrategy`." },
-      { pattern: "Atomic state machine", where: "`VehicleStatus` moves available, reserved, rented, maintenance only through compare-and-set methods on `Vehicle`, not State classes." },
-      { pattern: "Observer", where: "`FleetObserver` receives status changes and low availability alerts, leaving the booking flow untouched." },
+      { pattern: "Strategy", where: "`SedanPricingStrategy` and `SUVPricingStrategy` calculate prices for their vehicle categories." },
+      { pattern: "Atomic state machine", where: "`Vehicle` changes its `VehicleStatus` only through atomic transition methods." },
+      { pattern: "Observer", where: "`FleetObserver` receives vehicle status changes and low-availability alerts." },
     ],
-    keyIdea: "The vehicle's status is its own guard. `reserve()`, `rent()`, `release()` and `completeMaintenance()` are compare-and-set transitions on an `AtomicReference`, so each state change is one atomic step. The bill sums strategy calls plus a damage fee.",
-    hazard: "Two customers see the same car as available. `reserve()` runs `compareAndSet(AVAILABLE, RESERVED)`, so one thread wins. A second return of one rental is also rejected, because `release()` only succeeds from RENTED.",
+    keyIdea: "Each vehicle changes status with compare-and-swap operations. Reserving, renting, returning, and completing maintenance are single atomic transitions. The rental bill combines pricing rules and any damage fee.",
+    hazard: "Two customers may see the same vehicle as available. `reserve()` changes AVAILABLE to RESERVED atomically, so only one succeeds. `release()` also rejects duplicate returns.",
     extensions: [
-      "Date-range bookings: keep a reservation calendar per `Vehicle` so one car serves non-overlapping windows.",
-      "Release a RESERVED vehicle back to AVAILABLE when pickup never happens within a timeout.",
-      "Add a premium tier or insurance fee as another `RentalPricingStrategy` or invoice line.",
+      "Keep a reservation calendar for each vehicle to support non-overlapping future bookings.",
+      "Return unclaimed reserved vehicles to AVAILABLE after a pickup deadline.",
+      "Add insurance or premium pricing through another `RentalPricingStrategy`.",
     ],
   },
   lldDepth: {
@@ -971,6 +971,6 @@ Car Rental System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

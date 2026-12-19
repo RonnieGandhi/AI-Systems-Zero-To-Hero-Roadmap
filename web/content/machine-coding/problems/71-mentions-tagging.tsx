@@ -472,16 +472,16 @@ export const content: ProblemContent = {
       "Post",
     ],
     patterns: [
-      { pattern: "Inverted index", where: "`hashtagIndex` maps each tag to its post ids, so a trend query only touches posts under tags." },
-      { pattern: "Set deduplication", where: "`parseMentions()` collects resolved ids into a `Set`, so repeated mentions notify a user once." },
-      { pattern: "Read-write lock", where: "`rwLock` lets mention resolution share a read lock while `registerUser()` takes the write lock." },
+      { pattern: "Inverted index", where: "`hashtagIndex` maps each hashtag to its posts for direct lookup." },
+      { pattern: "Set deduplication", where: "`parseMentions()` stores resolved user ids in a `Set` before sending notifications." },
+      { pattern: "Read-write lock", where: "`rwLock` allows concurrent username lookups while registration takes the write lock." },
     ],
-    keyIdea: "Do the expensive work at write time. One regex pass collects `@` and `#` tokens, resolved ids land in a `Set` so repeats notify once, and each tag is appended to the index so trending reads stay cheap.",
-    hazard: "Duplicate alerts and corrupted shared tables. A `Set` collects ids so three `@alice` mentions notify once, unknown usernames drop out, and concurrent maps and queues absorb simultaneous sign-ups and tag indexing.",
+    keyIdea: "Post creation parses mentions and hashtags once. Resolved user ids are stored in a set so duplicates notify only once. The hashtag index makes later trend queries cheaper.",
+    hazard: "Repeated mentions could send duplicate alerts or corrupt shared indexes. A set removes duplicate users, unknown names are ignored, and concurrent collections handle simultaneous posts.",
     extensions: [
-      "Time-bucketed counts so `getTrendingHashtags()` stops scanning every post id under each tag.",
-      "Cap mentions per post to blunt notification spam.",
-      "Honor block and mute settings before calling `triggerNotification()`.",
+      "Count hashtags by time bucket to avoid scanning every post for trends.",
+      "Limit mentions per post to reduce notification spam.",
+      "Check block and mute settings before calling `triggerNotification()`.",
     ],
   },
   lldDepth: {
@@ -726,6 +726,6 @@ Mentions & Tagging System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

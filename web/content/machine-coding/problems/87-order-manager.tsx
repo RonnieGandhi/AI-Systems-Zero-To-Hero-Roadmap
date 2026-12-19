@@ -745,16 +745,16 @@ export const content: ProblemContent = {
       "CompensationService",
     ],
     patterns: [
-      { pattern: "State", where: "`OrderStateMachine` holds a map from each `OrderStatus` to its legal next statuses, so illegal moves throw `InvalidTransitionException`." },
-      { pattern: "Saga", where: "`CompensationService` refunds payment when an order reaches CANCELLED or REFUNDED and restores inventory only if it had not shipped." },
-      { pattern: "Observer", where: "`OrderEventPublisher.publish()` emits an `OrderEvent` to downstream consumers after the status is committed." },
+      { pattern: "State", where: "`OrderStateMachine` stores allowed transitions and rejects illegal moves." },
+      { pattern: "Saga", where: "`CompensationService` refunds cancelled orders and restores inventory only when it has not shipped." },
+      { pattern: "Observer", where: "`OrderEventPublisher.publish()` emits an `OrderEvent` after the status change." },
     ],
-    keyIdea: "Correctness is data. A transition table maps each status to its allowed targets, and `transitionTo()` commits the status first, then appends the audit entry, then publishes the event, so observers never see a state that was not saved.",
-    hazard: "Duplicate webhooks racing on one order. Serialize `transitionTo()` (one `synchronized` method in Java) and treat an identical status as a no-op. Production adds version-checked updates and a Redis lock on `orderId`.",
+    keyIdea: "A transition table defines the allowed next status for each order. `transitionTo()` saves the status, appends the audit entry, and then publishes the event.",
+    hazard: "Duplicate requests could publish the same transition. `transitionTo()` is serialized and ignores a request for the current status. A distributed version also needs an atomic status update.",
     extensions: [
-      "Add a return flow by inserting one new status and its edges in `validTransitions`, with no orchestrator change.",
-      "Persist each saga step so a crashed refund resumes, and key the refund by `orderId` so retries are safe.",
-      "Write events to an outbox table that feeds Kafka, so a crash after commit cannot drop an event.",
+      "Add a return flow by extending `validTransitions`.",
+      "Persist compensation steps and use `orderId` to make refund retries safe.",
+      "Write events to an outbox so a crash after saving cannot lose them.",
     ],
   },
   lldDepth: {
@@ -1012,7 +1012,7 @@ Order Manager  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

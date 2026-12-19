@@ -782,15 +782,15 @@ export const content: ProblemContent = {
       "BidObserver",
     ],
     patterns: [
-      { pattern: "Observer", where: "`BidObserver.onBidAccepted()` and `onAuctionClosed()` feed dashboards, alerts and payment without coupling them to `BidProcessor`." },
-      { pattern: "Facade", where: "`BidProcessor` is the one entry point, hiding locking, proxy resolution and anti-sniping." },
+      { pattern: "Observer", where: "`BidObserver` receives accepted bids and closed auctions for dashboards and payments." },
+      { pattern: "Facade", where: "`BidProcessor` provides one entry point for bidding, proxy handling, and closing-time extension." },
     ],
-    keyIdea: "A standing `ProxyBid` auto-counters one `bidIncrement` above a challenger, up to its hidden `maxAmount`, so the visible price tracks the second-highest willingness to pay. A bid inside the closing window pushes `endTime` out, which defeats sniping.",
-    hazard: "Thousands of bids at close. Each `Auction` owns a `ReentrantLock` serializing its highest-bid and proxy updates, and validation rejects any bid below highest plus increment first. `endTime` is volatile so extensions are seen at once.",
+    keyIdea: "A `ProxyBid` increases the visible bid by one increment above a challenger, up to its maximum. A bid near closing extends `endTime`, giving other bidders time to respond.",
+    hazard: "Concurrent closing bids could corrupt the current price or proxy state. Each `Auction` has a lock for these updates. Validation rejects bids below the required increment.",
     extensions: [
-      "Add a scheduler that calls `closeAuction()` at `endTime` and re-arms its timer whenever anti-sniping extends the deadline.",
-      "Dispatch observer callbacks through a queue outside the auction lock so slow listeners cannot stall bidding.",
-      "Shard `auctions` across nodes by auction id so each lock stays local to one owner.",
+      "Schedule `closeAuction()` at `endTime` and reschedule it when the deadline extends.",
+      "Queue observer calls outside the auction lock so slow listeners do not delay bids.",
+      "Partition auctions by id so each node owns its auction locks.",
     ],
   },
   lldDepth: {
@@ -1023,6 +1023,6 @@ Auction System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

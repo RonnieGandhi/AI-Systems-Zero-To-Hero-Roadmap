@@ -1056,16 +1056,16 @@ export const content: ProblemContent = {
       "BookingStatus",
     ],
     patterns: [
-      { pattern: "Per-listing locking", where: "One `ReentrantLock` per listing id in `listingLocks` serializes only guests fighting for the same property." },
-      { pattern: "Immutable Value Object", where: "`DateRange` is final, validated on construction, and owns the half-open `overlaps()` test." },
-      { pattern: "Guarded state transition", where: "`confirmBooking()` moves a `Booking` from `PENDING_HOLD` to `CONFIRMED` only, under the listing lock." },
+      { pattern: "Per-listing locking", where: "Each listing has a `ReentrantLock` that protects only its bookings." },
+      { pattern: "Immutable Value Object", where: "`DateRange` validates its dates and provides the shared `overlaps()` check." },
+      { pattern: "Guarded state transition", where: "`confirmBooking()` changes only a `PENDING_HOLD` booking to `CONFIRMED` under the listing lock." },
     ],
-    keyIdea: "Two ranges conflict when `checkIn < other.checkOut` and `other.checkIn < checkOut`, one half-open test. Search pre-filters by capacity and haversine distance before touching any lock. Reviews stay in `blindReviews` until both parties submit, then publish together.",
-    hazard: "Double booking under a thundering herd. `createBookingRequest()` runs the overlap check and the insert as one atomic step under the listing's `ReentrantLock`, so other properties still book in parallel.",
+    keyIdea: "`DateRange` uses a half-open interval, allowing checkout and check-in on the same day. Search filters capacity and distance before locking. Reviews remain private until both parties submit.",
+    hazard: "Two guests could book overlapping dates for the same property. `createBookingRequest()` checks and inserts while holding that listing’s lock. Other listings remain independent.",
     extensions: [
-      "Run a sweeper that cancels lapsed `PENDING_HOLD` bookings so the booking list stays small.",
-      "Publish whatever reviews exist when the review window closes.",
-      "Replace the full listing scan with a geohash grid so radius search touches only nearby cells.",
+      "Cancel expired `PENDING_HOLD` bookings with a scheduled cleanup.",
+      "Publish submitted reviews when the review window closes.",
+      "Use a geohash grid to limit radius searches to nearby listings.",
     ],
   },
   lldDepth: {
@@ -1317,6 +1317,6 @@ Property Rental (Airbnb)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -826,15 +826,15 @@ export const content: ProblemContent = {
       "Account",
     ],
     patterns: [
-      { pattern: "State", where: "Idle, CardInserted, PinVerified and Dispensing states reject out-of-order calls such as withdraw before PIN." },
-      { pattern: "Chain of Responsibility", where: "`NoteDispenser` handlers for 100, 50 and 20 notes each take what fits and pass the remainder to the next handler." },
+      { pattern: "State", where: "The idle, card-inserted, PIN-verified, and dispensing states reject actions that are not valid in that state." },
+      { pattern: "Chain of Responsibility", where: "Each `NoteDispenser` handles one note value and passes the remaining amount to the next dispenser." },
     ],
-    keyIdea: "Debit first, then dispense. `Account.debit()` checks and subtracts in one lock, then `CashDispenser.dispense()` runs the chain from the highest note down, and a bounded search if greedy gets stuck. Stock drops only when a plan covers the amount, else the balance is credited back.",
-    hazard: "Overselling a balance or the note stock under concurrent withdrawals, or charging for cash never given. `Account` and `CashDispenser` each hold their own `ReentrantLock`, and a failed dispense calls `credit()`.",
+    keyIdea: "The account is debited before cash is dispensed. `CashDispenser` tries larger notes first, then searches other combinations if needed. If no combination works, the account is credited back.",
+    hazard: "Concurrent withdrawals could overdraw an account or use the same notes. `Account` and `CashDispenser` each protect their state with a lock. A failed dispense restores the debit.",
     extensions: [
-      "Add a 500 note by inserting one more `NoteDispenser` into the chain, with no edits to the other handlers.",
-      "Lock the card after three wrong PINs by counting attempts in `CardInsertedState`.",
-      "Prefer the plan that uses the fewest notes by comparing candidates in `searchExact` instead of taking the first match.",
+      "Insert another `NoteDispenser` in the chain to support a new note value.",
+      "Count failed PIN attempts and lock the card after three failures.",
+      "Compare exact-change combinations in `searchExact` to choose the one with the fewest notes.",
     ],
   },
   lldDepth: {
@@ -1126,7 +1126,7 @@ ATM Machine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

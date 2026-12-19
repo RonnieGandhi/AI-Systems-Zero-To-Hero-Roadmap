@@ -4848,3 +4848,126 @@ ul.minute-cut-list li::before,
 .problem-content-layout .minute-cut-list li {
   margin-bottom: 0.15rem;
 }
+/* Machine-coding recall: compact sections with article-matched typography. */
+.problem-content-layout .quick-card-lld .quick-card-body {
+  font-family: var(--font-prose), Georgia, "Times New Roman", serif;
+  font-size: var(--problem-text-size);
+  line-height: var(--problem-text-leading);
+}
+
+.quick-card-lld-content {
+  color: color-mix(in srgb, var(--fg), transparent 4%);
+}
+
+.quick-card-lld-lead {
+  margin: 0 0 1rem;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.quick-card-lld-classes {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-panel), transparent 20%);
+}
+
+.quick-card-lld-label {
+  flex-shrink: 0;
+  font-family: var(--font-sora), sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.quick-card-lld-classes > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.65rem;
+}
+
+.quick-card-lld-classes code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.78em;
+  color: var(--accent);
+}
+
+.quick-card-lld-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2rem;
+}
+
+.quick-card-lld-grid section + section {
+  margin-top: 1.25rem;
+}
+
+.quick-card-lld-grid section > h3 {
+  margin: 0 0 0.65rem;
+  padding: 0 0 0.45rem;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-sora), sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: normal;
+  color: var(--fg);
+}
+
+.quick-card-lld-grid ul {
+  margin: 0;
+  padding-left: 1.15rem;
+  list-style: disc;
+}
+
+.quick-card-lld-grid li,
+.quick-card-lld-grid p {
+  margin: 0;
+  font-size: 0.88em;
+  line-height: 1.65;
+  color: inherit;
+}
+
+.quick-card-lld-grid li + li {
+  margin-top: 0.65rem;
+}
+
+.quick-card-lld-grid li::marker {
+  color: var(--accent);
+}
+
+.quick-card-lld-grid li strong {
+  display: block;
+  margin-bottom: 0.15rem;
+  font-family: var(--font-sora), sans-serif;
+  font-size: 0.9em;
+  color: var(--fg);
+}
+
+.quick-card-lld-grid li span {
+  display: block;
+}
+
+@media (max-width: 900px) {
+  .quick-card-lld-grid {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .quick-card-lld-classes {
+    display: block;
+  }
+
+  .quick-card-lld-label {
+    display: block;
+    margin-bottom: 0.45rem;
+  }
+}

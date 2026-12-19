@@ -622,15 +622,15 @@ export const content: ProblemContent = {
       "WebDashboardObserver",
     ],
     patterns: [
-      { pattern: "Observer", where: "`MatchScorecard` pushes a full snapshot to every `ScoreObserver`, so dashboards never poll." },
-      { pattern: "Strategy", where: "`ProjectionStrategy` swaps `CurrentRunRateProjector` and `DefensiveMatchProjector` at runtime via `setProjectionStrategy`." },
+      { pattern: "Observer", where: "`MatchScorecard` sends each score update to every registered `ScoreObserver`." },
+      { pattern: "Strategy", where: "`CurrentRunRateProjector` and `DefensiveMatchProjector` implement different forecast calculations through `ProjectionStrategy`." },
     ],
-    keyIdea: "Track runs and legal balls as two independent counters. A wide or no-ball adds a run but is not a legal delivery, so `ballsBowled` stays put and the over count and run rate stay honest.",
-    hazard: "Slow observers stalling scorers, and racing scorers delivering out of order. `recordBall` numbers each update under the write lock, and one drain loop delivers the queue in sequence after unlocking.",
+    keyIdea: "Runs and legal balls are tracked separately. A wide or no-ball adds a run but does not increase `ballsBowled`, keeping the over count and run rate correct.",
+    hazard: "Slow observers can delay scoring, and concurrent scorers can produce out-of-order updates. `recordBall` assigns sequence numbers under the write lock, and one drain loop delivers updates after unlocking.",
     extensions: [
-      "Add a bowler and batsman stats observer that aggregates from each `Delivery`.",
-      "Give each observer its own queue and thread so one slow dashboard cannot delay the others.",
-      "Support a second innings with a target and a required-run-rate projection as a new `ProjectionStrategy`.",
+      "Add an observer that calculates bowler and batsman statistics from each `Delivery`.",
+      "Give each observer its own queue and worker so one slow dashboard does not delay the others.",
+      "Support a second innings with a target and a required-run-rate `ProjectionStrategy`.",
     ],
   },
   lldDepth: {
@@ -889,6 +889,6 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -693,15 +693,15 @@ export const content: ProblemContent = {
       "King",
     ],
     patterns: [
-      { pattern: "Polymorphic pieces (LSP)", where: "Each `Piece` subclass owns its `isValidMove`, so the game loop never switches on piece type." },
-      { pattern: "Command", where: "`Move` stores the captured piece and has `execute(board)` and `undo(board)`, which drives both legality testing and the undo stack." },
+      { pattern: "Polymorphic pieces (LSP)", where: "Each `Piece` subclass implements its own movement rules, so the game loop does not switch on piece type." },
+      { pattern: "Command", where: "`Move` stores the captured piece and provides `execute(board)` and `undo(board)` for move testing and undo." },
     ],
-    keyIdea: "A move is legal in two layers. The piece geometry must pass with a clear path, and the move must not leave your own king attacked. Check detection reuses the same `isValidMove` against the king's square.",
-    hazard: "A geometrically valid move can still expose your king. `playMove` applies the `Move`, calls `board.isKingInCheck(activeTurn)`, and calls `undo` to roll back. The whole call runs under `gameLock`.",
+    keyIdea: "A legal move must follow the piece’s movement rules and must not expose the player’s king. The game temporarily applies each move and uses the same attack checks on the king’s square.",
+    hazard: "A piece can make a valid movement but leave its king under attack. `playMove` applies the move, checks the king, and uses `undo` to restore the board. `gameLock` protects the whole operation.",
     extensions: [
-      "Checkmate: the side to move is in check and every candidate move fails the same simulate-and-undo test.",
-      "Add `Pawn` and `Queen` subclasses, since the blueprint only ships `Rook`, `Bishop`, `Knight` and `King`.",
-      "Redo support: keep a second stack and push each popped `Move` onto it during `undo()`.",
+      "Detect checkmate by testing every legal response while the current player is in check.",
+      "Add `Pawn` and `Queen` subclasses to complete the available piece types.",
+      "Store undone moves on a second stack to support redo.",
     ],
   },
   lldDepth: {
@@ -971,7 +971,7 @@ Chess Game  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

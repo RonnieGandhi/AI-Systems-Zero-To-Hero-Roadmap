@@ -480,16 +480,16 @@ export const content: ProblemContent = {
       "FollowRelation",
     ],
     patterns: [
-      { pattern: "Mirrored adjacency sets", where: "`followingMap` and `followersMap` hold each edge twice so both directions read in O(1)." },
-      { pattern: "Denormalized counters", where: "Atomic `followerCounts` and `followingCounts` answer size queries without scanning a celebrity's follower set." },
-      { pattern: "Read-Write Lock", where: "Java `FollowService.rwLock` lets queries share the read lock while `follow()` and `unfollow()` take the write lock." },
+      { pattern: "Mirrored adjacency sets", where: "`followingMap` and `followersMap` store each relationship in both directions." },
+      { pattern: "Denormalized counters", where: "`followerCounts` and `followingCounts` avoid scanning large sets for counts." },
+      { pattern: "Read-Write Lock", where: "`FollowService.rwLock` allows concurrent reads and exclusive relationship updates." },
     ],
-    keyIdea: "Write every follow edge twice, into the follower's following set and the followee's followers set, so both questions are O(1) reads. Mutuals are following intersected with followers, and denormalized counters stay in step.",
-    hazard: "A half-written edge or a drifting count. `follow()` and `unfollow()` update both maps and both counters under the write lock, a duplicate follow returns false before counting, and decrements clamp at zero.",
+    keyIdea: "Every follow updates both the follower’s following set and the other user’s followers set. Mutual connections are the intersection of these sets. Separate counters provide fast counts.",
+    hazard: "Only one side of a follow could be written, or counts could drift. `follow()` and `unfollow()` update both maps and counters under the write lock and handle duplicates.",
     extensions: [
-      "Cursor-paginated follower lists instead of copying the whole set in `getFollowers()`.",
-      "Private accounts with a pending request state before the edge enters both maps.",
-      "Friend suggestions from a two-hop walk over `followingMap`.",
+      "Paginate followers with a cursor instead of copying an entire set.",
+      "Require approval before adding a follow for a private account.",
+      "Suggest friends by walking two steps through `followingMap`.",
     ],
   },
   lldDepth: {
@@ -728,6 +728,6 @@ Follower / Following System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

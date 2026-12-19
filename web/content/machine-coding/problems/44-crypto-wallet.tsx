@@ -976,15 +976,15 @@ export const content: ProblemContent = {
       "Block",
     ],
     patterns: [
-      { pattern: "Read-Write Lock", where: "`BlockchainLedger` takes the read lock for balance and UTXO queries and the write lock for `submitTransaction()` and minting." },
-      { pattern: "Single Responsibility", where: "`Wallet` owns keys and coin selection, `Transaction` hashes and signs, `BlockchainLedger` verifies and mutates the UTXO pool." },
+      { pattern: "Read-Write Lock", where: "`BlockchainLedger` uses a read lock for queries and a write lock for transaction submission and minting." },
+      { pattern: "Single Responsibility", where: "`Wallet` selects coins, `Transaction` handles signing, and `BlockchainLedger` verifies and updates outputs." },
     ],
-    keyIdea: "A balance is never stored. It is the sum of unspent `UTXO` entries an address owns, and a spend consumes whole outputs and returns change to the sender. The signature covers the transaction hash, so any edit breaks it.",
-    hazard: "Double-spend. Under one write lock `submitTransaction()` checks each input is in `utxoPool`, verifies signatures and requires inputs to equal outputs plus fee, then swaps spent UTXOs for new ones. A replay finds its inputs gone.",
+    keyIdea: "A wallet balance is the sum of its unspent `UTXO` entries. Spending consumes complete outputs and returns any change. The transaction signature covers its hash, so changing the transaction invalidates the signature.",
+    hazard: "The same output could be spent twice. Under one write lock, `submitTransaction()` checks inputs, signatures, and amounts before replacing spent outputs with new ones.",
     extensions: [
-      "Add largest-first or minimal-change coin selection behind a strategy interface to cut input count and fees.",
-      "Multi-signature outputs: `verify()` checks a threshold of signatures per input against several registered public keys.",
-      "Replace `double` amounts with integer smallest units so the balance check needs no rounding tolerance.",
+      "Add a coin-selection strategy to reduce input count or leftover change.",
+      "Require several signatures for multi-signature outputs.",
+      "Store amounts as integer smallest units instead of `double` to avoid rounding differences.",
     ],
   },
   lldDepth: {
@@ -1241,6 +1241,6 @@ Crypto Wallet  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

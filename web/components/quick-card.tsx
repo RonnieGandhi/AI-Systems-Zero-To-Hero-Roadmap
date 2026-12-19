@@ -60,48 +60,51 @@ function HldCard({ card }: { card: HldQuickCard }) {
 
 function LldCard({ card }: { card: LldQuickCard }) {
   return (
-    <>
-      <p className="quick-card-lead">{inline(card.keyIdea)}</p>
-      <div className="quick-card-grid">
+    <div className="quick-card-lld-content">
+      <p className="quick-card-lld-lead">{inline(card.keyIdea)}</p>
+      <div className="quick-card-lld-classes">
+        <span className="quick-card-lld-label">Core classes</span>
         <div>
-          <Label>Core classes</Label>
-          <ul className="quick-card-chips">
-            {card.entities.map((e) => (
-              <li key={e}>
-                <code>{e}</code>
-              </li>
-            ))}
-          </ul>
-          <Label>Patterns</Label>
-          <ul className="quick-card-list">
-            {card.patterns.map((p) => (
-              <li key={p.pattern}>
-                <strong>{inline(p.pattern)}</strong> {inline(p.where)}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <Label>Hazard to guard</Label>
-          <p className="quick-card-text">{inline(card.hazard)}</p>
-          <Label>Likely extensions</Label>
-          <ul className="quick-card-list">
-            {card.extensions.map((x) => (
-              <li key={x}>{inline(x)}</li>
-            ))}
-          </ul>
+          {card.entities.map((entity) => <code key={entity}>{entity}</code>)}
         </div>
       </div>
-    </>
+      <div className="quick-card-lld-grid">
+        <section>
+          <h3>Design</h3>
+          <ul>
+            {card.patterns.map((p) => (
+              <li key={p.pattern}>
+                <strong>{inline(p.pattern)}</strong>
+                <span>{inline(p.where)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <div className="quick-card-lld-side">
+          <section>
+            <h3>Main risk</h3>
+            <p>{inline(card.hazard)}</p>
+          </section>
+          <section>
+            <h3>Next steps</h3>
+            <ul>
+              {card.extensions.map((extension) => (
+                <li key={extension}>{inline(extension)}</li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }
 
 export function QuickCardView({ card }: { card: QuickCard }) {
-  const badge = card.kind === "hld" ? "60-second recall" : "30-second recall";
+  const badge = "60-second recall";
   const hint =
     card.kind === "hld"
       ? "Key decisions, numbers, failures & follow-ups"
-      : "Core classes, patterns, hazard & extensions";
+      : "Core classes, design, main risk & next steps";
 
   return (
     <CollapsibleCard

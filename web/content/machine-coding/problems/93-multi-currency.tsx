@@ -558,16 +558,16 @@ export const content: ProblemContent = {
       "CurrencyCode",
     ],
     patterns: [
-      { pattern: "Factory", where: "`FXRateService.generateQuote()` builds a quote carrying the rate, spread fee and expiry timestamp." },
-      { pattern: "Value object", where: "Java `BigDecimal` and Python `Decimal` hold money at four places. TypeScript holds a `bigint` count of 1/10,000 units." },
-      { pattern: "Single responsibility", where: "Rate lookup, conversion and transfer are three separate classes." },
+      { pattern: "Factory", where: "`FXRateService.generateQuote()` creates a quote with its rate, fee, and expiry." },
+      { pattern: "Value object", where: "Java and Python use decimal money, while TypeScript uses integer units of 1/10,000." },
+      { pattern: "Single responsibility", where: "Rate lookup, conversion, and transfer are separate responsibilities." },
     ],
-    keyIdea: "Store one rate per currency against USD. Any pair is derived as the target units divided by the source units, so a reverse rate is always the inverse of the forward one. A quote locks the rate plus spread for a TTL, and conversion rounds half-to-even so rounding bias cancels out.",
-    hazard: "Confirming at a rate that already moved. `convert()` refuses an expired `FXQuote`. All three languages round half-to-even exactly, and a driver tie check prints 0.0098 in each.",
+    keyIdea: "Each currency has one rate against USD. A pair rate is derived from those values, and its reverse is the exact inverse. `FXQuote` preserves the rate and spread until expiry.",
+    hazard: "A transfer could use an outdated rate. `convert()` rejects an expired `FXQuote`. Monetary values are rounded to four decimal places using half-to-even rounding.",
     extensions: [
-      "Add CHF by adding one units per USD entry to the rate table. Every pair with CHF then works with no other change.",
-      "Make debit and credit atomic, with a compensating reversal if the credit side fails.",
-      "Apply a tiered spread so large transfers or premium users pay a lower fee.",
+      "Add a currency with one USD rate entry to support every pair involving it.",
+      "Make debit and credit atomic or reverse the debit if credit fails.",
+      "Apply lower spreads to large transfers or premium users.",
     ],
   },
   lldDepth: {
@@ -824,7 +824,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

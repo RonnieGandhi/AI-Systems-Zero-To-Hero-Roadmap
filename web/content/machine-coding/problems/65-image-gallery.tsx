@@ -738,16 +738,16 @@ export const content: ProblemContent = {
       "ExifMetadata",
     ],
     patterns: [
-      { pattern: "Inverted index", where: "`tagIndex` maps each tag to a set of image ids, so tag search never scans the whole library." },
-      { pattern: "Value Object", where: "`ExifMetadata` is immutable and `Image` exposes only read access, so metadata never changes after upload." },
-      { pattern: "Single Responsibility", where: "`Folder`, `Image` and `ExifMetadata` only hold data, while `GalleryService` owns the indexes, locking and link signing." },
+      { pattern: "Inverted index", where: "`tagIndex` avoids scanning the whole library for tag searches." },
+      { pattern: "Value Object", where: "`ExifMetadata` and `Image` expose immutable metadata after upload." },
+      { pattern: "Single Responsibility", where: "`GalleryService` manages indexes and links, while `Folder`, `Image`, and `ExifMetadata` store data." },
     ],
-    keyIdea: "Multi-tag AND is the intersection of per-tag id sets in `tagIndex`. A tag with no images returns empty at once, and each later tag can only shrink the running set. Share links sign album id plus expiry with HMAC, so no session is stored.",
-    hazard: "Tampered or forged share links. The expiry sits inside the HMAC-SHA256 payload, and `validateShareLink()` recomputes the signature and compares in constant time, so a changed expiry fails, and timing probing learns nothing.",
+    keyIdea: "`tagIndex` maps tags to image ids, and a multi-tag search intersects those sets. Share links sign the album id and expiry with HMAC, so validation needs no stored session.",
+    hazard: "A user could change a share link or its expiry. `validateShareLink()` signs the received values again and compares signatures in constant time.",
     extensions: [
-      "Revoke a link before expiry with a small deny-list checked in `validateShareLink()`.",
-      "Search by `ExifMetadata` fields such as camera model or a GPS bounding box using extra indexes.",
-      "Delete a folder by walking subfolder and image ids and removing each image from `tagIndex`.",
+      "Keep a deny-list to revoke share links before their expiry.",
+      "Index camera model or location for metadata searches.",
+      "Remove deleted folder images from every `tagIndex` entry.",
     ],
   },
   lldDepth: {
@@ -988,6 +988,6 @@ Image Gallery  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

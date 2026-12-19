@@ -701,16 +701,16 @@ export const content: ProblemContent = {
       "PercentileCalculator",
     ],
     patterns: [
-      { pattern: "Pyramidal Tiered Aggregation", where: "1-minute buckets merge into 5-minute ones and those into 1-hour ones, so a raw sample is touched only once." },
-      { pattern: "Fixed Histogram Sketch", where: "Each bucket counts values into fixed boundaries, so percentiles are estimated in constant memory and bins merge by addition." },
-      { pattern: "Single Responsibility", where: "`PercentileCalculator` holds the interpolation math and `RollupBucket` its statistics, so `MetricsAggregator` only routes samples and tiers." },
+      { pattern: "Pyramidal Tiered Aggregation", where: "One-minute buckets merge into five-minute and then one-hour buckets." },
+      { pattern: "Fixed Histogram Sketch", where: "Fixed histogram bins estimate percentiles with bounded memory and merge by addition." },
+      { pattern: "Single Responsibility", where: "`PercentileCalculator` handles interpolation, while `RollupBucket` stores statistics." },
     ],
-    keyIdea: "Store only mergeable statistics. Sum, count, min, max and histogram bins all combine by addition, so coarser tiers come from merging finer buckets with no raw rescan, and a fixed histogram keeps percentile memory constant at any volume.",
-    hazard: "Samples lost or torn while a rollup sweep runs. The Java sweep polls a `ConcurrentLinkedQueue` only up to the window end, so fresh samples stay, and `recordValue()` and `merge()` are `synchronized` against torn counts.",
+    keyIdea: "Buckets store statistics that can be merged, including counts, sums, extrema, and histogram bins. Smaller buckets combine into larger time ranges without reading raw samples again.",
+    hazard: "A rollup could lose samples or combine partial updates. The sweep consumes only samples in its window, and bucket updates are synchronized to keep their statistics consistent.",
     extensions: [
-      "Group buckets by `MetricSample` tags such as host or region, keeping one bucket series per tag combination.",
-      "Replace linear interpolation with DDSketch or t-digest when wide histogram bins make p99 too coarse.",
-      "Retention policy that drops 1-minute buckets once the covering 1-hour bucket exists, so memory stays bounded.",
+      "Keep separate bucket series for metric tags such as host or region.",
+      "Use DDSketch or t-digest for more accurate tail percentiles.",
+      "Drop detailed buckets after their covering long-term bucket is stored.",
     ],
   },
   lldDepth: {
@@ -955,6 +955,6 @@ Metrics Aggregator  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

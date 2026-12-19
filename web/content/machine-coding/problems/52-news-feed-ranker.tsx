@@ -480,15 +480,15 @@ export const content: ProblemContent = {
       "Post",
     ],
     patterns: [
-      { pattern: "Single Responsibility", where: "Scoring math lives in `SignalExtractor` and graph queries live in `FeedService`." },
-      { pattern: "Read-Write Lock", where: "`getFeed()` takes the shared read lock while `addPost()`, `followUser()` and `setAffinity()` take the exclusive write lock." },
+      { pattern: "Single Responsibility", where: "`SignalExtractor` calculates ranking signals, while `FeedService` handles graph and feed queries." },
+      { pattern: "Read-Write Lock", where: "`getFeed()` shares the read lock, and content or affinity changes take the exclusive write lock." },
     ],
-    keyIdea: "Score each candidate as engagement times recency decay times author affinity, so a post must be engaging, fresh and relevant to rank. Decay is `e^(-λ * ageInHours)`. Sort descending, cap posts per author in a pass after the sort, then slice the page.",
-    hazard: "Feed reads racing with `addPost()` and `followUser()`. `getFeed()` holds the `ReentrantReadWriteLock` read lock and the mutators take the write lock over `ConcurrentHashMap` state, so one request scores a stable snapshot.",
+    keyIdea: "Each post receives a score from engagement, age, and author affinity. Newer posts decay less. After sorting, the feed limits posts per author and returns the requested page.",
+    hazard: "Posts or follows could change during scoring. `getFeed()` holds the read lock, while updates take the write lock, giving one request a stable view.",
     extensions: [
-      "Precompute and cache historical scores in Redis to take signal computation off the read path.",
-      "Add hashtag or media-type signals as new methods in `SignalExtractor` and one extra factor in the score.",
-      "Limit candidates to a recent window such as the last 48 hours before scoring, to bound work per request.",
+      "Cache historical post scores to reduce calculation during feed reads.",
+      "Add hashtag or media signals in `SignalExtractor`.",
+      "Limit candidates to a recent time window before scoring.",
     ],
   },
   lldDepth: {
@@ -715,6 +715,6 @@ News Feed Ranker  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -654,16 +654,16 @@ export const content: ProblemContent = {
       "DeadlockDetector",
     ],
     patterns: [
-      { pattern: "Single Responsibility", where: "`DeadlockDetector` owns cycle search, `FencingTokenValidator` guards the resource, and `DistributedLock` only tracks its holder." },
-      { pattern: "Fencing Token", where: "`DistributedLock` issues a rising token on each grant and `FencingTokenValidator` rejects any write that is not higher." },
-      { pattern: "Wait-For Graph", where: "`DeadlockDetector` records who waits on whom and rejects an acquire that would close a cycle, using a depth first search." },
+      { pattern: "Single Responsibility", where: "`DeadlockDetector` searches for cycles, `FencingTokenValidator` protects writes, and `DistributedLock` tracks holders." },
+      { pattern: "Fencing Token", where: "`DistributedLock` increases the fencing token on every grant." },
+      { pattern: "Wait-For Graph", where: "`DeadlockDetector` records waiting relationships and rejects an acquire that creates a cycle." },
     ],
-    keyIdea: "A lease frees a crashed holder's lock, but a GC-paused holder can wake up and write late. Each acquire issues a strictly increasing fencing token, and the protected resource rejects any token not higher than the last one it accepted.",
-    hazard: "A stale writer whose lease expired after a second client took over. `FencingTokenValidator.validateAndWrite()` updates the highest token in one atomic `compute` and rejects any token not strictly greater.",
+    keyIdea: "A lease releases a lock when its holder fails. Each grant also includes an increasing fencing token, allowing the protected resource to reject writes from an older holder.",
+    hazard: "A paused client could resume after its lease expires and write stale data. `FencingTokenValidator.validateAndWrite()` accepts only a token greater than the last accepted token.",
     extensions: [
-      "Renew leases from a heartbeat thread that calls `renewLock()` well before expiry.",
-      "Grant waiting clients in FIFO order by queuing them per lock and handing off on release.",
-      "Add a shared read mode with many holders and one exclusive writer.",
+      "Renew active leases with a heartbeat before they expire.",
+      "Queue waiting clients and grant locks in arrival order.",
+      "Support shared readers alongside an exclusive writer.",
     ],
   },
   lldDepth: {
@@ -904,6 +904,6 @@ Distributed Lock Manager  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

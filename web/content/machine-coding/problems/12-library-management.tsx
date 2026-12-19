@@ -656,15 +656,15 @@ export const content: ProblemContent = {
       "PremiumPenaltyStrategy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`PenaltyStrategy` swaps flat `StandardPenaltyStrategy` and tiered `PremiumPenaltyStrategy` without touching the return flow." },
-      { pattern: "Fine-grained locking", where: "`synchronized (book)` guards the status check, the flip to LOANED and the reservation claim per book." },
+      { pattern: "Strategy", where: "`StandardPenaltyStrategy` and `PremiumPenaltyStrategy` provide different fine calculations through `PenaltyStrategy`." },
+      { pattern: "Fine-grained locking", where: "`synchronized (book)` protects each copy’s status change and reservation claim." },
     ],
-    keyIdea: "Compute fines lazily on return. `Loan.calculateFine` converts the overdue gap to whole days and hands it to the `PenaltyStrategy`. A returned book with waiters becomes RESERVED for the queue head instead of AVAILABLE.",
-    hazard: "Two members checking out the last copy. The status check, the flip to LOANED and the reservation claim all run inside `synchronized (book)`, so locking is per book and other titles proceed in parallel.",
+    keyIdea: "`Loan.calculateFine` calculates overdue days only when a book is returned, then uses `PenaltyStrategy` to calculate the fee. If members are waiting, the returned copy becomes reserved for the first member instead of available.",
+    hazard: "Two members may try to borrow the last copy. The availability check, loan update, and reservation claim run under the book’s lock, so only one checkout succeeds.",
     extensions: [
-      "Support several copies per ISBN with a copy entity, so status and loans are tracked per copy.",
-      "Notify the reserved head on return and expire the hold after a deadline so the queue keeps moving.",
-      "Add a grace period or per-loan fine cap as a new `PenaltyStrategy`.",
+      "Track every physical copy separately so one ISBN can have several copies and loans.",
+      "Notify the first waiting member and expire unclaimed reservations after a deadline.",
+      "Add a grace period or maximum fine with another `PenaltyStrategy`.",
     ],
   },
   lldDepth: {
@@ -944,6 +944,6 @@ Library Management System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

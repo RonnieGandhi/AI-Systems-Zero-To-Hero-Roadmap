@@ -596,16 +596,16 @@ export const content: ProblemContent = {
       "MockClientConnection",
     ],
     patterns: [
-      { pattern: "Observer", where: "`metricSubscriptions` maps each metric to its subscribed sessions and `ingestMetric()` pushes to every one of them." },
-      { pattern: "Materialized View Cache", where: "`MaterializedViewCache` holds the latest value per metric and replays it on subscribe so a joiner renders at once." },
-      { pattern: "Single Responsibility", where: "Streaming, subscription tracking, the socket model and the throttle scheduler are decoupled." },
+      { pattern: "Observer", where: "`metricSubscriptions` identifies the sessions that receive each metric update." },
+      { pattern: "Materialized View Cache", where: "`MaterializedViewCache` stores the latest value and sends it when a client subscribes." },
+      { pattern: "Single Responsibility", where: "Streaming, subscriptions, connections, and throttling are managed separately." },
     ],
-    keyIdea: "Throttle by coalescing, not dropping. A too-soon update overwrites the single pending value for that metric and a periodic flush delivers it when the window elapses, so push rate stays bounded and the client always converges to the latest value.",
-    hazard: "Ingest and the background flush racing on one session, plus leaked subscribers. The throttle check, push and pending write all run inside `synchronized (session)`, and `disconnectSession()` removes the session from every metric set.",
+    keyIdea: "Frequent updates replace one pending value per metric instead of sending every value. A scheduled flush delivers the latest value when the throttle window ends.",
+    hazard: "Ingest and flush could update the same session together. Both synchronize on the session. `disconnectSession()` removes its subscriptions so disconnected clients do not leak.",
     extensions: [
-      "Per-metric throttle intervals instead of one `throttleIntervalMs`, so a slow gauge and a fast counter can differ.",
-      "Real WebSocket behind `ClientConnection` with a bounded send queue that drops or closes slow consumers.",
-      "Batch all pending metrics for a session into one message per flush to cut socket writes.",
+      "Configure a different throttle interval for each metric.",
+      "Use bounded send queues with a real WebSocket behind `ClientConnection`.",
+      "Send all pending metrics for a session in one message per flush.",
     ],
   },
   lldDepth: {
@@ -873,6 +873,6 @@ Real-time Dashboard  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -499,16 +499,16 @@ export const content: ProblemContent = {
       "EmojiType",
     ],
     patterns: [
-      { pattern: "Sharded counter", where: "`StreamReactionBuffer` routes each reaction to a random `CounterShard` of atomic counters." },
-      { pattern: "Aggregator", where: "A scheduled job flushes every shard each 100ms into cumulative totals and a time-series window." },
-      { pattern: "Delta broadcast", where: "`broadcastDeltaSnapshot()` sends only the per-window delta and skips windows with no reactions." },
+      { pattern: "Sharded counter", where: "`StreamReactionBuffer` distributes reactions among `CounterShard` instances." },
+      { pattern: "Aggregator", where: "A scheduled aggregator combines shard values into totals and a time-series window." },
+      { pattern: "Delta broadcast", where: "`broadcastDeltaSnapshot()` sends only changes and skips empty windows." },
     ],
-    keyIdea: "A count is associative, so a hot counter can be split. Each reaction bumps a random shard, and every 100ms the aggregator sums the shards into a delta and broadcasts only that delta, skipping empty windows.",
-    hazard: "Losing or double counting reactions during a flush. `CounterShard.flushAndGet()` does an atomic `getAndSet(0)` per emoji, so increments arriving mid-flush land in the zeroed counter and appear in the next window.",
+    keyIdea: "Reactions update one of several counter shards. Every 100 milliseconds, an aggregator combines the shards and broadcasts only the change since the previous update.",
+    hazard: "Reactions could be lost during a flush. `CounterShard.flushAndGet()` resets each counter atomically, so new increments remain for the next window.",
     extensions: [
-      "Rate limit per user before `submitReaction()` so one client cannot dominate a stream.",
-      "Choose shard count per stream from its write rate instead of a fixed `defaultShardCount`.",
-      "Trim `timeSeriesStore` to a rolling window or move history to a time-series database.",
+      "Rate-limit each user before accepting reactions.",
+      "Choose each stream’s shard count from its reaction rate.",
+      "Keep a bounded time-series window or move old history to a time-series database.",
     ],
   },
   lldDepth: {
@@ -764,6 +764,6 @@ Live Reactions System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -77,11 +77,10 @@ function ProblemContentInner({
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p>Questions an interviewer asks once the basic design works, with the answer that points at this blueprint.</p>
           {probes.map((p) => (
             <div key={p.question}>
               <h3>
-                {p.question} <span className="text-sm text-[var(--text-secondary)]">({p.level})</span>
+                {p.question}
               </h3>
               <p>{p.answer}</p>
             </div>
@@ -92,7 +91,7 @@ function ProblemContentInner({
       wrapperClass: "problem-section-default",
     };
     const at = sections.findIndex((s) => s.type === "code-blueprint");
-    sections = at === -1 ? [...sections, depthSection] : [...sections.slice(0, at), depthSection, ...sections.slice(at)];
+    sections = at === -1 ? [...sections, depthSection] : [...sections.slice(0, at + 1), depthSection, ...sections.slice(at + 1)];
   }
 
   const relatedSlugs = allowRelatedConcepts ? (content.relatedConcepts || []) : [];

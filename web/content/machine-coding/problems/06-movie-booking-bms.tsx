@@ -770,16 +770,16 @@ export const content: ProblemContent = {
       "DynamicPricingStrategy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`PricingStrategy` with `DynamicPricingStrategy` prices by seat category and weekend flag without touching core models." },
-      { pattern: "Enum state machine", where: "`BookingState` moves PENDING to CONFIRMED, CANCELLED or EXPIRED through guarded `Booking` methods, with no State classes." },
-      { pattern: "Fine-grained locking", where: "Each `Seat` has its own lock, held for its check-and-reserve, so two threads never both reserve one seat." },
+      { pattern: "Strategy", where: "`DynamicPricingStrategy` implements `PricingStrategy` and uses the seat category and weekend flag to calculate the price." },
+      { pattern: "Enum state machine", where: "`BookingState` records whether a booking is pending, confirmed, cancelled, or expired. `Booking` controls each allowed change." },
+      { pattern: "Fine-grained locking", where: "Each `Seat` has a lock that protects its availability check and reservation." },
     ],
-    keyIdea: "A two-phase hold. `createBooking()` locks and reserves seats one by one and rolls back every seat already held on the first failure, so group holds are all or nothing. `confirm()` then flips RESERVED seats to BOOKED after payment.",
-    hazard: "Two threads reserving one seat, or a stale cancel freeing a re-reserved seat. Reserve runs under the seat lock, and each seat records its holding booking id so only the owner can book or release it.",
+    keyIdea: "`createBooking()` reserves seats one at a time in a fixed order. If any seat fails, it releases all the seats already held. After payment, `confirm()` changes the reserved seats to booked.",
+    hazard: "Two bookings may try to reserve the same seat. Each seat has a lock and stores the booking that holds it. Only that booking can confirm or release the seat.",
     extensions: [
-      "Surge or festival pricing as one more `PricingStrategy` implementation.",
-      "An idempotency key on `confirmBooking()` so a retried payment cannot book the same seats twice.",
-      "Run `cleanupExpiredBookings()` on a schedule so expired holds are released eagerly, not only lazily on read.",
+      "Support festival or demand-based prices with another `PricingStrategy`.",
+      "Add an idempotency key to `confirmBooking()` so a repeated request does not confirm twice.",
+      "Run `cleanupExpiredBookings()` regularly so expired holds are released without waiting for another operation.",
     ],
   },
   lldDepth: {
@@ -1066,7 +1066,7 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

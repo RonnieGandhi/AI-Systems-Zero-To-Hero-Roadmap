@@ -659,15 +659,15 @@ export const content: ProblemContent = {
       "Transaction",
     ],
     patterns: [
-      { pattern: "Read-Write Lock", where: "`Blockchain` read-locks `getLatestBlock()`, `isChainValid()` and `getChain()` and write-locks `addBlock()` and `resolveFork()`." },
-      { pattern: "Immutable Value Object", where: "`Transaction` has only final fields, so a recorded transfer cannot change after creation." },
+      { pattern: "Read-Write Lock", where: "`Blockchain` uses read locks for queries and write locks for appends and fork resolution." },
+      { pattern: "Immutable Value Object", where: "`Transaction` has immutable fields, so its recorded transfer cannot change." },
     ],
-    keyIdea: "A block hash covers its contents plus `previousHash`, so editing old history breaks every later link and one linear pass catches it. `mineBlock()` searches a nonce for N leading zeros, which makes rewriting history expensive.",
-    hazard: "A reader validating while a miner appends or a fork replaces the chain. `rwLock` guards both, `addBlock()` rejects a block that is not on the tip, and `getChain()` copies only the list.",
+    keyIdea: "Each block hash includes its contents and `previousHash`. Changing an old block invalidates later links. `mineBlock()` searches for a nonce that gives the hash the required leading zeros.",
+    hazard: "A reader could validate while the chain changes. `rwLock` protects appends, validation, and fork resolution. `addBlock()` accepts only a block linked to the current tip.",
     extensions: [
-      "Mine outside the write lock and lock only to append after re-checking `previousHash` against the tip, so readers are not stalled during PoW.",
-      "Pick the winning fork by accumulated work instead of raw length once difficulty can vary between blocks.",
-      "Replace the stub in `verifySignature()` with real public-key signature verification.",
+      "Mine outside the write lock and recheck the tip before appending the block.",
+      "Choose forks by total mining work instead of length when difficulty varies.",
+      "Implement public-key verification in `verifySignature()`.",
     ],
   },
   lldDepth: {
@@ -897,7 +897,7 @@ Basic Blockchain  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

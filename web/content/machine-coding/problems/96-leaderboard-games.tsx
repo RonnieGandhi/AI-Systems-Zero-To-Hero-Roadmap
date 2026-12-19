@@ -485,16 +485,16 @@ export const content: ProblemContent = {
       "LeaderboardEntry",
     ],
     patterns: [
-      { pattern: "Composite Key", where: "`ScoreKey` orders by score descending, then earlier timestamp, then player id, giving a total order." },
-      { pattern: "Skip list index", where: "`ConcurrentSkipListSet<ScoreKey>` keeps rank order with logarithmic inserts and removes." },
-      { pattern: "Dual index", where: "`playerMap` answers one player's score in O(1) while `sortedScores` holds rank order, and `updateScore()` changes both under one lock." },
+      { pattern: "Composite Key", where: "`ScoreKey` orders entries by score, timestamp, and player id." },
+      { pattern: "Skip list index", where: "`ConcurrentSkipListSet<ScoreKey>` provides ordered insertion and removal." },
+      { pattern: "Dual index", where: "`playerMap` answers score lookups, and `sortedScores` maintains rank order under one update lock." },
     ],
-    keyIdea: "Run two indexes and update them together. A hash map from player to current score answers lookups in O(1), and a sorted set of composite keys holds rank order. An update reads the old value, removes the stale key, inserts the new key, then overwrites the map.",
-    hazard: "The map and the sorted set drifting apart, which yields wrong ranks. `updateScore()` is `synchronized` and removes the old `ScoreKey` before adding the new one, so a stale key never survives.",
+    keyIdea: "A hash map provides direct player-score lookups, while a sorted set maintains rank order. Every score update removes the old sort key and inserts the new one before updating the map.",
+    hazard: "The two indexes could disagree and produce wrong ranks. `updateScore()` is synchronized and removes the old `ScoreKey` before adding the new one.",
     extensions: [
-      "Make `getRank()` truly O(log n) by storing subtree sizes in the skip list nodes.",
-      "Swap the comparator through a Strategy for lowest-time-wins boards.",
-      "Back the board with a Redis sorted set once one process cannot hold every player.",
+      "Store subtree sizes in skip-list nodes to calculate ranks more efficiently.",
+      "Use a configurable ordering strategy for lowest-score-wins boards.",
+      "Move rank storage to a Redis sorted set when one process is insufficient.",
     ],
   },
   lldDepth: {
@@ -750,7 +750,7 @@ Game Leaderboard  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

@@ -1120,16 +1120,16 @@ export const content: ProblemContent = {
       "EditorObserver",
     ],
     patterns: [
-      { pattern: "Command", where: "`InsertCommand`, `DeleteCommand` and `ReplaceCommand` each run and reverse one edit, so history is just stacks of objects." },
-      { pattern: "Memento", where: "`CursorMemento` snapshots only the caret before an edit, so undo restores it without copying the text." },
-      { pattern: "Observer", where: "`EditorObserver` listeners get the text and caret after each action, so a view can redraw." },
+      { pattern: "Command", where: "`InsertCommand`, `DeleteCommand`, and `ReplaceCommand` execute and reverse individual edits." },
+      { pattern: "Memento", where: "`CursorMemento` saves the caret position so undo restores it." },
+      { pattern: "Observer", where: "`EditorObserver` receives updated text and caret state after each action." },
     ],
-    keyIdea: "Store the inverse of each edit, not a copy of the text, so memory scales with what changed. Two stacks drive history, a new edit clears redo, and contiguous keystrokes within a pause window merge so one undo removes a whole typed run.",
-    hazard: "An undo can pop a step while a keystroke is merging into it, leaving text and history out of sync. Every `TextEditor` method runs under one lock, `synchronized` in Java and an `RLock` in Python, while TypeScript never awaits mid-edit.",
+    keyIdea: "Each command stores how to reverse its edit rather than copying the whole document. Undo and redo use two stacks, and nearby typing can merge into one history entry.",
+    hazard: "Undo could run while a keystroke is merging into the same history entry. Every `TextEditor` operation uses one lock so text and history remain consistent.",
     extensions: [
-      "Multi-cursor edits: one composite command with a child per caret, applied from the last position to the first and undone in reverse.",
-      "Macro recording: log each executed command and replay the list as one composite step.",
-      "Large files: replace the string with a piece table or gap buffer so an insert stops copying the whole text.",
+      "Combine edits for several cursors into one command.",
+      "Record and replay a sequence of commands as one macro.",
+      "Use a piece table or gap buffer to reduce copying for large documents.",
     ],
   },
   lldDepth: {
@@ -1507,6 +1507,6 @@ Text Editor with Undo and Redo  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

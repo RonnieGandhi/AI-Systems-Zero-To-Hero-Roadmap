@@ -647,15 +647,15 @@ export const content: ProblemContent = {
       "HandRank",
     ],
     patterns: [
-      { pattern: "Value Object", where: "`Card` holds an immutable `Rank` and `Suit`, so it is safe to share across hands and threads." },
-      { pattern: "Natural Ordering (Comparable)", where: "`PokerHand.compareTo()` orders hands by `HandRank` score and then by the tie-breaker vector, so sorting a list of hands ranks the players." },
+      { pattern: "Value Object", where: "`Card` stores an immutable `Rank` and `Suit`, making cards safe to share." },
+      { pattern: "Natural Ordering (Comparable)", where: "`PokerHand.compareTo()` compares the hand rank and then its tie-break values." },
     ],
-    keyIdea: "Reduce a hand to a flush flag and a rank-frequency table sorted by count, then rank. Every hand becomes a tier plus a tie-breaker vector, so comparing same-tier hands element by element resolves kickers with no special cases.",
-    hazard: "The ace-low straight `A,2,3,4,5` is not consecutive by value and would rank ace-high. `checkStraight` special-cases it and `evaluate` sets tie-breakers to `5,4,3,2,1`. `Deck` methods are `synchronized` so two deals never draw one card.",
+    keyIdea: "Hand evaluation counts ranks and checks whether all suits match. Each result contains a hand rank and ordered tie-break values, allowing hands of the same type to be compared directly.",
+    hazard: "The ace-low straight does not follow normal numeric order. `checkStraight` handles A, 2, 3, 4, 5 separately. `Deck` synchronizes deals so two callers cannot draw the same card.",
     extensions: [
-      "Texas Hold'em: pick the best five of seven cards by building a `PokerHand` per combination.",
-      "Rank many players by sorting their `PokerHand` values with `compareTo` and report equal hands as a split.",
-      "Add wild cards as a rule set that changes how `PokerHand.evaluate()` counts ranks.",
+      "Evaluate every five-card combination to support Texas Hold’em hands with seven cards.",
+      "Sort player hands with `compareTo` and report equal results as split pots.",
+      "Support wild cards through a configurable hand-evaluation rule.",
     ],
   },
   lldDepth: {
@@ -899,6 +899,6 @@ Deck of Cards / Poker  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

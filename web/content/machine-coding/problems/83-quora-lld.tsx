@@ -877,15 +877,15 @@ export const content: ProblemContent = {
       "DuplicateQuestionDetector",
     ],
     patterns: [
-      { pattern: "Dependency Injection", where: "`ExpertiseService` receives its `TopicTaxonomy` and `FeedService` receives its `ExpertiseService` through constructors." },
-      { pattern: "Single Responsibility", where: "Tokenizing, tree traversal, vote math and feed priority live in separate classes." },
+      { pattern: "Dependency Injection", where: "`ExpertiseService` receives `TopicTaxonomy`, and `FeedService` receives `ExpertiseService` through constructors." },
+      { pattern: "Single Responsibility", where: "Text processing, topic traversal, vote calculations, and feed ranking are separated." },
     ],
-    keyIdea: "Expertise flows up the topic tree. A parent adds each child's upvotes and answers times 0.5 per hop, then scores `upvotes / (answers + smoothing)` so one lucky answer cannot mint an expert. Feed rank is max expertise times 10 plus urgency.",
-    hazard: "Concurrent answers and upvotes on one question. `Question.answers` is a `CopyOnWriteArrayList` so the already-answered filter never throws mid-write, and counters are `volatile` with `synchronized` increments so no upvote is lost.",
+    keyIdea: "Expertise combines a topic’s answers with reduced contributions from child topics. The score divides upvotes by answer count plus smoothing, reducing the effect of one popular answer.",
+    hazard: "Answers and votes could change while a question is read. `Question.answers` supports safe iteration, and synchronized updates protect vote counters.",
     extensions: [
-      "Add a cosine similarity strategy over embeddings so duplicates are caught beyond word overlap.",
-      "Pre-aggregate per-topic upvote stats so feed ranking skips the recursion for every question.",
-      "Fold `Answer.downvotes` into the expertise numerator, since the field exists but is unused today.",
+      "Compare text embeddings to detect duplicates with different wording.",
+      "Precompute topic vote totals to reduce repeated tree traversal.",
+      "Include `Answer.downvotes` when calculating expertise.",
     ],
   },
   lldDepth: {
@@ -1138,7 +1138,7 @@ Quora (LLD)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

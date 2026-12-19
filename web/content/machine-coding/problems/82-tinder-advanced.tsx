@@ -612,7 +612,6 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "82-tinder-advanced",
-  variantOf: { slug: "45-tinder-swipe-engine", baseTitle: "Tinder Swipe Engine", relation: "extension", same: "Each swipe is scored like a match with the Elo expected-outcome formula, where a like counts as 1 and a pass as 0, and ratings drive candidate ordering.", changes: ["Both the swiper and swipee are rated, with Glicko deviation and a K of 64 for new profiles, instead of the swiper alone at a fixed K of 32.", "`ScoreDecay` widens rating deviation after 7 idle days, which the base has no equivalent for.", "Ranking blends Elo compatibility with an exploration boost for uncertain profiles, instead of sorting by Elo gap then distance.", "Matching, geo filtering and the daily swipe cap are dropped so the focus stays on scoring and ranking."] },
   quickCard: {
     kind: "lld",
     entities: [
@@ -625,17 +624,18 @@ export const content: ProblemContent = {
       "TinderRankingService",
     ],
     patterns: [
-      { pattern: "Facade", where: "`TinderRankingService` is the single entry point and hides the Elo, decay and sorting helpers behind `recordSwipe` and `getRecommendations`." },
-      { pattern: "Single Responsibility", where: "Swipe intake, Elo math, Glicko math, decay timing and ranking never share a class." },
+      { pattern: "Facade", where: "`TinderRankingService` provides swipe recording and recommendations while hiding its scoring helpers." },
+      { pattern: "Single Responsibility", where: "Swipe intake, rating calculations, decay, and ranking are handled separately." },
     ],
-    keyIdea: "Treat each swipe as a match. `expected = 1 / (1 + 10^((Rb-Ra)/400))` and a rating moves by K times (outcome minus expected), so expected results barely register and upsets swing hard. Rating deviation picks a larger K for new profiles and adds a ranking boost for uncertain ones.",
-    hazard: "Simultaneous swipes on one profile plus stale uncertainty. `ScoreDecay` runs before every update so K reflects current deviation, and Java's `recordSwipe` is `synchronized` so rating updates cannot interleave.",
+    keyIdea: "Each swipe updates a rating from the difference between the actual and expected result. New or uncertain profiles receive larger adjustments and a ranking boost until their ratings stabilize.",
+    hazard: "Simultaneous swipes could corrupt one profile’s rating. `ScoreDecay` updates uncertainty first, and `recordSwipe` synchronizes rating updates.",
     extensions: [
-      "Add a Glicko-2 updater with a volatility term beside `GlickoUpdater`.",
-      "Deduplicate repeated swipes between the same pair so spam cannot swing ratings.",
-      "Blend distance or recency into `calculateRankScore` as extra weighted terms.",
+      "Add a Glicko-2 updater with a volatility term.",
+      "Ignore repeated swipes between the same users to prevent rating manipulation.",
+      "Include distance or recency in `calculateRankScore`.",
     ],
   },
+  variantOf: { slug: "45-tinder-swipe-engine", baseTitle: "Tinder Swipe Engine", relation: "extension", same: "Each swipe is scored like a match with the Elo expected-outcome formula, where a like counts as 1 and a pass as 0, and ratings drive candidate ordering.", changes: ["Both the swiper and swipee are rated, with Glicko deviation and a K of 64 for new profiles, instead of the swiper alone at a fixed K of 32.", "`ScoreDecay` widens rating deviation after 7 idle days, which the base has no equivalent for.", "Ranking blends Elo compatibility with an exploration boost for uncertain profiles, instead of sorting by Elo gap then distance.", "Matching, geo filtering and the daily swipe cap are dropped so the focus stays on scoring and ranking."] },
   lldDepth: {
     probes: [
       {
@@ -864,6 +864,6 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

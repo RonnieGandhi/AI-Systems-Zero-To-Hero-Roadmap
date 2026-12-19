@@ -573,16 +573,16 @@ export const content: ProblemContent = {
       "DeleteCommand",
     ],
     patterns: [
-      { pattern: "Command", where: "`PutCommand` and `DeleteCommand` wrap each mutation, and a nested commit applies a child's changes to its parent through them." },
-      { pattern: "Write overlay", where: "A `Transaction` holds only its own buffer, delete set and `parent`, so rollback discards the layer and no snapshot is taken." },
-      { pattern: "Read-write lock", where: "`globalLock` lets many reads share the committed map, while outermost commits and non-transactional writes take the write lock." },
+      { pattern: "Command", where: "`PutCommand` and `DeleteCommand` represent changes that a nested transaction can apply to its parent." },
+      { pattern: "Write overlay", where: "A `Transaction` stores writes separately from its parent, so rollback only discards that layer." },
+      { pattern: "Read-write lock", where: "`globalLock` allows concurrent reads and gives exclusive access to commits and direct writes." },
     ],
-    keyIdea: "Each open `Transaction` holds only its own buffer and delete set plus a `parent` pointer. A read checks deletes, then buffer, then walks up to the global map, giving read-your-writes without copying the store. Commit folds into the parent, rollback is a pop.",
-    hazard: "One thread's uncommitted writes leaking to others, or commits colliding. The transaction stack is a `ThreadLocal`, and the global map sits behind a `ReentrantReadWriteLock` where commits take the write lock.",
+    keyIdea: "Each `Transaction` stores only its changes and a link to its parent. Reads check the transaction before reading the parent or global map. Commit merges the changes into the parent, and rollback discards them.",
+    hazard: "One thread must not see another thread’s uncommitted changes. Each thread has its own transaction stack. The global map uses a read-write lock, and commits take the write lock.",
     extensions: [
-      "Add key TTLs by storing an expiry per entry and checking it lazily inside `get`.",
-      "Detect write conflicts at the outermost commit by recording versions, so concurrent transactions do not overwrite each other silently.",
-      "Add durability by appending each committed command to a write-ahead log and replaying it on startup.",
+      "Store an expiry time with each entry and check it during `get` to support time-to-live values.",
+      "Track entry versions and reject outer commits that would overwrite a newer transaction.",
+      "Append committed commands to a write-ahead log and replay them when the store starts.",
     ],
   },
   lldDepth: {
@@ -868,6 +868,6 @@ In-Memory Key-Value Store  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

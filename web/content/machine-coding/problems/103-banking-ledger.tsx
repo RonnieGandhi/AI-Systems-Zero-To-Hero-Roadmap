@@ -646,16 +646,16 @@ export const content: ProblemContent = {
       "AccountType",
     ],
     patterns: [
-      { pattern: "Append-only journal", where: "`journal` is never edited, and balances are derived by replaying it up to an as-of time." },
-      { pattern: "Idempotency key", where: "`processedReferenceIds` maps each `referenceId` to its first entry, so a retry returns it before `postTransaction()` writes." },
-      { pattern: "Compensating entry", where: "`postReversal()` appends an entry with debit and credit swapped instead of changing history." },
+      { pattern: "Append-only journal", where: "The `journal` is append-only, and balances are derived by replaying it." },
+      { pattern: "Idempotency key", where: "`processedReferenceIds` returns the original entry when a `referenceId` repeats." },
+      { pattern: "Compensating entry", where: "`postReversal()` appends a compensating entry with debit and credit swapped." },
     ],
-    keyIdea: "Each event is one immutable `JournalEntry` debiting one account and crediting another by the same integer cents, so conservation of money is part of the data model. Balances are never stored, only derived by replay.",
-    hazard: "Retries or concurrent posts double-posting. `postTransaction()` checks `referenceId` and appends in one `synchronized` block. In a database use a unique index on `referenceId` and `SELECT FOR UPDATE` in sorted account order.",
+    keyIdea: "Each immutable `JournalEntry` debits and credits the same integer-cent amount. Balances are calculated by replaying entries rather than stored separately.",
+    hazard: "Retries or concurrent posts could create duplicate transfers. `postTransaction()` checks `referenceId` and appends under synchronization. A database needs a unique reference constraint and locked accounts.",
     extensions: [
-      "Snapshot balances periodically so `getBalance()` replays only entries after the last snapshot.",
-      "Support multi-currency transfers by routing through a clearing account so each pair still matches currency.",
-      "Add per-account overdraft limits, checked under the account row lock before the entry is appended.",
+      "Snapshot balances periodically to reduce replay work.",
+      "Route multi-currency transfers through clearing accounts.",
+      "Check overdraft limits under the account lock before appending an entry.",
     ],
   },
   lldDepth: {
@@ -887,7 +887,7 @@ Banking Ledger  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

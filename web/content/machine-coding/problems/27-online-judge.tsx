@@ -922,16 +922,16 @@ export const content: ProblemContent = {
       "LeaderboardUpdater",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`CodeRunner` with `PythonRunner` and `JavaRunner` makes a new language one runner class and a map entry." },
-      { pattern: "Object Pool", where: "`SandboxPool` lends a bounded set of reusable `Sandbox` objects, fails fast or waits when empty, and resets each on release." },
-      { pattern: "Observer", where: "`SubmissionObserver` pushes judged results to `LeaderboardUpdater` and `UserStatManager` without the judge loop knowing them." },
+      { pattern: "Strategy", where: "`PythonRunner` and `JavaRunner` implement `CodeRunner` for their respective languages." },
+      { pattern: "Object Pool", where: "`SandboxPool` lends a fixed number of sandboxes and resets each one when it is returned." },
+      { pattern: "Observer", where: "`LeaderboardUpdater` and `UserStatManager` receive judged results through `SubmissionObserver`." },
     ],
-    keyIdea: "The verdict is the first failing test case, not an aggregate, so evaluation short-circuits on AC, WA, TLE or RE. `submit()` only enqueues onto a bounded thread pool and returns, and each judge worker must borrow one of a fixed number of pooled sandboxes.",
-    hazard: "A contest submission storm or an infinite loop starving the machine. Four threads plus a bounded `SandboxPool` cap concurrent runs, each run is aborted as TLE at `timeLimitMs`, and code runs in isolated containers.",
+    keyIdea: "Evaluation stops at the first failing test case. `submit()` queues work and returns immediately. A fixed thread pool and `SandboxPool` limit how many programs can run at once.",
+    hazard: "Too many submissions or an infinite loop could exhaust the workers. The pool limits concurrency, each run has a time limit, and execution happens in an isolated sandbox.",
     extensions: [
-      "Add a language as one more `CodeRunner` registered in the `runners` map.",
-      "Enforce a memory limit per run so the existing MLE verdict is actually produced.",
-      "Add a contest ranking board as another observer without touching `evaluate()`.",
+      "Register another `CodeRunner` to support a new language.",
+      "Enforce a memory limit so submissions can receive the declared memory-limit verdict.",
+      "Add contest rankings with another submission observer.",
     ],
   },
   lldDepth: {
@@ -1229,6 +1229,6 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

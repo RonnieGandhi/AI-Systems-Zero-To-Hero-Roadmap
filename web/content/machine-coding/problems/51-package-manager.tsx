@@ -591,15 +591,15 @@ export const content: ProblemContent = {
       "PackageVersion",
     ],
     patterns: [
-      { pattern: "Repository", where: "`Registry` hides storage behind `register()` and `getVersions()`, which returns candidates newest first." },
-      { pattern: "Immutable Value Object", where: "`PackageVersion` has only final fields and compares by major, minor, patch and then prerelease." },
+      { pattern: "Repository", where: "`Registry` stores package metadata and returns available versions newest first." },
+      { pattern: "Immutable Value Object", where: "`PackageVersion` compares immutable major, minor, patch, and prerelease values." },
     ],
-    keyIdea: "Resolve by depth-first search, pinning the highest version that satisfies each constraint. A shared package is pinned once, and every revisit must still satisfy the new constraint or resolution fails. The output is a flat name-to-version map, the lock file.",
-    hazard: "A cycle recursing forever, or being mistaken for a diamond revisit. `visiting` holds the live DFS path and is checked before the pinned map, so a back edge aborts. It is local to each `resolve()` call.",
+    keyIdea: "Resolution uses depth-first search and selects the highest version that satisfies each constraint. A package is selected once, and later constraints must accept that version. The result is a lock-file map.",
+    hazard: "A dependency cycle could recurse forever. `visiting` stores the current search path and detects a return to an active package. It is separate for each resolution.",
     extensions: [
-      "Backtrack to an older version when the greedy highest pick causes a conflict, instead of failing straight away.",
-      "Add `>=` or `||` ranges as new `DependencyConstraint` forms without touching the resolver.",
-      "Reuse a written lock file by verifying each pinned version still satisfies its constraints rather than searching again.",
+      "Try an older compatible version when the highest version causes a conflict.",
+      "Add range and alternative constraints to `DependencyConstraint`.",
+      "Validate an existing lock file and reuse its versions when possible.",
     ],
   },
   lldDepth: {
@@ -835,7 +835,7 @@ Package Manager  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

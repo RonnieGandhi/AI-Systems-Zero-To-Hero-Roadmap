@@ -800,16 +800,16 @@ export const content: ProblemContent = {
       "ShippingEstimator",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`PercentagePromo` and `BulkDiscountPromo` implement `Promotion`, so new discount types plug in without touching checkout." },
-      { pattern: "Lock Ordering", where: "`placeOrder()` sorts product ids and takes each `ReentrantLock` in that order, so two checkouts cannot wait on each other in a cycle." },
-      { pattern: "Single Responsibility", where: "`ShippingEstimator` weight math stays apart from `TaxCalculator` jurisdiction rules." },
+      { pattern: "Strategy", where: "`PercentagePromo` and `BulkDiscountPromo` implement different `Promotion` rules." },
+      { pattern: "Lock Ordering", where: "`placeOrder()` locks products by sorted id to prevent circular waiting." },
+      { pattern: "Single Responsibility", where: "`ShippingEstimator` handles weight, while `TaxCalculator` handles tax rules." },
     ],
-    keyIdea: "Freeze `CartItem.snapshotPrice` at add time and apply the `Promotion` that matches the entered code. Then split a cart-wide discount across items proportionally so each share is taxed at its own category rate.",
-    hazard: "Two shoppers locking the same products in opposite order deadlock. `OrderService.placeOrder()` sorts product ids, takes each `ReentrantLock` in that order, then re-checks stock and deducts before releasing.",
+    keyIdea: "`CartItem.snapshotPrice` preserves the price when an item is added. A matching `Promotion` calculates the discount, which is split across items so each item uses its own tax category.",
+    hazard: "Two checkouts could lock products in opposite orders and deadlock. `OrderService.placeOrder()` sorts product ids, locks them in that order, then rechecks and reduces stock.",
     extensions: [
-      "Roll back the stock deduction when payment fails by undoing the checkout operations in reverse order.",
-      "Add a stacking rule or coupon cap as one more `Promotion` with its own priority.",
-      "Hold stock for a few minutes while the shopper pays instead of deducting at checkout.",
+      "Restore deducted stock when payment fails.",
+      "Add promotion stacking or coupon limits with another `Promotion`.",
+      "Reserve stock temporarily while payment is pending instead of deducting immediately.",
     ],
   },
   lldDepth: {
@@ -1052,6 +1052,6 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

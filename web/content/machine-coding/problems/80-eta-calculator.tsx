@@ -735,15 +735,15 @@ export const content: ProblemContent = {
       "RouteMonitor",
     ],
     patterns: [
-      { pattern: "Lazy Evaluation", where: "`RoadEdge.getWeight(mode)` computes base time times live multiplier times the `TransportMode` factor only when Dijkstra relaxes the edge." },
-      { pattern: "Debounce Timer", where: "`RouteMonitor` stamps `deviationStartMs` on the first off-route reading and re-routes only once 10 seconds have passed." },
+      { pattern: "Lazy Evaluation", where: "`RoadEdge.getWeight(mode)` calculates the current cost only when the router examines the edge." },
+      { pattern: "Debounce Timer", where: "`RouteMonitor` records when deviation begins and waits for the configured interval." },
     ],
-    keyIdea: "Keep one graph for every mode. `RoadEdge.getWeight(mode)` computes base time times live multiplier times mode factor on demand and returns infinity for a disallowed mode, so Dijkstra skips it and traffic changes need no rebuild.",
-    hazard: "One noisy GPS reading must not trigger a re-route. `RouteMonitor` starts a timer once the user is over 50m off the route, resets it on return, and re-routes only after 10 seconds. The monitor methods are `synchronized`.",
+    keyIdea: "One graph supports every transport mode. `RoadEdge.getWeight(mode)` combines base time, traffic, and mode factors when routing. Disallowed edges receive infinite weight and are skipped.",
+    hazard: "One inaccurate location reading should not cause a new route. `RouteMonitor` requires the user to remain off route for 10 seconds before recalculating.",
     extensions: [
-      "Use A* with a Haversine lower bound from `GeoPoint.distanceTo` to expand fewer nodes on large graphs.",
-      "Feed a rush-hour schedule into `liveMultiplier` so weights change by time of day.",
-      "Add a transit mode as one more `TransportMode` factor plus allowed-mode entries on edges.",
+      "Use A* with distance to the destination as a lower-bound heuristic.",
+      "Change `liveMultiplier` by time of day to model rush-hour traffic.",
+      "Add public transport with a new `TransportMode` and allowed edges.",
     ],
   },
   lldDepth: {
@@ -994,6 +994,6 @@ ETA Calculator  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

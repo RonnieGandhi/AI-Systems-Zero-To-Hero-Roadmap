@@ -1022,16 +1022,16 @@ export const content: ProblemContent = {
       "User",
     ],
     patterns: [
-      { pattern: "Single-use token", where: "`exchangeCode()` calls `codeDb.remove(code)` so an authorization code can be redeemed exactly once." },
-      { pattern: "Cascade revocation chain", where: "`parentToken` links form a refresh family, and `revokeFamilyTree()` flags every descendant." },
-      { pattern: "Signed token verification", where: "`checkAccess()` recomputes the HMAC-SHA256 signature and checks expiry before evaluating RBAC roles and ABAC attributes." },
+      { pattern: "Single-use token", where: "`exchangeCode()` removes each authorization code after its first use." },
+      { pattern: "Cascade revocation chain", where: "`parentToken` links refresh tokens into a family that `revokeFamilyTree()` can revoke together." },
+      { pattern: "Signed token verification", where: "`checkAccess()` verifies the token signature and expiry before checking permissions." },
     ],
-    keyIdea: "The authorization code is useless to an interceptor without the PKCE verifier that never left the real client. Reuse of an already rotated refresh token is a theft signal that revokes its whole family.",
-    hazard: "Parallel exchanges of one code. `exchangeCode()` calls `codeDb.remove(code)` inside a `synchronized` method so one caller wins. At scale use a CAS update `WHERE consumed = false` or a Redis mutex.",
+    keyIdea: "The PKCE verifier stays on the client, so an intercepted authorization code is insufficient. Refresh tokens rotate, and reuse of an old token revokes its entire token family.",
+    hazard: "Two requests could exchange one authorization code. `exchangeCode()` removes the code under synchronization so only one succeeds. A distributed system needs an atomic consume operation.",
     extensions: [
-      "Add a 500ms to 2000ms grace window so benign duplicate refreshes get the cached new pair instead of revoking the family.",
-      "Swap HMAC-SHA256 for RS256 so resource servers verify with a public key and never hold the signing secret.",
-      "Rate limit the login and token endpoints per client to blunt credential stuffing and code guessing.",
+      "Allow a short grace period for legitimate duplicate refresh requests.",
+      "Use RS256 so resource servers verify tokens with a public key.",
+      "Rate-limit login and token requests by client.",
     ],
   },
   lldDepth: {
@@ -1273,7 +1273,7 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

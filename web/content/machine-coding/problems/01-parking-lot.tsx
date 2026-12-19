@@ -872,17 +872,17 @@ export const content: ProblemContent = {
       "VehicleFamilyFactory",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`PricingStrategy` lets the fee rule change without touching exit-gate logic, and `HourlyPricing` is the shipped rule." },
-      { pattern: "Singleton", where: "One `ParkingLot` is the source of truth across every gate." },
-      { pattern: "Factory", where: "`PaymentFactory` resolves Cash, Card or UPI at checkout." },
-      { pattern: "Abstract Factory", where: "`VehicleFamilyFactory` creates a matching `ParkingSpot` and `PricingStrategy` together per vehicle category." },
+      { pattern: "Strategy", where: "`HourlyPricing` implements `PricingStrategy` and calculates the fee when the vehicle leaves." },
+      { pattern: "Singleton", where: "One `ParkingLot` instance shares the parking state across all gates." },
+      { pattern: "Factory", where: "`PaymentFactory` creates the correct payment handler for Cash, Card, or UPI." },
+      { pattern: "Abstract Factory", where: "`VehicleFamilyFactory` creates a compatible spot and pricing rule for each vehicle type." },
     ],
-    keyIdea: "Keep one queue of free spots per spot type so allocation is O(1) instead of scanning every floor, and put pricing and payment behind interfaces so extensions never touch the orchestrator.",
-    hazard: "Two gates racing for the last spot. `ParkingSpot.reserve()` checks `isFree` and flips it inside one synchronized block, so only one entry wins.",
+    keyIdea: "Each spot type has a queue of free spots. Allocation takes the next spot without scanning the floors. Pricing and payment are separate interfaces, so new rules do not change the main service.",
+    hazard: "Two gates may try to reserve the last spot. `ParkingSpot.reserve()` checks availability and reserves the spot in one synchronized block, so only one gate succeeds.",
     extensions: [
-      "Nearest spot to an entry gate: swap each queue for a min-heap keyed by walking distance, giving O(log S).",
-      "Add EV charging spots with a new spot type and a compatibility entry.",
-      "Surge or time-of-day pricing as one more `PricingStrategy`.",
+      "Use a distance-ordered heap instead of a queue to assign the closest spot to an entry gate.",
+      "Add EV charging spots as a new spot type with its own vehicle compatibility rule.",
+      "Support time-based prices with another `PricingStrategy` implementation.",
     ],
   },
   lldDepth: {
@@ -1188,6 +1188,6 @@ Parking Lot  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

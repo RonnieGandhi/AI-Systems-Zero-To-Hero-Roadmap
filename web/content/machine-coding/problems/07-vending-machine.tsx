@@ -858,15 +858,15 @@ export const content: ProblemContent = {
       "Coin",
     ],
     patterns: [
-      { pattern: "State", where: "`VendingMachine` forwards insert, select, dispense and cancel to `currentState`, and each state picks the next one, so no nested if-else." },
-      { pattern: "Monitor Object", where: "`VendingMachine` takes one `ReentrantLock` in every public operation, and `Product` uses `synchronized` methods, so callers are serialized." },
+      { pattern: "State", where: "`VendingMachine` passes each action to its current state. Each state accepts valid actions and chooses the next state." },
+      { pattern: "Monitor Object", where: "A machine-wide `ReentrantLock` serializes operations, while `Product` protects its own stock updates." },
     ],
-    keyIdea: "The machine is the state context. Inserted coins join `coinInventory` so later change can use them. Change is committed only if the remainder reaches zero, else the exact inserted coins are refunded and `DispensingState` rolls the product back.",
-    hazard: "Parallel coin inserts and selections corrupt state. Every public entry point takes the machine lock, and locked methods call internal helpers such as `_dispense_internal()` so a non-reentrant lock never deadlocks on itself.",
+    keyIdea: "Inserted coins are added to the machine inventory and can be used for later change. The machine dispenses only when it can return the exact remaining amount. Otherwise, it refunds the inserted coins and restores the product.",
+    hazard: "Two customers may insert coins or select products at the same time. Each public operation holds the machine lock. Internal helpers perform nested work without acquiring that lock again.",
     extensions: [
-      "A maintenance state is one new `State` class and needs no edits to the existing four.",
-      "Odd coin sets like 1, 3 and 4 break the greedy walk in `returnChange()`, so exact change needs a dynamic programming pass over the amount.",
-      "An exact-change-only mode when `coinInventory` runs low, refusing purchases that need change.",
+      "Add maintenance as another state with only the allowed service actions.",
+      "Use dynamic programming to return change when a greedy choice cannot make the exact amount.",
+      "Support exact-change-only purchases when the coin inventory is low.",
     ],
   },
   lldDepth: {
@@ -1146,7 +1146,7 @@ Vending Machine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

@@ -691,15 +691,15 @@ export const content: ProblemContent = {
       "FraudAction",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`HighAmountRule`, `LocationAnomalyRule` and `VelocityAnomalyRule` are interchangeable `Rule` checks that the engine runs uniformly." },
-      { pattern: "Dependency Inversion", where: "`RulesEngine` depends only on the `Rule` interface, so a new signal is one new class and no engine edit." },
+      { pattern: "Strategy", where: "`HighAmountRule`, `LocationAnomalyRule`, and `VelocityAnomalyRule` implement different `Rule` checks." },
+      { pattern: "Dependency Inversion", where: "`RulesEngine` depends on the `Rule` interface, so new signals do not change the engine." },
     ],
-    keyIdea: "Treat rules as data. Each `Rule` returns a raw score, the engine takes the weighted average bounded to 0 to 100, and two thresholds map it to action: below 35 allows, 35 up to 75 challenges, 75 and above blocks. Analysts retune by changing weights.",
-    hazard: "A rule reload landing mid-evaluation. `updateRules()` swaps in a fresh unmodifiable list through an `AtomicReference`, and `evaluateTransaction()` reads it once, so every `Decision` is computed from one coherent rule snapshot.",
+    keyIdea: "Each `Rule` calculates a score. The engine combines weighted scores into a value from 0 to 100, then uses thresholds to allow, challenge, or block the transaction.",
+    hazard: "Rules could change during evaluation. `updateRules()` publishes a complete immutable list through an `AtomicReference`, and each evaluation reads that list once.",
     extensions: [
-      "Add a device-reuse `Rule` on the `deviceId` already carried by `Transaction`, with its own weight and no engine change.",
-      "Give each customer segment its own `RulesEngine` with different `setThresholds()` values.",
-      "Shadow mode: score a candidate rule set beside the live one and log its `Decision` before promoting it with `updateRules()`.",
+      "Add a device-reuse `Rule` using the existing `Transaction.deviceId`.",
+      "Use separate threshold settings for different customer segments.",
+      "Evaluate a candidate rule set alongside the live rules before publishing it.",
     ],
   },
   lldDepth: {
@@ -944,6 +944,6 @@ Fraud Detection Rules Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

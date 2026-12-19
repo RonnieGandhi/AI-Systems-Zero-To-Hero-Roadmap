@@ -533,16 +533,16 @@ export const content: ProblemContent = {
       "TaskStatus",
     ],
     patterns: [
-      { pattern: "State", where: "`TodoState`, `InProgressState`, `ReviewState` and `DoneState` each hold their own legal moves, and `DoneState` is terminal." },
-      { pattern: "Observer", where: "A successful `Task.transitionTo()` notifies every `TaskObserver`, such as `ConsoleTaskLogger`." },
-      { pattern: "Static Factory", where: "`TaskFactory.createTask()` builds `BugTask` or `FeatureTask` from a `TaskType`, so callers never construct subclasses." },
+      { pattern: "State", where: "`TodoState`, `InProgressState`, `ReviewState`, and `DoneState` each define the transitions allowed from that state." },
+      { pattern: "Observer", where: "A successful `Task.transitionTo()` notifies every registered `TaskObserver`." },
+      { pattern: "Static Factory", where: "`TaskFactory.createTask()` creates the correct `BugTask` or `FeatureTask` for a `TaskType`." },
     ],
-    keyIdea: "Encode legal transitions in the current state's class, not a big switch. TODO moves only to IN_PROGRESS, REVIEW moves to DONE or back, and DONE rejects everything, so a new status is one new class.",
-    hazard: "Two threads moving one task, or two adds passing a stale story point sum. `Task.transitionTo()` holds the per-task `ReentrantLock` across the state check and notify, and `Sprint.addTask()` sums under the sprint lock.",
+    keyIdea: "Each task state defines its allowed transitions. TODO can move to IN_PROGRESS, REVIEW can move to DONE or back, and DONE is final. A new status adds another state class.",
+    hazard: "Two updates could change a task at the same time or use a stale sprint total. `Task.transitionTo()` holds the task lock, and `Sprint.addTask()` updates story points under the sprint lock.",
     extensions: [
-      "Add a `BLOCKED` status as a new `TaskState` class and wire only the edges that reach it.",
-      "Make capacity a hard limit by having `Sprint.addTask()` return false instead of only warning when the sum would exceed the cap.",
-      "Support `STORY` tasks with a new `TaskType` value, a new subclass and a case in `TaskFactory.createTask()`.",
+      "Add BLOCKED as a new state and define the transitions that can enter and leave it.",
+      "Reject sprint additions that exceed the story-point limit instead of only logging a warning.",
+      "Support stories with a new `TaskType`, task subclass, and factory case.",
     ],
   },
   lldDepth: {
@@ -813,6 +813,6 @@ Task Planner (Jira-lite)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -553,15 +553,15 @@ export const content: ProblemContent = {
       "PlaceOrderCommand",
     ],
     patterns: [
-      { pattern: "Command", where: "`PlaceOrderCommand` wraps order placement behind `execute()` and `undo()`, where undo cancels the order through the same system entry point." },
-      { pattern: "Observer", where: "`TransactionLogger` implements `TradeObserver`, so `onTradeExecuted` fires without logging code inside the matcher." },
+      { pattern: "Command", where: "`PlaceOrderCommand` provides `execute()` and `undo()` for placing and cancelling an order." },
+      { pattern: "Observer", where: "`TransactionLogger` receives completed trades through `TradeObserver`." },
     ],
-    keyIdea: "Each ticker owns an `OrderBook` with a max-priority queue of bids and a min-priority queue of asks, ties broken by timestamp. The sweep matches while best bid meets best ask and fills at the resting order's price, so the incoming order can only get price improvement.",
-    hazard: "Threads placing, crossing and cancelling on one ticker corrupting the heaps. `OrderBook` holds `bookLock` across `addOrder`, `cancelOrder` and `matchOrders`, and the lock is per symbol so a busy ticker never blocks others.",
+    keyIdea: "Each ticker has an `OrderBook` with a priority queue for bids and another for asks. Orders at the same price are matched by time. The incoming order pays the existing order’s price.",
+    hazard: "Orders placed, matched, or cancelled together can corrupt the queues. `OrderBook` uses one lock for all three operations. Each ticker has its own lock.",
     extensions: [
-      "Add stop orders that rest outside the book until a trigger price trades, then enter as market orders.",
-      "Add a `ModifyOrderCommand` that reuses the same audit trail as place and cancel.",
-      "Add a `Portfolio` updated by a `TradeObserver` on each fill.",
+      "Add stop orders that enter the book as market orders when their trigger price trades.",
+      "Create `ModifyOrderCommand` to record order changes in the same audit trail.",
+      "Update a `Portfolio` through a `TradeObserver` whenever a trade fills.",
     ],
   },
   lldDepth: {
@@ -846,6 +846,6 @@ Stock Brokerage  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

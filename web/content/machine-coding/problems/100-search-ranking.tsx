@@ -500,15 +500,15 @@ export const content: ProblemContent = {
       "NDCGEvaluator",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`RankingModel.score(features)` lets `LinearRankingModel` be swapped for a tree model without touching extraction." },
-      { pattern: "Value Object", where: "`FeatureVector`, `SearchDocument` and `LinearRankingModel` hold only final fields, so one instance is safe to share across ranking calls." },
+      { pattern: "Strategy", where: "`LinearRankingModel` implements `RankingModel.score(features)`, allowing another model to use the same features." },
+      { pattern: "Value Object", where: "`FeatureVector`, `SearchDocument`, and `LinearRankingModel` contain immutable values." },
     ],
-    keyIdea: "Two stages: a cheap index lookup recalls broad candidates (the blueprint starts from that candidate list), then BM25, PageRank, CTR and recency are packed into a `FeatureVector` for only those. The model reads only that vector, so latency stays bounded and models swap freely.",
-    hazard: "Keyword stuffing inflating relevance, and no objective way to compare models. BM25 saturates term frequency against document length. NDCG at K divides position-discounted gain by the ideal order and returns 0 when IDCG is 0.",
+    keyIdea: "An index first selects broad candidates. Only those candidates receive features for BM25 relevance, PageRank, click-through rate, and recency. The `RankingModel` scores that feature vector.",
+    hazard: "Keyword stuffing can inflate relevance, and model changes need a quality measure. BM25 limits repeated-term gains. NDCG compares ranking quality with the ideal order.",
     extensions: [
-      "Add a tree-based `RankingModel` implementation and compare it to the linear one by NDCG.",
-      "Add a new signal such as title match as one more `FeatureVector` field plus a model weight.",
-      "Learn the weights offline from human relevance labels instead of hand-tuning them.",
+      "Compare a tree-based `RankingModel` with the linear model using NDCG.",
+      "Add title match as another `FeatureVector` field and model weight.",
+      "Learn model weights from human relevance labels instead of setting them manually.",
     ],
   },
   lldDepth: {
@@ -762,7 +762,7 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

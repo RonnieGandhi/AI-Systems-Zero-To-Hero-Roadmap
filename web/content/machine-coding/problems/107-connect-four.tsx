@@ -888,16 +888,16 @@ export const content: ProblemContent = {
       "MoveResult",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`WinRule` swaps `LineWinRule` for the baseline `FullScanWinRule`, so `Game` never changes and a test can compare both." },
-      { pattern: "Value object", where: "`Disc` and `Player` are immutable and compare by value, so turn order is a disc comparison." },
-      { pattern: "One lock per game", where: "`Game` holds a single lock, so each match is atomic and separate matches never contend." },
+      { pattern: "Strategy", where: "`LineWinRule` and `FullScanWinRule` implement `WinRule`, allowing independent win algorithms." },
+      { pattern: "Value object", where: "`Disc` and `Player` are immutable value objects." },
+      { pattern: "One lock per game", where: "Each `Game` has one lock, so different games do not contend." },
     ],
-    keyIdea: "A winning line must pass through the disc that just landed. Count matching discs outward from it in 4 directions, capped at N - 1 per side, so a check reads at most 8 x (N - 1) cells and never rescans the board. A disc counter detects a draw.",
-    hazard: "Two submissions at once can both pass the turn check, giving one player two discs. `makeMove` does the turn check, drop, win check and turn advance under one lock, so the second caller gets `WRONG_TURN`.",
+    keyIdea: "A winning line must include the newly placed disc. The game counts matching discs outward from that position instead of rescanning the board. A disc counter detects a full-board draw.",
+    hazard: "Two submissions could pass the turn check together. `makeMove` checks the turn, places the disc, tests the result, and advances the turn under one lock.",
     extensions: [
-      "Undo: keep a stack of column and row pairs, clear the top cell, lower that column's height, and restore the turn and status.",
-      "AI opponent: a minimax player with alpha-beta pruning that tries each legal column, ideally on bitboards for fast win tests.",
-      "Spectators: `Game` publishes each `MoveResult` to registered observers after the lock is released, so a slow listener cannot block moves.",
+      "Store moves so undo can remove the top disc and restore the previous turn.",
+      "Add a Minimax opponent with alpha-beta pruning.",
+      "Notify spectators after releasing the game lock so slow listeners do not block moves.",
     ],
   },
   lldDepth: {
@@ -1231,6 +1231,6 @@ Connect Four  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

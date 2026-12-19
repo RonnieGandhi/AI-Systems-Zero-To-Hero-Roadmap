@@ -819,17 +819,17 @@ export const content: ProblemContent = {
       "TokenBucketRateLimiter",
     ],
     patterns: [
-      { pattern: "Decorator", where: "`EncryptedNotificationDecorator` and `TrackingNotificationDecorator` wrap a `SendableNotification` and stack in any order." },
-      { pattern: "Strategy", where: "`RoutingStrategy` picks the channel, for example `CostEffectiveRouting` or `PushPreferredRouting`." },
-      { pattern: "Adapter", where: "`TwilioSmsAdapter`, `ApnsPushAdapter` and `SmtpEmailAdapter` wrap three differently shaped vendor clients behind `send(n)`." },
-      { pattern: "Factory", where: "`ChannelFactory` maps a `ChannelType` to the registered adapter for that channel." },
+      { pattern: "Decorator", where: "Encryption and tracking decorators add behavior around a `SendableNotification` and can be combined." },
+      { pattern: "Strategy", where: "`CostEffectiveRouting` and `PushPreferredRouting` choose channels through `RoutingStrategy`." },
+      { pattern: "Adapter", where: "SMS, push, and email adapters expose different vendor clients through one `send(n)` method." },
+      { pattern: "Factory", where: "`ChannelFactory` returns the adapter registered for each `ChannelType`." },
     ],
-    keyIdea: "The token bucket refills lazily from the clock on each acquire, so there is no timer thread. An empty bucket re-queues the message instead of dropping it, which keeps dispatch rate-safe and lossless.",
-    hazard: "Duplicate sends and over-spent tokens under concurrent workers. `idempotencyStore.add(id)` on a `ConcurrentHashMap.newKeySet()` rejects repeats, and `tryAcquire()` is `synchronized`, so refill and decrement are atomic.",
+    keyIdea: "The token bucket refills from the clock whenever a message is acquired. If no token is available, the message returns to the queue instead of being dropped.",
+    hazard: "Concurrent workers could send a message twice or overspend tokens. The idempotency store accepts each message id once, and `tryAcquire()` synchronizes token refill and removal.",
     extensions: [
-      "Retry failed sends with backoff and a max attempt count before parking on the dead-letter queue.",
-      "A per-channel `TokenBucketRateLimiter`, so SMS and Email gateways throttle independently.",
-      "Add a Slack or WhatsApp channel as one more adapter over its SDK plus one `ChannelFactory.register` call.",
+      "Retry failed sends with increasing delays before moving them to a dead-letter queue.",
+      "Give SMS and email separate `TokenBucketRateLimiter` instances.",
+      "Register an adapter for another channel such as Slack or WhatsApp.",
     ],
   },
   lldDepth: {
@@ -1143,6 +1143,6 @@ Notification Service  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

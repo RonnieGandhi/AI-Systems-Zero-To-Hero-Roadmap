@@ -137,7 +137,7 @@ function checkLld(slug: string, card: LldQuickCard, source: string) {
     card.extensions.forEach((x, i) => text(`extensions[${i}]`, x, LLD.extension));
   }
   const total = words(all.join(" "));
-  if (total > LLD.words) fail(slug, `card is ${total} words, budget ${LLD.words} for a 30-second read`);
+  if (total > LLD.words) fail(slug, `card is ${total} words, budget ${LLD.words} for a 60-second read`);
 }
 
 const VARIANT = { same: 170, change: 150 };

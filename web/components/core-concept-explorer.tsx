@@ -8,6 +8,7 @@ import { ViewModeToggle } from "@/components/explorer/view-mode-toggle";
 import { ProgressPanel } from "@/components/explorer/progress-panel";
 import { useResetProgress } from "@/components/explorer/use-reset-progress";
 import type { CoreConcept } from "@/lib/content";
+import { CORE_CATEGORY_CONFIG, coreConceptCategory, type CoreCategoryKey } from "@/lib/core-concept-categories";
 import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
 import { showReadingDepthToast } from "@/components/reading-depth-toast";
 
@@ -23,28 +24,10 @@ type NotesMap = Record<string, string>;
 type StatusFilter = "all" | "unsolved" | "solved" | "starred";
 type ViewMode = "list" | "grouped";
 
-type CoreCategoryKey =
-  | "foundations"
-  | "data-consistency"
-  | "performance-traffic"
-  | "events-streaming"
-  | "storage-filesystems"
-  | "resilience-advanced";
-
-const CORE_CATEGORY_CONFIG: Array<{ key: CoreCategoryKey; label: string; min: number; max: number }> = [
-  { key: "foundations", label: "Foundations", min: 1, max: 5 },
-  { key: "data-consistency", label: "Data and Consistency", min: 6, max: 11 },
-  { key: "performance-traffic", label: "Performance and Traffic", min: 12, max: 16 },
-  { key: "events-streaming", label: "Events and Streaming", min: 17, max: 20 },
-  { key: "storage-filesystems", label: "Storage and Filesystems", min: 21, max: 24 },
-  { key: "resilience-advanced", label: "Resilience and Advanced Structures", min: 25, max: 30 },
-];
-
 const CORE_CATEGORY_INDEX = new Map(CORE_CATEGORY_CONFIG.map((entry, index) => [entry.key, index]));
 
 function categoryForOrder(order: number): CoreCategoryKey {
-  const match = CORE_CATEGORY_CONFIG.find((entry) => order >= entry.min && order <= entry.max);
-  return match?.key ?? "resilience-advanced";
+  return coreConceptCategory(order).key;
 }
 
 function categoryLabel(key: CoreCategoryKey): string {

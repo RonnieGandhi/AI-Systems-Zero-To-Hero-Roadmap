@@ -694,7 +694,6 @@ interface SimWarehouse {
 
 export const content: ProblemContent = {
   slug: "86-inventory-advanced",
-  variantOf: { slug: "24-inventory-management", baseTitle: "Inventory Management", relation: "extension", same: "Stock is reserved before it is sold and can be released, and Observer listeners are told when stock drops below a configured threshold.", changes: ["Stock is spread across warehouses, so an order is split nearest-first and rolled back in full if any quantity is left over.", "An overbooking buffer lets effective availability exceed physical stock, which the base never allows.", "Stock is counted as physical, reserved and damaged, and there is no TTL sweeper, so unshipped holds are not reclaimed automatically.", "Low-stock alerts watch the global total across operational warehouses instead of one product's count."] },
   quickCard: {
     kind: "lld",
     entities: [
@@ -706,18 +705,19 @@ export const content: ProblemContent = {
       "StockAlertListener",
     ],
     patterns: [
-      { pattern: "Two-Phase Commit", where: "`InventoryManager.allocate()` reserves hubs nearest-first, records each locked segment, and releases them all if any quantity is left over." },
-      { pattern: "Observer", where: "`StockAlertListener.onLowStock()` fires when global stock for a SKU drops below its configured threshold." },
-      { pattern: "Single Responsibility", where: "`Warehouse` and `SKUStock` hold stock while `InventoryManager` alone decides routing." },
+      { pattern: "Two-Phase Commit", where: "`InventoryManager.allocate()` reserves hubs in order and rolls them back when allocation fails." },
+      { pattern: "Observer", where: "`StockAlertListener.onLowStock()` reports when total stock for a SKU falls below its threshold." },
+      { pattern: "Single Responsibility", where: "`Warehouse` and `SKUStock` store stock, while `InventoryManager` chooses allocation." },
     ],
-    keyIdea: "Treat a multi-warehouse order as a small two-phase commit. Sort hubs by distance, reserve greedily, remember every locked segment, and roll all of them back on any shortfall. Availability is physical minus reserved minus damaged plus an overbooking buffer.",
-    hazard: "Two orders grabbing the last unit. `SKUStock.reserve()` recomputes effective availability and calls `reservedQty.compareAndSet` in a loop, so a lost race retries instead of overselling. A failed split releases every locked segment.",
+    keyIdea: "A multi-warehouse order reserves stock from nearby hubs and records every reservation. If any hub cannot supply enough, all earlier reservations are released.",
+    hazard: "Two orders could take the last unit. `SKUStock.reserve()` recalculates availability and updates `reservedQty` with compare-and-swap. Failed allocation releases every reserved segment.",
     extensions: [
-      "Make the overbooking buffer per SKU instead of the single `globalOverbookingBufferPercent`.",
-      "Expire reservations that never ship with a TTL sweeper that calls `release()`.",
-      "Sort hubs by shipping cost or delivery SLA instead of raw coordinate distance.",
+      "Configure a separate overbooking buffer for each SKU.",
+      "Release reservations that are not shipped before their expiry.",
+      "Choose hubs by shipping cost or delivery deadline instead of distance alone.",
     ],
   },
+  variantOf: { slug: "24-inventory-management", baseTitle: "Inventory Management", relation: "extension", same: "Stock is reserved before it is sold and can be released, and Observer listeners are told when stock drops below a configured threshold.", changes: ["Stock is spread across warehouses, so an order is split nearest-first and rolled back in full if any quantity is left over.", "An overbooking buffer lets effective availability exceed physical stock, which the base never allows.", "Stock is counted as physical, reserved and damaged, and there is no TTL sweeper, so unshipped holds are not reclaimed automatically.", "Low-stock alerts watch the global total across operational warehouses instead of one product's count."] },
   lldDepth: {
     probes: [
       {
@@ -969,7 +969,7 @@ Inventory Management (Advanced)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

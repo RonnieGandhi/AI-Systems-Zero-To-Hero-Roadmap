@@ -436,16 +436,16 @@ export const content: ProblemContent = {
       "LikeAction",
     ],
     patterns: [
-      { pattern: "Sharded Counter", where: "`ShardedCounter` holds an `AtomicLong[]` so parallel likes on a hot post land on different atomics instead of one." },
-      { pattern: "Cache Proxy", where: "A rollup job every 10 seconds sums shards into `PostStats`, so `getLikeCountFast()` is O(1) and eventually consistent." },
-      { pattern: "Single Responsibility", where: "Write sharding, liker deduplication and the scheduled rollup are separate pieces." },
+      { pattern: "Sharded Counter", where: "`ShardedCounter` stores independent `AtomicLong` values for parallel updates." },
+      { pattern: "Cache Proxy", where: "A scheduled rollup stores the total in `PostStats` for fast eventually consistent reads." },
+      { pattern: "Single Responsibility", where: "Counter sharding, user deduplication, and rollups have separate responsibilities." },
     ],
-    keyIdea: "Choose the shard deterministically from the user, `abs(hash(userId)) % N`, so an unlike decrements the exact shard the like incremented. Contention spreads across shards, the total stays exact, and a per-post liker set owns correctness.",
-    hazard: "One user liking twice and being counted twice. `postLikesMap` holds a concurrent set whose `add()` reports whether the user was new, so only a first like reaches `increment()`. Each shard is an `AtomicLong`, so no update is lost.",
+    keyIdea: "The user id selects the same shard for both like and unlike. This spreads contention while keeping the total exact. A per-post set of users prevents duplicate likes.",
+    hazard: "One user could be counted twice. `postLikesMap` accepts a user only once, and only a new entry increments a shard. Each shard uses an `AtomicLong`.",
     extensions: [
-      "Give hot posts more shards than the default of 4, accepting that `getLikeCountExact()` then costs O(shards).",
-      "Swap the liker set for a Bloom filter to save memory, with an exact check behind it to absorb false positives.",
-      "Publish each `LikeEvent` to a queue so durable storage and notifications consume likes asynchronously.",
+      "Assign more shards to popular posts when contention increases.",
+      "Use a Bloom filter with an exact fallback check to reduce liker-set memory.",
+      "Publish `LikeEvent` messages for asynchronous storage and notifications.",
     ],
   },
   lldDepth: {
@@ -684,6 +684,6 @@ Like Count System (Sharded)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

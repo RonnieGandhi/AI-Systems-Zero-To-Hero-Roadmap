@@ -898,7 +898,6 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "90-discount-engine",
-  variantOf: { slug: "36-coupon-management", baseTitle: "Coupon Management System", relation: "variant", same: "Both cap how often a promotion can be redeemed with a counter that is claimed atomically and released on failure, and both pick a stacking policy at checkout.", changes: ["All three blueprints give each promotion type its own `DiscountStrategy`, with free shipping and item-level BOGO, instead of a switch in `Coupon`.", "`UsageGuard` adds a per-user redemption limit on top of the global usage cap, which the base design does not track.", "Checkout also rolls claims back when payment fails, and a promotion can be flagged exclusive so the stacking policy treats it specially.", "Eligibility is just a minimum spend and an optional target category, with no composable `CouponSpecification` rule tree."] },
   quickCard: {
     kind: "lld",
     entities: [
@@ -911,18 +910,19 @@ export const content: ProblemContent = {
       "StackingPolicy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "One `DiscountStrategy` per promotion type, looked up by `PromotionType`, replaces a nested switch." },
-      { pattern: "Compare-and-set counters", where: "`Promotion.tryAcquireUsage()` CAS-decrements `globalUsageLimit` in a loop, so no lock is held." },
-      { pattern: "Saga rollback", where: "`DiscountEngine.checkout()` tracks each claim and releases all of them on any failure." },
+      { pattern: "Strategy", where: "Each `PromotionType` maps to its own `DiscountStrategy`." },
+      { pattern: "Compare-and-set counters", where: "`Promotion.tryAcquireUsage()` updates `globalUsageLimit` atomically." },
+      { pattern: "Saga rollback", where: "`DiscountEngine.checkout()` releases earlier claims if a later claim fails." },
     ],
-    keyIdea: "Score and select in separate stages. Each eligible promotion is priced by its own strategy first, then the stacking policy keeps winners. BEST_DEAL compares the best EXCLUSIVE promo with the sum of the non-exclusives and keeps the larger.",
-    hazard: "Two checkouts racing for the last use of a coupon. In Java the CAS loop in `tryAcquireUsage()` never goes below zero and `UsageGuard` blocks repeat users. The Python blueprint has no lock, so threaded use needs one.",
+    keyIdea: "Each eligible promotion calculates its discount through a strategy. The stacking policy then selects the allowed combination, comparing the best exclusive discount with the combined non-exclusive discounts.",
+    hazard: "Two checkouts could consume the last coupon use. `tryAcquireUsage()` uses compare-and-swap without going below zero, and `UsageGuard` prevents repeat users. Python needs a lock for threaded use.",
     extensions: [
-      "Add a category-capped percentage promo as one more `DiscountStrategy` registered in the engine map.",
-      "Use `StackingGroup` so promos in one group never combine while other groups still stack.",
-      "Persist claims before payment so a crashed checkout can be compensated on restart.",
+      "Register another `DiscountStrategy` for category-capped percentage discounts.",
+      "Use `StackingGroup` to prevent selected promotions from combining.",
+      "Persist claims so a restarted checkout can compensate unfinished work.",
     ],
   },
+  variantOf: { slug: "36-coupon-management", baseTitle: "Coupon Management System", relation: "variant", same: "Both cap how often a promotion can be redeemed with a counter that is claimed atomically and released on failure, and both pick a stacking policy at checkout.", changes: ["All three blueprints give each promotion type its own `DiscountStrategy`, with free shipping and item-level BOGO, instead of a switch in `Coupon`.", "`UsageGuard` adds a per-user redemption limit on top of the global usage cap, which the base design does not track.", "Checkout also rolls claims back when payment fails, and a promotion can be flagged exclusive so the stacking policy treats it specially.", "Eligibility is just a minimum spend and an optional target category, with no composable `CouponSpecification` rule tree."] },
   lldDepth: {
     probes: [
       {
@@ -1183,7 +1183,7 @@ Discount Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

@@ -608,15 +608,15 @@ export const content: ProblemContent = {
       "AircraftType",
     ],
     patterns: [
-      { pattern: "Single Responsibility", where: "`GateAssignmentService` only finds conflict-free placements while `Gate` owns its interval list and overlap test." },
-      { pattern: "Read-Write Lock", where: "Each `Gate` guards its schedule with a read-write lock and the service serializes assignments with its write lock." },
+      { pattern: "Single Responsibility", where: "`GateAssignmentService` chooses gates, while `Gate` manages its schedule and overlap checks." },
+      { pattern: "Read-Write Lock", where: "Each `Gate` protects its schedule with a read-write lock." },
     ],
-    keyIdea: "Overlap is one test, `max(startA, startB) < min(endA, endB)`, run against each gate's booked `TimeInterval` list with a turnaround buffer added to the window. On a delay, keep the gate unless the shifted window conflicts, so only clashing flights migrate.",
-    hazard: "Two flights taking one gate, or a delayed flight losing its slot mid-move. `assignGate()` and `handleFlightDelay()` share one write lock, and a failed migration restores the original booking.",
+    keyIdea: "Each gate stores booked `TimeInterval` values, including turnaround time. A new flight must not overlap them. After a delay, the flight keeps its gate unless the new time conflicts.",
+    hazard: "Two flights could receive one gate, or a delayed flight could lose its original slot. Assignment and delay handling share a write lock, and failed migration restores the booking.",
     extensions: [
-      "Allocate baggage belts and ground crews as more resources using the same `TimeInterval` booking.",
-      "Cut the per-gate overlap scan with a sorted interval list and binary search or an interval tree.",
-      "Prefer a gate by terminal or airline when several gates are free, instead of first fit.",
+      "Use the same interval booking model for baggage belts and ground crews.",
+      "Keep intervals sorted or use an interval tree to reduce overlap checks.",
+      "Prefer a matching terminal or airline when several gates are available.",
     ],
   },
   lldDepth: {
@@ -853,6 +853,6 @@ Airport Management System  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

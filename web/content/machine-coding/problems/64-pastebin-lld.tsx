@@ -772,16 +772,16 @@ export const content: ProblemContent = {
       "Visibility",
     ],
     patterns: [
-      { pattern: "Single Responsibility", where: "`Base62Encoder` only translates ids to keys, while `PasteService` owns storage and expiry." },
-      { pattern: "Read-Write Lock", where: "Java `getPaste()` reads under the read lock and re-checks under the write lock before evicting an expired paste." },
-      { pattern: "Lazy Eviction", where: "`getPaste()` drops an expired paste on read, and a scheduled sweeper reclaims the ones nobody reads." },
+      { pattern: "Single Responsibility", where: "`Base62Encoder` converts ids to keys, while `PasteService` manages storage and expiry." },
+      { pattern: "Read-Write Lock", where: "`getPaste()` reads under the read lock and uses the write lock before removing an expired paste." },
+      { pattern: "Lazy Eviction", where: "Expired pastes are removed on read or later by the scheduled sweeper." },
     ],
-    keyIdea: "A monotonic `AtomicLong` run through `Base62Encoder` gives a 7-character key that is unique by construction, with no collision retry. SHA-256 of the content maps to an existing key for O(1) dedup. Expiry is lazy on read plus a sweeper.",
-    hazard: "Two readers evicting the same expired paste, or two identical pastes created at once. `getPaste()` re-checks `isExpired()` under the write lock, and `createPaste()` does dedup, id and map writes under one write lock.",
+    keyIdea: "An `AtomicLong` supplies ids that `Base62Encoder` turns into short keys. A content hash reuses the key for an identical paste. Expiry is checked during reads and by a scheduled cleanup.",
+    hazard: "Two readers could remove the same expired paste, or identical pastes could be created together. Reads recheck expiry under the write lock, and creation performs deduplication and storage under one lock.",
     extensions: [
-      "Burn-after-read pastes by deleting inside `getPaste()` after the first successful view.",
-      "Replace the full sweep with a min-heap on expiry time so the sweeper only pops pastes that are due.",
-      "Custom aliases for short keys with a collision check against `pasteStore`.",
+      "Delete a paste after its first successful read to support burn-after-read links.",
+      "Use an expiry-ordered heap so cleanup processes only due pastes.",
+      "Check custom aliases against `pasteStore` before assigning them.",
     ],
   },
   lldDepth: {
@@ -1021,6 +1021,6 @@ Pastebin (LLD)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -838,15 +838,15 @@ export const content: ProblemContent = {
       "CircuitBreakerConfig",
     ],
     patterns: [
-      { pattern: "State", where: "Each state class answers `tryAdmit`, `recordSuccess` and `recordFailure`, so `CircuitBreaker` holds no branching." },
-      { pattern: "Strategy", where: "The caller injects the remote call and the fallback as `Supplier` functions, and the breaker runs the one the state allows." },
+      { pattern: "State", where: "Each state implements `tryAdmit`, `recordSuccess`, and `recordFailure`, keeping state rules out of `CircuitBreaker`." },
+      { pattern: "Strategy", where: "The caller supplies the remote operation and fallback as `Supplier` functions." },
     ],
-    keyIdea: "Trip on the failure rate over the last K outcomes in a `SlidingWindowCounter`, not on N consecutive failures, and only after `minCallsForEvaluation` calls. Old outcomes age out, so a recovered service stops tripping without a manual reset.",
-    hazard: "Many threads share one breaker. `changeState()` swaps the `volatile` state under a `ReentrantLock`, and each `execute()` snapshots the state once so a late call is not counted against the new state.",
+    keyIdea: "A sliding window stores recent call outcomes. The breaker opens only after enough calls have occurred and the failure rate crosses its threshold. Old results expire as the window moves.",
+    hazard: "Many threads share the breaker state. `changeState()` updates the `volatile` state under a lock, and each `execute()` uses one state snapshot for consistent accounting.",
     extensions: [
-      "Cap concurrent half-open probes so only a trickle reaches the recovering service.",
-      "Treat calls slower than a latency threshold as failures in the window.",
-      "Keep a registry of named breakers, one per dependency, each with its own `CircuitBreakerConfig`.",
+      "Limit concurrent half-open calls so only a few requests test recovery.",
+      "Count calls slower than a configured latency threshold as failures.",
+      "Keep a named breaker and configuration for each remote dependency.",
     ],
   },
   lldDepth: {
@@ -1113,6 +1113,6 @@ Circuit Breaker  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

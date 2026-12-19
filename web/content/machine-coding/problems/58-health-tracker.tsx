@@ -605,14 +605,14 @@ export const content: ProblemContent = {
       "VitalType",
     ],
     patterns: [
-      { pattern: "Observer", where: "`UserTracker` calls the single `AlertCallback` listener when a rule breaches, so ingestion does not know how alerts are delivered." },
-      { pattern: "Facade", where: "`HealthTrackerService` hides per-user `UserTracker` lookup and creation behind three simple methods." },
+      { pattern: "Observer", where: "`UserTracker` calls `AlertCallback` when a measurement crosses an alert rule." },
+      { pattern: "Facade", where: "`HealthTrackerService` creates and finds each user’s `UserTracker`." },
     ],
-    keyIdea: "Shard state per user in `UserTracker`. Dedupe on `deviceId` plus `timestamp`, and insert at the position that keeps each series sorted. A range query then folds the matching window into min, max, sum and count in one pass.",
-    hazard: "Duplicate wearable uploads arriving together. The per-user lock spans the `deviceId` and `timestamp` check and the insert, so only one copy lands.",
+    keyIdea: "Each user has a separate `UserTracker`. Measurements are identified by `deviceId` and timestamp and inserted in time order. Range queries calculate minimum, maximum, sum, and count in one pass.",
+    hazard: "A wearable may upload the same measurement twice. The per-user lock protects the duplicate check and insertion, so only one copy is stored.",
     extensions: [
-      "Find insertion points and window bounds by binary search so ingest and range queries stop scanning the whole series.",
-      "Downsample measurements past a retention horizon into hourly `AggregatedStats`.",
+      "Use binary search for insertion and range boundaries instead of scanning the series.",
+      "Aggregate older measurements into hourly `AggregatedStats` to save memory.",
       "Add a `BETWEEN` comparison to `AlertRule` for safe-range checks.",
     ],
   },
@@ -872,6 +872,6 @@ Health Tracker  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

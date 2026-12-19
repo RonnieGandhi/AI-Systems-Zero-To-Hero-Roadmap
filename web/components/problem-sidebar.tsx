@@ -1,6 +1,7 @@
 import { getAllProblems, getAllSheets, getAllCoreConcepts } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
 import { ProblemSidebarClient, type SidebarProblem, type SidebarSheet } from "./problem-sidebar-client";
+import { coreConceptCategory } from "@/lib/core-concept-categories";
 
 interface ProblemSidebarProps {
   round: "system-design" | "machine-coding";
@@ -44,7 +45,7 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
         id: c.id,
         slug: c.slug,
         title: c.title,
-        category: "Core Concepts",
+        category: coreConceptCategory(c.order).label,
         type: "core-concept",
         difficulty: "easy",
         readTime: 10,
@@ -81,7 +82,7 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
         id: p.id,
         slug: p.slug,
         title: p.title,
-        category: "Design Patterns",
+        category: p.category,
         type: "design-pattern"
       });
     });

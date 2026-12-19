@@ -487,16 +487,16 @@ export const content: ProblemContent = {
       "Commit",
     ],
     patterns: [
-      { pattern: "Facade", where: "`Repository` is the one entry point. `add`, `commit` and `log` hide the `ObjectDatabase`, the staging index and the branch map." },
-      { pattern: "Content-addressable storage", where: "Every object is keyed by the SHA-1 of its serialized form, so identical content collapses to one object." },
-      { pattern: "Directed acyclic graph", where: "`Commit` objects link through `parentHash`, and a branch is a mutable pointer to one commit hash." },
+      { pattern: "Facade", where: "`Repository` provides `add`, `commit`, and `log` while hiding object storage and branch state." },
+      { pattern: "Content-addressable storage", where: "Content hashing stores each unique object once." },
+      { pattern: "Directed acyclic graph", where: "`Commit.parentHash` links commits into a directed acyclic graph." },
     ],
-    keyIdea: "Identity equals content. Each `GitObject` is keyed by the SHA-1 of its serialized bytes, so duplicates dedupe and corruption changes the hash. A commit is a tree hash plus a parent hash, and only branch pointers mutate.",
-    hazard: "Concurrent commits to one branch losing a pointer update. `add()` and `commit()` are `synchronized` over `ConcurrentHashMap` stores. Objects are immutable so reads need no lock. A server would use atomic ref updates or `.lock` files.",
+    keyIdea: "Each `GitObject` is identified by the SHA-1 hash of its serialized content. Identical content is stored once. A commit references a tree and parent, while branches are movable pointers.",
+    hazard: "Concurrent commits could overwrite a branch pointer. `add()` and `commit()` are synchronized, and immutable objects can be read safely. A shared repository needs atomic reference updates.",
     extensions: [
-      "Add branch and checkout by creating a `branches` entry at the current commit hash and moving `head`.",
-      "Add merge commits with two parent hashes, finding the common ancestor by walking the DAG.",
-      "Diff two commits by comparing tree entries and skipping any subtree whose hash is unchanged.",
+      "Create and switch branches by updating `branches` and `head`.",
+      "Support merge commits with two parent hashes and common-ancestor lookup.",
+      "Compare tree hashes to skip unchanged subtrees during diffs.",
     ],
   },
   lldDepth: {
@@ -721,7 +721,6 @@ Git Version Control  ·  UML Class Diagram
         </div>
       ),
     },
-
     {
       type: "interactive-simulator",
       title: "Interactive Simulator",
@@ -748,7 +747,7 @@ Git Version Control  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

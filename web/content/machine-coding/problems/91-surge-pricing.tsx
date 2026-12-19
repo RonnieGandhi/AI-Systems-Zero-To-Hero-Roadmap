@@ -393,16 +393,16 @@ export const content: ProblemContent = {
       "GeoZone",
     ],
     patterns: [
-      { pattern: "Precomputed cache", where: "`SurgeCache.updateSnapshot()` recomputes the multiplier on each write, so `getMultiplier()` is a single map lookup." },
-      { pattern: "Single responsibility", where: "`SurgeCalculator` computes, `SurgeCache` stores per zone, and `PriceEstimator` quotes a fare." },
-      { pattern: "Constructor injection", where: "The calculator, cache and estimator each receive their collaborator through the constructor, so a test can build the chain by hand." },
+      { pattern: "Precomputed cache", where: "`SurgeCache.updateSnapshot()` calculates the multiplier when data changes so reads are direct lookups." },
+      { pattern: "Single responsibility", where: "`SurgeCalculator` calculates, `SurgeCache` stores, and `PriceEstimator` quotes fares." },
+      { pattern: "Constructor injection", where: "The calculator, cache, and estimator receive their collaborators through constructors." },
     ],
-    keyIdea: "Turn demand over supply into a multiplier using a threshold, a coefficient and a max clamp, then make it asymmetric. Jump up instantly, but step down by at most `maxRampDownStep` per interval. Cache per zone so quoting is one lookup.",
-    hazard: "A zone with zero drivers would divide by zero. `SupplyDemandSnapshot.getRatio()` handles it explicitly, mapping pending requests with no drivers to a fixed high ratio, and the max clamp stops runaway prices.",
+    keyIdea: "The multiplier increases when requests exceed available drivers and is capped by configuration. It rises immediately but falls by at most `maxRampDownStep` per interval. Zones cache their multipliers.",
+    hazard: "A zone with no drivers would divide by zero. `SupplyDemandSnapshot.getRatio()` returns a fixed high ratio when requests are waiting, and the maximum multiplier caps the result.",
     extensions: [
-      "Aggregate snapshots over a sliding window so one burst of requests does not trigger a surge.",
-      "Blend each H3 cell with its neighbours so prices do not jump at zone borders.",
-      "Load a `SurgeRuleConfig` per city or time of day so caps are tuned without a deploy.",
+      "Average snapshots over a time window to reduce surge from a short burst.",
+      "Include nearby H3 cells to smooth price changes at zone borders.",
+      "Load different `SurgeRuleConfig` values by city or time of day.",
     ],
   },
   lldDepth: {
@@ -661,7 +661,7 @@ Surge Pricing Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

@@ -527,15 +527,15 @@ export const content: ProblemContent = {
       "NetworkNotifier",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`MutualConnectionsRecommendationStrategy` implements `RecommendationStrategy`, so a skill-based ranker could swap in behind `recommend()`." },
-      { pattern: "Observer", where: "`NetworkNotifier` implements `GraphObserver` and fires on `onConnectionEstablished`, apart from connection logic." },
+      { pattern: "Strategy", where: "`MutualConnectionsRecommendationStrategy` provides one implementation of `RecommendationStrategy`." },
+      { pattern: "Observer", where: "`NetworkNotifier` receives new-connection events through `GraphObserver`." },
     ],
-    keyIdea: "Bidirectional BFS grows a frontier from each person and meets in the middle, visiting about 2*b^(d/2) nodes instead of b^d. The first neighbour already in the opposite visited map is a shortest path, so stop at once.",
-    hazard: "A half-made friendship where A lists B but not the reverse. `addUndirectedConnection` adds both directions inside one lock, and each user's id set is `ConcurrentHashMap.newKeySet()` so reads never block.",
+    keyIdea: "Bidirectional breadth-first search explores from both people and stops when the searches meet. This usually visits far fewer nodes than searching from only one side.",
+    hazard: "A friendship could exist in only one user’s connection list. `addUndirectedConnection` updates both lists under one lock. Concurrent sets allow safe reads during other operations.",
     extensions: [
-      "Add skill-based people-you-may-know as a second `RecommendationStrategy`.",
-      "Return the actual path, not just the degree, by storing a parent per node in each visited map.",
-      "Add connection invites with pending and accepted states before the edge is created.",
+      "Add skill-based recommendations with another `RecommendationStrategy`.",
+      "Store parent nodes during the search to return the actual connection path.",
+      "Support pending invitations before creating an accepted connection.",
     ],
   },
   lldDepth: {
@@ -793,6 +793,6 @@ LinkedIn (Social Graph)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

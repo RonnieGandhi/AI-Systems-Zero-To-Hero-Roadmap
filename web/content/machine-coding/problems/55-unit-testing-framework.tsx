@@ -617,15 +617,15 @@ export const content: ProblemContent = {
       "Assert",
     ],
     patterns: [
-      { pattern: "Command", where: "Each discovered test is held as a reflected `Method` object and invoked uniformly by `TestRunner` as one unit of work." },
-      { pattern: "Template Method", where: "Setup, execute and tear down form a fixed skeleton around every test while the test body varies." },
+      { pattern: "Command", where: "`TestRunner` treats each discovered test method as one unit of work." },
+      { pattern: "Template Method", where: "Every test follows the same setup, execution, and cleanup sequence while its body varies." },
     ],
-    keyIdea: "The runner finds methods by reflection (a registry in TypeScript, tagged functions in Python) and never hard-codes a name. It runs `BeforeAll` once, then per test a fresh instance, `Before`, the body and `After`. An escaped `AssertionError` is FAIL, any other throwable is ERROR.",
-    hazard: "A throwing test must still tear down. `After` hooks run in a `finally` block, and an `After` hook that throws downgrades the result to ERROR. A fresh instance per test keeps parallel runs from sharing fields.",
+    keyIdea: "`TestRunner` discovers test methods instead of hard-coding names. It runs class setup once, then creates a fresh instance and runs setup, the test, and cleanup for each test.",
+    hazard: "A failing test still needs cleanup. `After` methods run in `finally`. An assertion failure produces FAIL, while another exception produces ERROR.",
     extensions: [
-      "Add `@Ignore` and `@Timeout` annotations as extra buckets, with a timeout reported as ERROR.",
-      "Split reporting out so console and XML reporters consume the same `List<TestResult>`.",
-      "Add `assertNotEquals` and `assertNull` to `Assert`, throwing `AssertionError` so classification is unchanged.",
+      "Support ignored tests and per-test timeouts with additional annotations.",
+      "Send the same `List<TestResult>` to console and XML reporters.",
+      "Add `assertNotEquals` and `assertNull` using the existing assertion-error handling.",
     ],
   },
   lldDepth: {
@@ -868,6 +868,6 @@ Unit Testing Framework  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -549,15 +549,15 @@ export const content: ProblemContent = {
       "ViewRecord",
     ],
     patterns: [
-      { pattern: "Filter", where: "Feed queries drop expired stories while the creator archive ignores the flag, so one dataset serves two views." },
-      { pattern: "Soft Delete", where: "The sweeper flips `isExpired` rather than removing the record, which keeps it in the creator archive." },
+      { pattern: "Filter", where: "Feed queries exclude expired stories, while the creator archive can still include them." },
+      { pattern: "Soft Delete", where: "The sweeper marks stories expired instead of immediately deleting their records." },
     ],
-    keyIdea: "Expiry needs two cooperating mechanisms. Each `Story` stores an absolute `expiresAtMs`, so reads check the flag or `now > expiresAtMs` and are always right. A background sweeper only flips the flag for housekeeping.",
-    hazard: "Serving a story after its deadline, or counting a viewer twice. Reads recheck the timestamp so a late sweeper leaks nothing, `isExpired` is `volatile`, and viewers sit in a concurrent set so repeat views count once.",
+    keyIdea: "Each `Story` stores an absolute `expiresAtMs`. Reads check that timestamp, so expiry is correct even before the background sweeper marks the story expired.",
+    hazard: "A late sweeper must not make an expired story visible. Reads check the timestamp directly. A concurrent viewer set counts each viewer only once.",
     extensions: [
-      "Story highlights that pin a story past 24 hours by exempting it from the sweeper.",
-      "Cache or paginate each user's feed instead of scanning every story in `getActiveFeed()`.",
-      "A second sweep that hard deletes archived stories after a retention period.",
+      "Allow story highlights to remain visible beyond the normal expiry.",
+      "Cache or paginate feeds instead of scanning every story.",
+      "Permanently delete archived stories after a retention period.",
     ],
   },
   lldDepth: {
@@ -796,6 +796,6 @@ Ephemeral Stories  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

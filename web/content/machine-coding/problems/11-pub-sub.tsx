@@ -458,15 +458,15 @@ export const content: ProblemContent = {
       "ConsumerGroup",
     ],
     patterns: [
-      { pattern: "Pull-based pub-sub", where: "Producers only call `publish`. Each `ConsumerGroup` keeps its own offsets and calls `poll`, so the broker never pushes." },
-      { pattern: "Copy-on-write snapshot", where: "`Partition` stores messages in a `CopyOnWriteArrayList`, so readers iterate a snapshot without blocking writers." },
+      { pattern: "Pull-based pub-sub", where: "Producers call `publish`, while each `ConsumerGroup` calls `poll` using its own offsets." },
+      { pattern: "Copy-on-write snapshot", where: "`Partition` uses a `CopyOnWriteArrayList`, allowing readers to iterate over a stable snapshot while writers append." },
     ],
-    keyIdea: "Separate storage from consumption. A `Partition` is an append-only log with monotonic offsets and nothing is deleted on read. Each `ConsumerGroup` stores one next-offset per partition, so many groups share one log and a rewind is just writing a smaller offset.",
-    hazard: "Duplicate or skipped offsets. `Partition.append` is `synchronized` over an `AtomicInteger`, so offsets stay gap-free. Only `commit` moves the offset, so delivery is at-least-once and consumers must be idempotent.",
+    keyIdea: "A `Partition` stores messages in an append-only log with increasing offsets. Each `ConsumerGroup` tracks its next offset independently. Reading does not remove messages, and a group can replay them by moving its offset back.",
+    hazard: "A crash after delivery but before commit can deliver a message again. `Partition.append` assigns offsets under synchronization. Consumers must handle duplicates safely because only `commit` advances their position.",
     extensions: [
-      "Route by key: hash a message key to a partition so one entity's events stay ordered.",
-      "Add rebalancing so a partition owned by a dead member moves to a live one in the group.",
-      "Add retention by trimming messages once every group has committed past them, keeping offsets stable.",
+      "Hash each message key to a partition so messages for the same entity remain ordered.",
+      "Move partitions away from failed consumers through group rebalancing.",
+      "Delete messages after every group has passed their offsets, without changing the remaining offsets.",
     ],
   },
   lldDepth: {
@@ -738,6 +738,6 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

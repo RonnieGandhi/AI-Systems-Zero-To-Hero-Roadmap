@@ -459,15 +459,15 @@ export const content: ProblemContent = {
       "LeakyBucketLimiter",
     ],
     patterns: [
-      { pattern: "Strategy", where: "All three limiters implement `RateLimiter.allow()`, so the service never branches on algorithm per request." },
-      { pattern: "Lazy evaluation", where: "Tokens and water level are recomputed from elapsed time on each call, so no refill timer threads exist." },
+      { pattern: "Strategy", where: "Each limiter implements `RateLimiter.allow()`, so the service uses the same call for every algorithm." },
+      { pattern: "Lazy evaluation", where: "Each request updates the token count or water level from elapsed time instead of relying on a timer." },
     ],
-    keyIdea: "Refill lazily. Each call adds `elapsed * refillRatePerMs` tokens capped at capacity, so bursts pass while the long-run average holds and nothing runs in the background. `RateLimiterService` maps each client to one limiter.",
-    hazard: "Concurrent requests from one client both spending the last token. Each limiter wraps refill and decrement in its own `ReentrantLock`, so one client serialises without blocking others, and the map is a `ConcurrentHashMap`.",
+    keyIdea: "The token bucket refills when a request arrives. It adds tokens for the elapsed time, up to its capacity, and requires no background timer. `RateLimiterService` keeps a separate limiter for each client.",
+    hazard: "Two requests from one client may spend the same last token. Each limiter protects its refill and token removal with a lock. The client map supports concurrent access to different limiters.",
     extensions: [
-      "Cut sliding window log memory with a counting approximation as one more `RateLimiter` implementation.",
-      "Layer limits per endpoint by registering several limiters for a client and requiring all of them to allow.",
-      "Run across many servers by moving each client's counters into a shared store with an atomic check and decrement.",
+      "Add a counting approximation to reduce the memory used by the sliding-window log.",
+      "Support endpoint limits by requiring every limiter assigned to the request to allow it.",
+      "Store counters in a shared atomic store so the limit works across several servers.",
     ],
   },
   lldDepth: {
@@ -737,7 +737,7 @@ API Rate Limiter  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };
 

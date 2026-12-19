@@ -550,16 +550,16 @@ export const content: ProblemContent = {
       "FirstFitRoomSelectionStrategy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`RoomSelectionStrategy` swaps best-fit and first-fit room choice in one line at construction, keeping `MeetingScheduler` closed to change." },
-      { pattern: "Value object", where: "`TimeSlot` owns the overlap test, so `Room` and `Booking` share one definition of a clash." },
-      { pattern: "Fine-grained locking", where: "Each `Room` holds its own `ReentrantLock`, so different rooms book in parallel." },
+      { pattern: "Strategy", where: "`RoomSelectionStrategy` lets the scheduler choose between best-fit and first-fit selection." },
+      { pattern: "Value object", where: "`TimeSlot` provides the overlap check used by both `Room` and `Booking`." },
+      { pattern: "Fine-grained locking", where: "Each `Room` has its own `ReentrantLock`, allowing bookings for different rooms in parallel." },
     ],
-    keyIdea: "The clash test is one expression in `TimeSlot`, `a.start < b.end && b.start < a.end`, so back-to-back meetings never collide. Best-fit sorts eligible rooms by capacity and takes the smallest free one, saving big rooms for big meetings.",
-    hazard: "Two threads booking the same room for overlapping slots can both pass the check. `Room.book()` runs the overlap check and the insert inside that room's lock, and releases it at once on a clash.",
+    keyIdea: "`TimeSlot` treats meetings as half-open intervals, so one meeting can start when another ends. Best-fit selection sorts suitable rooms by capacity and chooses the smallest available room.",
+    hazard: "Two bookings may check the same room at the same time. `Room.book()` checks for overlap and adds the booking while holding the room lock, so only one overlapping booking succeeds.",
     extensions: [
-      "Replace a room's flat booking list with an interval tree for O(log k) overlap queries once it holds thousands of meetings.",
-      "Recurring meetings by expanding a rule into many `TimeSlot`s and booking all of them or none.",
-      "Equipment filters such as projectors as an extra eligibility check inside `RoomSelectionStrategy`.",
+      "Replace the booking list with an interval tree when a room has thousands of bookings.",
+      "Support recurring meetings by creating all their time slots and booking them as one operation.",
+      "Filter rooms by equipment such as projectors in `RoomSelectionStrategy`.",
     ],
   },
   lldDepth: {
@@ -823,6 +823,6 @@ Meeting Scheduler  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

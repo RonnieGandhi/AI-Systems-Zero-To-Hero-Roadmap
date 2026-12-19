@@ -826,16 +826,16 @@ export const content: ProblemContent = {
       "Resolution",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`ImageProcessor` swaps `HighQualityImageProcessor` and `FastImageProcessor` without touching queue code." },
-      { pattern: "Producer-Consumer", where: "`submitJob()` enqueues job ids on a `BlockingQueue` and a fixed worker pool takes them off." },
-      { pattern: "Idempotent Consumer", where: "A job id built from the image and sorted resolutions collapses duplicate requests onto one job." },
+      { pattern: "Strategy", where: "`HighQualityImageProcessor` and `FastImageProcessor` implement different `ImageProcessor` behavior." },
+      { pattern: "Producer-Consumer", where: "`submitJob()` places ids on a `BlockingQueue` consumed by a fixed worker pool." },
+      { pattern: "Idempotent Consumer", where: "Content-derived job ids prevent duplicate jobs for the same image and resolutions." },
     ],
-    keyIdea: "Derive the job id from content, not time. Hash the image id plus the sorted resolution list so identical requests share one job, and re-queue transient failures after a growing delay instead of retrying hot.",
-    hazard: "Tight retries on a flaky transcoder, or two resubmits of one failed job. Retries back off by `2^retries * baseline` until `FAILED`, and `resubmitFailed()` is a compare-and-set so only one resubmit enqueues.",
+    keyIdea: "The job id hashes the image id and sorted resolutions, so identical requests share one job. Failed jobs wait for an increasing delay before retrying.",
+    hazard: "Rapid retries can overload a failing processor, and a failed job could be queued twice. Retry delay grows with the attempt count, and `resubmitFailed()` uses compare-and-set.",
     extensions: [
-      "Persist job state so a restart can resume PENDING jobs instead of losing the in-memory queue.",
-      "Swap the `LinkedBlockingQueue` for a `PriorityBlockingQueue` so small requests are not stuck behind large batches.",
-      "Replace the console log in `triggerCallbacks()` with signed webhook delivery that has its own retry.",
+      "Persist pending jobs so they can resume after a restart.",
+      "Use a `PriorityBlockingQueue` to process small jobs before large batches.",
+      "Send signed webhook callbacks with their own retry handling.",
     ],
   },
   lldDepth: {
@@ -1082,6 +1082,6 @@ Thumbnail Service  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

@@ -703,15 +703,15 @@ export const content: ProblemContent = {
       "SwipeDirection",
     ],
     patterns: [
-      { pattern: "Observer", where: "`MatchListener.onMatchCreated()` lets push, email or analytics hooks attach without touching match detection." },
-      { pattern: "Facade", where: "`SwipeEngine` hides the profile store, like index, caps and match registry behind `getCandidates()` and `recordSwipe()`." },
+      { pattern: "Observer", where: "`MatchListener.onMatchCreated()` allows notifications and analytics to react to new matches." },
+      { pattern: "Facade", where: "`SwipeEngine` provides candidate search and swipe recording while hiding its internal stores." },
     ],
-    keyIdea: "Keep a reverse index. Each like lands in the swipee's `likesReceived` set, so when A likes B the engine looks in A's own set for B. That is an O(1) reciprocity test, and the match id is the two user ids sorted.",
-    hazard: "Two users like each other at the same instant. Match creation runs under `matchLock` and checks `activeMatches` by the sorted `A:B` key first, so exactly one match and one notification result in the Java blueprint.",
+    keyIdea: "Each like is added to the recipient’s `likesReceived` set. A mutual match exists when the other user already appears in the current user’s set. Sorting both user ids creates one match key.",
+    hazard: "Two users may like each other at the same time. Match creation uses `matchLock` and checks `activeMatches` first, producing one match and one notification.",
     extensions: [
-      "Replace the full scan in `getCandidates()` with a geohash grid so only nearby cells are read.",
-      "Paid tier: turn the 100 swipe daily limit into a per-user policy with a higher or unlimited cap.",
-      "Rewind the last swipe by removing it from `swipedProfiles` and `likesReceived` under the same lock.",
+      "Use a geohash grid in `getCandidates()` to search only nearby profiles.",
+      "Make the daily swipe limit a user-specific policy for paid accounts.",
+      "Remove the last swipe from both swipe indexes under one lock to support rewind.",
     ],
   },
   lldDepth: {
@@ -966,6 +966,6 @@ Tinder Swipe Engine  ·  UML Class Diagram
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

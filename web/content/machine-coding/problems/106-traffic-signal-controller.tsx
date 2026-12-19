@@ -1277,16 +1277,16 @@ export const content: ProblemContent = {
       "SignalListener",
     ],
     patterns: [
-      { pattern: "State", where: "Each `PhaseState` subclass owns its lights, duration and `next()`, so `SignalController` never branches on the phase." },
-      { pattern: "Strategy", where: "`TimingPlan` sizes every green, so `FixedTimePlan` and `ActuatedPlan` swap without touching safety code." },
-      { pattern: "Observer", where: "`SignalListener` gets a `Snapshot` on every phase change for logs and remote monitoring." },
+      { pattern: "State", where: "Each `PhaseState` subclass defines its lights, duration, and next phase." },
+      { pattern: "Strategy", where: "`FixedTimePlan` and `ActuatedPlan` calculate green duration through `TimingPlan`." },
+      { pattern: "Observer", where: "`SignalListener` receives a `Snapshot` whenever the phase changes." },
     ],
-    keyIdea: "Every lamp picture passes one check, `Intersection.violation()`, so conflicting approaches never proceed together. Yellow and all red are fixed intervals, so only green length is tunable and timing plans cannot break safety.",
-    hazard: "Timer, sensor, button and emergency threads racing. Callers only queue requests and `tick()` alone changes phase, all under one lock, so no press is lost and no half-applied picture is visible.",
+    keyIdea: "Every signal change passes through `Intersection.violation()`, which prevents conflicting approaches from proceeding together. Timing plans can change green duration but cannot bypass safety.",
+    hazard: "Timer, sensor, pedestrian, and emergency events could race. Callers queue requests, and `tick()` changes the phase under one lock, producing complete signal snapshots.",
     extensions: [
-      "Green waves: offset each intersection's cycle start by distance over speed so a platoon meets green lights.",
-      "Adaptive timing: a `TimingPlan` that re-reads queue length during the green and gaps out early.",
-      "Remote monitoring: a listener sends each `Snapshot` as a heartbeat and a missed beat forces flashing red.",
+      "Offset neighboring intersections to create a green wave for moving traffic.",
+      "End a green early when its queue clears using an adaptive `TimingPlan`.",
+      "Send heartbeat snapshots and enter flashing red if monitoring stops.",
     ],
   },
   lldDepth: {
@@ -1715,6 +1715,6 @@ Names follow the Java blueprint. TypeScript and Python keep the same classes and
           </ul>
         </div>
       ),
-    },
+    }
   ],
 };

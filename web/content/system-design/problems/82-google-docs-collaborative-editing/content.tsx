@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -33,8 +32,6 @@ const faultToleranceRows = [
   { concern: "Duplicate operation delivery", solution: "The server keeps the highest client_seq applied per client_id. A retried operation with a lower or equal client_seq is acknowledged again but not applied twice" },
   { concern: "Home region lost", solution: "Failover to the asynchronously replicated secondary region. This has a recovery point of a few seconds, which is outside the zero-loss failure model" },
 ];
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "82-google-docs-collaborative-editing",
@@ -533,10 +530,6 @@ GET    /api/docs/{doc_id}/version/{v}    Get the document at a version
 POST   /api/docs/{doc_id}/restore/{v}    Restore to a version (a new operation, not a rewrite)
 POST   /api/docs/{doc_id}/share          Update sharing permissions
 POST   /api/docs/{doc_id}/export?fmt=pdf Start an async export job`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

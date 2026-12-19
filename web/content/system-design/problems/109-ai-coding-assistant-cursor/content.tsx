@@ -3,7 +3,6 @@ import Link from "@/components/link";
 import { architectureAscii, reactLoopAscii, sandboxAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const agentPrompt = `System: You are an AI Coding Assistant.
 You have access to the following local tools:
@@ -207,8 +206,6 @@ export interface ToolCallResult {
   truncated: boolean;
   outputHash?: string;
 }`
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "109-ai-coding-assistant-cursor",

@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -274,7 +273,6 @@ GET comment_dedupe:live-123:user-921:cmsg-550e8400-e29b-41d4-a716-446655440000
 # 6. Record a moderation tombstone for a deleted comment
 SADD moderation_tombstones:live-123 "881239589218311"`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "36-live-comments-system",
   variantOf: { slug: "35-live-likes-reactions", baseTitle: "Design Live Likes & Reactions", relation: "variant", same: "Both shrink a huge write rate before fan-out, then publish through Redis Pub/Sub to about 100 WebSocket gateways holding 100K viewers each for a 10M viewer stream.", changes: ["Comments are unique text that cannot be summed, so a sampler keeps about 50 per second and host and moderator comments bypass it.", "Moderation is new, with a sub-millisecond dictionary filter, async ML scoring, `delete_comment` frames and shadow bans.", "Late joiners backfill from a Redis list of the last 100 comments and reconnects resume from `last_seen_comment_id`, not a count snapshot.", "Snowflake IDs give approximate order and a `client_message_id` key makes retries safe, in place of per user `action_seq` state."] },
@@ -667,13 +665,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={getHistCode} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized error envelopes returned when client requests fail validation or exceed rate limits:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

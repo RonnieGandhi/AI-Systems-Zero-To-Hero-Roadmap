@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -137,7 +136,6 @@ Sync path: GET /recommendations reads Redis feature store and Faiss ANN in under
 Async path: watch events never block playback, and near-real-time features update in under 5 minutes
 DLQ: watch-events-dlq, with alerts when Flink consumer lag exceeds 300s`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "65-video-recommendation-engine",
   quickCard: {
@@ -460,10 +458,6 @@ New Video:
             <CodeBlock language="http" code={similarApi} />
             <h4>Send Feedback</h4>
             <CodeBlock language="http" code={feedbackApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

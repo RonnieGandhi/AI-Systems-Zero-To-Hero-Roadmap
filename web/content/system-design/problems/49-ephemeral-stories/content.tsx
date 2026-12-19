@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -348,8 +347,6 @@ execution_paths:
   dead_letter_queue:
     topic: "story-uploaded-dlq"
     alert_condition: "Media processor consumer lag exceeds 2 minutes"`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "49-ephemeral-stories",
@@ -786,13 +783,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={replyToStoryExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standard HTTP status codes and error payloads returned by the stories service endpoints.
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

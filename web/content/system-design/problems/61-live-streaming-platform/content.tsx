@@ -1,7 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -31,7 +30,6 @@ Topic: chat-messages (partition by channel_id, 256 partitions)
 Topic: clip-requests: async highlight clip generation
 Topic: stream-metrics (ingest bitrate, dropped frames, viewer count)`;
 
-const commonApiErrors = buildApiErrors(["realtime", "queue"], []);
 export const content: ProblemContent = {
   slug: "61-live-streaming-platform",
   quickCard: {
@@ -364,10 +362,6 @@ Response: 201 Created
           <section>
             <h3>Browse Streams</h3>
             <CodeBlock language="http" code={`GET /api/v1/streams?category=gaming&sort=viewers_desc&limit=20`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

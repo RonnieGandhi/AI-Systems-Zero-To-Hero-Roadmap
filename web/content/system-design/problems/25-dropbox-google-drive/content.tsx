@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -360,14 +359,6 @@ Content-Type: application/json
     }
   ]
 }`;
-
-const commonApiErrors = buildApiErrors(["auth", "realtime"], [
-  "400 Bad Request (INVALID_CHUNK_HASH): provided SHA-256 hash does not match uploaded chunk payload",
-  "403 Forbidden (INSUFFICIENT_PERMISSIONS): authenticated user lacks required view or edit permissions on target resource",
-  "404 Not Found (FILE_NOT_FOUND): specified file or folder identifier does not exist or has been soft deleted",
-  "409 Conflict (VERSION_MISMATCH): client base version is stale. The client retries the commit as a new file with a conflicted copy name, which needs no chunk uploads",
-  "413 Payload Too Large (QUOTA_EXCEEDED): upload would exceed user storage quota limit",
-]);
 
 const s3ChunkStorageDesign = `# S3 Object Storage Layout for Content Addressed Chunks
 bucket_name: "file-chunks-prod"
@@ -874,10 +865,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={syncChangesExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

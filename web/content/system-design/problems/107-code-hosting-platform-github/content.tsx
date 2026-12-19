@@ -3,7 +3,6 @@ import Link from "@/components/link";
 import { architectureAscii, gitObjectAscii, storageLayerAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const gitMetadataApiSignatures = `type RepositoryId = string & { readonly __brand: "RepositoryId" };
 type PullRequestId = string & { readonly __brand: "PullRequestId" };
@@ -184,15 +183,6 @@ const mergeConflictFlow = `PR merge conflict resolution:
    - The storage tier performs a compare-and-swap ref update. A fast-forward or merge commit is created as required.
    - A durable repository event triggers webhooks and downstream CI integrations asynchronously.
 6. Scale: diff computation is proportional to the changed-file set in the chosen implementation. Cache by (base_sha, head_sha) pair.`;
-
-const commonApiErrors = buildApiErrors([], [
-  "401 Unauthorized: missing or invalid repository authentication credentials",
-  "403 Forbidden: authenticated user lacks permission for the requested repository operation",
-  "404 Not Found: repository, pull request, or ref does not exist",
-  "409 Conflict: branch ref changed since the caller's expected object ID, or the requested merge can no longer be applied cleanly",
-  "422 Unprocessable Entity: invalid ref name, branch protection rule failure, or malformed pull request state",
-  "429 Too Many Requests: Git transport or repository operation rate limit exceeded"
-]);
 
 export const content: ProblemContent = {
   slug: "107-code-hosting-platform-github",

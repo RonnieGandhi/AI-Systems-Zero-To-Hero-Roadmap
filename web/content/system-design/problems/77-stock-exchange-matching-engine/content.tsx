@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, orderFlowSequenceAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -67,8 +66,6 @@ related_topics:
 hot_path: Sequencer + WAL (< 10μs), and Kafka is strictly async downstream
 kafka_latency: p99 of 2-5ms is hundreds of times over the whole 10μs budget
 tiered_storage: old segments are archived to S3 (Kafka tiered storage, KIP-405)`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "77-stock-exchange-matching-engine",
@@ -557,10 +554,6 @@ GET /api/v1/orderbook/AAPL?depth=10
 
 HTTP/1.1 200 OK
 { "bids": [...], "asks": [...], "last_trade": {"price":150.10,"qty":100} }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -382,7 +381,6 @@ Timing:
   - Client animation loop interpolates visual effects over the 500ms window.
   - Messages carry server timestamps and window_seq values so clients can detect stale or missing frames.`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "35-live-likes-reactions",
   quickCard: {
@@ -741,10 +739,6 @@ export const content: ProblemContent = {
           <section>
             <h3>4. WebSocket Live Updates</h3>
             <CodeBlock language="json" code={wsPushCode} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="json" code={commonApiErrors} />
           </section>
 
         </div>

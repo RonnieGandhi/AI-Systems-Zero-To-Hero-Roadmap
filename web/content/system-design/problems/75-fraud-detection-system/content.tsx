@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -27,8 +26,6 @@ const faultToleranceRows = [
   { concern: "New attack before the next retrain", solution: "Ops deploy a rule within hours, and the weekly retrain learns it later" },
   { concern: "Redis hot key on a popular merchant", solution: "Cache merchant features in the scoring process for about 60 seconds, so those reads never reach Redis" },
 ];
-
-const commonApiErrors = buildApiErrors([], []);
 
 const kafkaEventDesign = `Topic: fraud-scoring-events
   Partitions: 128
@@ -453,10 +450,6 @@ Response: 200 OK (< 100 ms)
             <p>Fraud investigators use this endpoint to confirm fraudulent behavior or mark false positives, and the labels feed the weekly retrain.</p>
             <CodeBlock language="http" code={`POST /api/v1/fraud/feedback
 { "case_id": "case-uuid", "decision": "fraud_confirmed", "analyst_id": "..." }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

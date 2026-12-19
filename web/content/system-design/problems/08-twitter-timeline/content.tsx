@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product scale assumption", value: "400M" },
@@ -274,8 +273,6 @@ Synchronous Ingress Path:
 Asynchronous Event Pipeline:
   Cassandra CDC connector reads committed CommitLog mutations from disk -> Publishes event to tweet-events in Kafka -> Downstream consumer groups execute fan-out, search indexing, and push alerts without blocking the tweet creation path.
   Dead Letter Queue: tweet-events-dlq triggered after 3 retries, with alerts when consumer lag exceeds 60 seconds.`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "08-twitter-timeline",
@@ -819,10 +816,6 @@ Authorization: Bearer <user_token>`} />
             <CodeBlock language="http" code={trendingExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

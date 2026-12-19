@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -81,8 +80,6 @@ Consumer groups:
 Sync path: validate, execute Cassandra dual write, update Redis, publish event, and return 201 Created (< 100ms p99).
 Async path: feed fan-out and notifications tolerate up to 5 seconds of lag.
 DLQ: follow-events-dlq, alerting when feed-fanout lag exceeds 30 seconds.`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "52-follower-following-system",
@@ -405,11 +402,6 @@ export const content: ProblemContent = {
             <h3>Follower and Following Endpoints</h3>
             <p>The API provides endpoints for follow and unfollow actions, cursor-paginated list queries, and fast relationship checks.</p>
             <CodeBlock language="http" code={followExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Structured error schemas handle self-following, account block lists, and rate limit violations.</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

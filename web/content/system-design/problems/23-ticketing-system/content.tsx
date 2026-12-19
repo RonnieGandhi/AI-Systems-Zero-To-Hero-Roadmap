@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, bookingFlowAscii, seatStatesAscii } from "./ascii";
@@ -51,8 +50,6 @@ Replication factor: 3, min.insync.replicas: 2, producer acks: all
 Reliability pattern: PostgreSQL transaction writes authoritative seat state and an outbox record atomically. The outbox publisher delivers Kafka events at least once, and downstream consumers deduplicate by event_id.
 Sync path: Redis atomic pre-gate → PostgreSQL authoritative hold transaction → return hold_id
 Async path: seat map push, analytics, notifications, search updates`;
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "23-ticketing-system",
@@ -871,10 +868,6 @@ Response: 200 OK
 { "status": "refunded" }`} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="json" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

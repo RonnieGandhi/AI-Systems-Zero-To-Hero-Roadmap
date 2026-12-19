@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Total items", calculation: "Given (assumption)", value: "5M" },
@@ -456,8 +455,6 @@ operational_paths:
   async_path: "Flink stream aggregation, Redis board update, and Spark hourly reconciliation"
   dead_letter_queue: "ranking-events-dlq with retry limit of 3, alerting when consumer lag exceeds 5 minutes"`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
-
 export const content: ProblemContent = {
   slug: "14-top-k-rankings",
   quickCard: {
@@ -894,10 +891,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Get Historical Rankings</h3>
             <CodeBlock language="http" code={getHistoricalRankingsApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

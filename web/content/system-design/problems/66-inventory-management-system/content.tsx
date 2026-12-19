@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -186,7 +185,6 @@ Sync path: GET /stock reads Redis cache-aside. Reserve uses PostgreSQL + Redis D
 Async path: channel sync and analytics never block stock check < 10ms
 DLQ: stock-changes-dlq; alert when consumer lag > 30s`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "66-inventory-management-system",
   quickCard: {
@@ -443,10 +441,6 @@ Split shipment:
             <CodeBlock language="http" code={confirmReservationApi} />
             <h4>Bulk Stock Update</h4>
             <CodeBlock language="http" code={bulkUpdateApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

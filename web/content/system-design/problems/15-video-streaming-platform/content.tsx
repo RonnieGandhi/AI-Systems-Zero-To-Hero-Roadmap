@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, dagPipelineAscii } from "./ascii";
@@ -316,12 +315,6 @@ const kafkaTopicSummary = `topics:
   view-events: "High-throughput stream (partitioned by video_id:shard_bucket) ingesting 10s playback heartbeats into Flink"
   search-index-updates: "Captures MySQL CDC stream via Debezium to synchronize or tombstone Elasticsearch documents"`;
 
-const commonApiErrors = buildApiErrors(["queue"], [
-  "403 Forbidden (PLAYBACK_UNAUTHORIZED): expired CDN signature, invalid HMAC token, or geo-restricted content",
-  "409 Conflict (INVALID_UPLOAD_STATE): multipart upload was already completed, aborted, or expired",
-  "410 Gone (VIDEO_DELETED): video catalog asset was permanently removed by creator or copyright tombstone",
-  "423 Locked (VIDEO_PROCESSING): transcoding pipeline has not yet completed baseline playback manifests",
-]);
 export const content: ProblemContent = {
   slug: "15-video-streaming-platform",
   quickCard: {
@@ -762,10 +755,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Search and Recommendation Endpoints</h3>
             <CodeBlock language="http" code={searchAndRecsApiExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

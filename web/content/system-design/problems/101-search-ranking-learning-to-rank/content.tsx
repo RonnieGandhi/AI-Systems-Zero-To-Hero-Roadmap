@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const ltrDeepDive = `Pointwise: Treat ranking as regression or classification
   Input: (query, document) -> Output: relevance score (0-4)
@@ -95,8 +94,6 @@ Query Document Interaction Features:
 
 User Features (Personalization):
   - User search and click history, geolocation, language preference, and device type`;
-
-const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "101-search-ranking-learning-to-rank",
@@ -497,10 +494,6 @@ Content-Type: application/json
 
 { "query_id": "q-789", "doc_id": "d-456", "position": 1, "dwell_ms": 4200 }`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -48,7 +47,6 @@ Sync path: assignment is a deterministic hash with no Kafka on the read path (< 
 Async path: 50B events/day (~580K/s average) -> Flink pre-aggregates before ClickHouse insert
 DLQ: experiment-events-dlq. Alert on consumer lag > 60 s, page above 5 min.`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "80-ab-testing-platform",
   quickCard: {
@@ -488,10 +486,6 @@ GET /api/v1/experiments/{id}/results
   "lift_confidence_interval": [0.049, 0.160],
   "recommended_action": "Ship treatment (statistically significant improvement)"
 }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

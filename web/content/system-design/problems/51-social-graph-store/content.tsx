@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -40,8 +39,6 @@ Consumer groups:
 Sync path: write edge, invalidate TAO cache, publish graph-events, and return 200 OK.
 Async path: notification delivery and count reconciliation proceed without blocking graph writes.
 DLQ: graph-events-dlq, alerting when consumer lag exceeds 60 seconds.`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "51-social-graph-store",
@@ -483,11 +480,6 @@ Response: { "mutual": [{id, name}, ...], "count": 12 }
 
 GET /api/v1/users/{uid}/friend-suggestions?cursor=...&limit=50
 Response: { "suggestions": [{id, name, mutual_count}, ...], "cursor": "..." }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>The shared error catalog applies to every endpoint, where 403 covers blocked relations and private account restrictions and 404 covers invalid target identities.</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

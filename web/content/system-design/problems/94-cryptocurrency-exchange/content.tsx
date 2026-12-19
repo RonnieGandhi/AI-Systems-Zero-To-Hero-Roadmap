@@ -3,7 +3,6 @@ import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Registered users / daily active users", calculation: "Given", value: "50M / 5M" },
@@ -228,8 +227,6 @@ Topic: wallet-events
 
 Path: journal append (replicated to the standby) -> match -> output stream -> Kafka -> settlement
   A crash between the match and the publish is repaired by republishing from the last published pair_seq.`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "94-cryptocurrency-exchange",
@@ -589,10 +586,6 @@ export const content: ProblemContent = {
           <p>REST handles order placement and account reads, while WebSocket streams carry the order book, trades and private events. Every order submission carries an Idempotency-Key, because duplicate submissions during a volatility spike are a classic failure mode. The order response is 202 Accepted, since the fill arrives later on the private stream.</p>
           <section>
             <CodeBlock language="http" code={exchangeApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

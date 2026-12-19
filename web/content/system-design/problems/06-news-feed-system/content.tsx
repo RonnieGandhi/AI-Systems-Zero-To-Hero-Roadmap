@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product assumption", value: "500M" },
@@ -176,8 +175,6 @@ Synchronous Ingress Path:
 
 Asynchronous Outbox and Fan-Out Path:
   Outbox Publisher polls or tails transaction log -> Publishes event to Kafka -> Fan-out workers query follower graph -> Pipeline idempotent ZADD operations into follower Redis timelines -> Commit Kafka consumer offsets`;
-
-const commonApiErrors = buildApiErrors(["queue"], []);
 
 export const content: ProblemContent = {
   slug: "06-news-feed-system",
@@ -636,10 +633,6 @@ Content-Type: application/json
 { "success": true, "unfollowed_at": "2026-03-13T10:05:00Z" }`} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

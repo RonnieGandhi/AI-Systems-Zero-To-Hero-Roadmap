@@ -1,7 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, reconciliationAscii, schedulerPipelineAscii } from "./ascii";
 
@@ -118,8 +117,6 @@ Fleet level (1000 clusters):
   - One cluster per regulated tenant OR shared multi tenant with the controls above
   - Fleet RBAC maps each organization to its cluster list
   - Hub config sync for policy bundles across the fleet`;
-
-const commonApiErrors = buildApiErrors(["auth"], []);
 
 export const content: ProblemContent = {
   slug: "119-kubernetes-control-plane",
@@ -795,10 +792,6 @@ spec:
     requests.memory: 200Gi
     persistentvolumeclaims: "10"`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

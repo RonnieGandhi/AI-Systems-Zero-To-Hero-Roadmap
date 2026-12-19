@@ -1,6 +1,5 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -35,7 +34,6 @@ Topic: service-catalog-changes
 Registration path: instance PUT /v1/agent/service/register, then a Raft write, then a push to watchers (about 100ms)
   Kafka is for audit and cross-system fan-out only. Live lookups use watch streams and never touch Kafka`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "88-service-discovery",
   quickCard: {
@@ -301,10 +299,6 @@ GET /v1/health/service/{service_name}?passing=true&index=42&wait=30s
 dig payment-svc.service.consul SRV
   1 0 8080 i-abc123.node.dc1.consul.
   1 0 8080 i-def456.node.dc1.consul.`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

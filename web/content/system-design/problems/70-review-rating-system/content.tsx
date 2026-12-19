@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -143,7 +142,6 @@ Sync path: POST review -> INSERT PostgreSQL -> publish event -> return 201 Creat
 Async path: aggregate update in under 5s; reads hit Redis cache (99% hit rate)
 DLQ: review-created-dlq; nightly batch recomputes aggregates from reviews table`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "70-review-rating-system",
   quickCard: {
@@ -414,10 +412,6 @@ ML Model (XGBoost):
           <section>
             <h3>Vote Helpful</h3>
             <CodeBlock language="http" code={voteHelpfulApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

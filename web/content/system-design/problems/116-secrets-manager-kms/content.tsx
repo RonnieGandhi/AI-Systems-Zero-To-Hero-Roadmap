@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, envelopeEncryptionAscii } from "./ascii";
 
@@ -108,8 +107,6 @@ Revoke: DELETE /v1/dynamic/leases/{lease_id}: atomically transition the lease to
 Revoker daemon (every 30s):
   SELECT leases WHERE expires_at < NOW() AND status = 'active'
   → claim active lease with compare-and-set → DROP USER → mark revoked only after successful revocation → audit dynamic_lease.revoked`;
-
-const commonApiErrors = buildApiErrors(["auth"], []);
 
 export const content: ProblemContent = {
   slug: "116-secrets-manager-kms",
@@ -757,10 +754,6 @@ GET /v1/secrets/prod/db/root
 Authorization: Bearer <break_glass_token>
 Returns secret, records audit tagged break_glass=true, and fires SIEM alert`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

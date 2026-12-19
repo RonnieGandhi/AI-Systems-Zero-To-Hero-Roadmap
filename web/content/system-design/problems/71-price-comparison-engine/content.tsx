@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -95,7 +94,6 @@ Sync path: GET /prices reads the Redis price cache, then PostgreSQL on a miss, i
 Async path: ~500M daily observations never block the read API
 DLQ: raw-price-events-dlq. Alert when Flink lag exceeds 5 minutes`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "71-price-comparison-engine",
   quickCard: {
@@ -519,10 +517,6 @@ Implementation:
               The platform exposes REST endpoints to query current offers across retailers for a ZIP code, search products by price range, and register user price-drop alerts.
             </p>
             <CodeBlock language="http" code={getPricesApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

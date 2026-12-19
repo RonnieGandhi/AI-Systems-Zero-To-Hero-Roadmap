@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, btreeAscii, mvccAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const executionPlanExample = `EXPLAIN ANALYZE SELECT * FROM users WHERE age > 30 ORDER BY name LIMIT 10;
 
@@ -82,8 +81,6 @@ const capacityRows = [
   { metric: "WAL write rate (peak)", calculation: "50K TPS x ~500 B WAL/transaction", value: "~25 MB/s" },
   { metric: "Client connections (via PgBouncer)", calculation: "10K microservices x 50 application connections = 500K client side connections, while PgBouncer caps active PostgreSQL backends at 500", value: "500 pooled backends" },
 ];
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "105-relational-database-postgresql",

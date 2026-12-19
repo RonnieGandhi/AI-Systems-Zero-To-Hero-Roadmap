@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Log lines / sec", calculation: "Scenario peak ingestion rate", value: "1M" },
@@ -85,7 +84,6 @@ Ingestion path: Agent local buffer to Kafka to stream processor to Elasticsearch
 Lifecycle tiering: Hot SSD cluster to warm HDD cluster to cold S3 Parquet to Glacier archive
 Dead-letter queue: logs-raw-dlq for records that fail processing after bounded retries. Alert on DLQ growth separately from consumer lag, and alert on log-processor lag exceeding 60 seconds`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "41-log-aggregation-search",
   quickCard: {
@@ -492,10 +490,6 @@ Content-Type: application/json
 }`} />
             </section>
           </div>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

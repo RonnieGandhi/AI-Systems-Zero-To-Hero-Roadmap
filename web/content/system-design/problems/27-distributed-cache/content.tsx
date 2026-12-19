@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Total data cached", calculation: "Given working set assumption", value: "10 TB" },
@@ -102,7 +101,6 @@ const failureTrinityRows = [
   },
 ];
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "27-distributed-cache",
   quickCard: {
@@ -617,13 +615,6 @@ export interface CacheClient {
   zrange(key: string, start: number, stop: number): Promise<string[]>;
   zrangebyscore(key: string, min: number, max: number): Promise<string[]>;
 }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standard error codes returned by cache proxies and client libraries during operational and connectivity failures:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

@@ -3,7 +3,6 @@ import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Feature definitions", calculation: "Given", value: "10,000" },
@@ -257,7 +256,6 @@ const versioningRollout = `Rolling out user_avg_purchase_30d_v2 next to v1:
 
 Rollback: point the model back to the v1 feature name. Nothing was deleted, so no data restore is needed.`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "99-ml-feature-store",
   quickCard: {
@@ -654,10 +652,6 @@ export const content: ProblemContent = {
             <h3>SDK Signatures</h3>
             <p>The SDK wraps both paths behind typed calls so training code and serving code request features by the same names.</p>
             <CodeBlock language="typescript" code={sdkSignatures} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

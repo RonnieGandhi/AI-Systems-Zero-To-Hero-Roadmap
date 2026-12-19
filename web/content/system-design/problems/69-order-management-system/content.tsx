@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -187,8 +186,6 @@ Topic: return-events (initiated, received, refunded) -> Inventory release workfl
 Sync path: POST /orders saga (inventory reservation and payment authorization) in under 500 ms.
 Async path: notifications, warehouse label generation, and search indexing never block order confirmation.
 DLQ: order-events-dlq, triggering alerts when consumer lag exceeds 60 seconds.`;
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "69-order-management-system",
@@ -482,11 +479,6 @@ Solution:
             <CodeBlock language="http" code={cancelOrderApi} />
             <h4>Initiate Return</h4>
             <CodeBlock language="http" code={returnOrderApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Structured error contracts returned for payment declines, inventory exhaustion, and invalid state transitions.</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

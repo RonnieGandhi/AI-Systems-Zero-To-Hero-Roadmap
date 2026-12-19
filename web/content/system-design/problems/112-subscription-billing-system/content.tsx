@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, subscriptionStateMachineAscii, dunningFlowAscii } from "./ascii";
@@ -201,8 +200,6 @@ Processing:
   5. Ignore stale or out of order events that would regress a terminal payment state, such as succeeded back to failed.
   6. For a successful payment, atomically claim the invoice's effective payment slot if it is still empty. If another attempt is already effective, persist this attempt as succeeded but non-effective and create a durable refund or void request. For a failure, append PaymentFailed only when the attempt is not already terminally succeeded. A stale event cannot move a terminal payment attempt backward.
   7. Publish the resulting internal event through the outbox path in the same database transaction as the state transition.`;
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "112-subscription-billing-system",
@@ -912,10 +909,6 @@ Billing-Signature: t=1710000000,v1=abc123...
   }
 }`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

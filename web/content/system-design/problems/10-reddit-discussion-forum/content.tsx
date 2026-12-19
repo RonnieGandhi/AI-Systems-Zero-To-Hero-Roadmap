@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -488,7 +487,6 @@ execution_paths:
   failure_semantics: "Kafka producer timeouts are treated as ambiguous outcomes, where event_id-based consumer idempotency makes replay or duplicate publication safe. The service reconciles Redis serving state with the durable event stream rather than assuming a timeout means the event was never committed. On definite pre-publish errors, Redis state is rolled back immediately."
   dead_letter_queue: "vote-events-dlq routed after 3 retries, raising an alert if consumer lag exceeds 60 seconds"`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "10-reddit-discussion-forum",
   quickCard: {
@@ -1093,11 +1091,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={searchContentExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Standardized error payloads returned across search and forum endpoints:</p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

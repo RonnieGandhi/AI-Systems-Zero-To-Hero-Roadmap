@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -255,7 +254,6 @@ replication:
   replication_factor: 3
   min_insync_replicas: 2`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "26-pastebin",
   quickCard: {
@@ -705,11 +703,6 @@ export const content: ProblemContent = {
             <h3>Delete Paste</h3>
             <p>HTTP DELETE endpoint requiring bearer token authentication to logically delete a paste and begin asynchronous storage and cache cleanup:</p>
             <CodeBlock language="http" code={deletePasteExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Standardized error payloads returned across validation, authorization, and rate limiting boundaries:</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

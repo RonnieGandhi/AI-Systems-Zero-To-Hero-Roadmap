@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, flinkStreamingAscii } from "./ascii";
@@ -64,7 +63,6 @@ dead_letter_queue:
   max_retries: 3
   alert_condition: Flink consumer lag exceeds 30 minutes (warning alert, while lag >2 hours triggers severe incident escalation)`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "11-typeahead-autocomplete",
   quickCard: {
@@ -548,10 +546,6 @@ Content-Type: application/json
   "location": "US"
 }`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

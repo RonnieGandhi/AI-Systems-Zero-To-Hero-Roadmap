@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -86,7 +85,6 @@ Sync path: upload ACK < 200ms, while thumbnail URLs appear asynchronously within
 Separate topics prevent image starvation behind video backlog
 DLQ: thumbnail-requests-*-dlq, with auto-scaling triggered when consumer lag exceeds 60s`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "63-thumbnail-generation-service",
   quickCard: {
@@ -299,10 +297,6 @@ Poison messages: corrupt video → skip segment, use adjacent frame;
           <section>
             <h3>Get Thumbnails</h3>
             <CodeBlock language="http" code={getThumbnailsExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

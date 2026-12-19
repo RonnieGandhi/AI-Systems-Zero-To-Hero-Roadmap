@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, orderStateMachine, realtimeTrackingDataFlow } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Orders / day", calculation: "Given", value: "30M" },
@@ -374,7 +373,6 @@ Response: 201 Created
   "total": {"subtotal": 28.00, "delivery_fee": 3.99, "tax": 2.52, "tip": 5.00, "discount": -5.60, "total": 33.91}
 }`;
 
-const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "21-food-delivery",
   quickCard: {
@@ -841,10 +839,6 @@ If-Match: 7
             <CodeBlock language="http" code={`GET /api/v1/orders/{order_id}/track
 WebSocket: /ws/v1/orders/{order_id}/track`} />
             <p>The tracking endpoint authorizes access for the customer, restaurant, or dasher associated with the order before opening the WebSocket stream.</p>
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

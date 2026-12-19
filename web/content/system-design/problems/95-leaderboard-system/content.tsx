@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Total players", calculation: "Given", value: "100M" },
@@ -187,8 +186,6 @@ const kafkaPayload = `{
   "tiebreak_key": 9999999500,
   "timestamp": 499
 }`;
-
-const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "95-leaderboard-system",
@@ -559,10 +556,6 @@ export const content: ProblemContent = {
           <p>Separate write APIs (game server posts score deltas) from read APIs (client fetches top-K and self-rank). Batch score updates where possible, because each individual ZINCRBY is cheap but 100K/sec creates significant contention on a single hot board.</p>
           <section>
             <CodeBlock language="http" code={leaderboardApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

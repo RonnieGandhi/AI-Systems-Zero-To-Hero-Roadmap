@@ -1,7 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -55,7 +54,6 @@ Topic: prediction-logs
 Serve path: user features (Redis, < 2ms) -> LightGBM + DCN (< 5ms) -> log impression async
 Feedback loop: click-events -> feature store update, daily base retrain, hourly delta update`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "98-ad-click-prediction",
   quickCard: {
@@ -446,10 +444,6 @@ Content-Type: application/json
             <CodeBlock language="http" code={`POST /v1/models/deploy     (body: model_version, traffic_percent for canary)
 GET  /v1/models/active     (current version, AUC, ECE, PSI)
 POST /v1/models/rollback   (revert to the warm previous model)`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="json" code={commonApiErrors} />
           </section>
         </div>
       ),

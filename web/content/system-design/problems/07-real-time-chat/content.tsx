@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product scale", value: "50M" },
@@ -245,8 +244,6 @@ Cross-Pod Delivery & Offline Catch-Up Flow:
   If delivery fails, socket disconnects, or session is stale -> No message is lost; Cassandra holds durable copy
   If recipient has no active sessions -> Publish wake-up event to push-notifications Kafka topic
   Authoritative recovery -> Offline and reconnecting clients sync missing messages directly from Cassandra by querying where conversation_seq > last_synced_conversation_seq across sequence buckets`;
-
-const commonApiErrors = buildApiErrors(["realtime"], []);
 
 export const content: ProblemContent = {
   slug: "07-real-time-chat",
@@ -725,10 +722,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={restExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

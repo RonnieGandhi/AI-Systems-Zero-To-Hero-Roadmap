@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Total venues", calculation: "Given (assumption documented in value)", value: "100M" },
@@ -99,7 +98,6 @@ Sync path: validate → anti-fraud → Postgres INSERT → 201 (< 200ms)
 Async path: gamification, feeds, and trending via idempotent consumers
 DLQ: checkin-events-dlq; alert when mayorship consumer lag > 5 min`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "56-foursquare-checkins",
   quickCard: {
@@ -420,16 +418,6 @@ Stale mayor window: if no check-in for 60 days, mayorship expires`} />
             <p>The service exposes RESTful endpoints for recording presence, searching local venues, retrieving personalized discovery feeds, and following friend activity.</p>
           </section>
           <section><h3>Check In</h3><CodeBlock language="http" code={checkinApi} /></section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={`400 Bad Request: missing venue_id or invalid coordinates
-401 Unauthorized: invalid token
-403 Forbidden: user banned or venue check-in disabled
-404 Not Found: venue_id does not exist
-409 Conflict: duplicate check-in within 4 hours (idempotent retry returns 200)
-422 Unprocessable: user > 200m from venue (location fraud)
-429 Too Many Requests: > 20 check-ins/hour (anti-spam)`} />
-          </section>
           <section><h3>Search Nearby Venues</h3><CodeBlock language="http" code={searchVenues} /></section>
           <section><h3>Get Explore Recommendations</h3><CodeBlock language="http" code={explore} /></section>
           <section><h3>Add Tip</h3><CodeBlock language="http" code={addTip} /></section>

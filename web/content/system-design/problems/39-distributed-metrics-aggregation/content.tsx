@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Hosts reporting", calculation: "Given workload assumption", value: "500K" },
@@ -190,10 +189,6 @@ pipeline_topology:
   dead_letter_queue: metrics-samples-dlq (poison messages and non-retriable failures)
   lag_alert: alert when consumer lag exceeds 30 seconds, which breaches the 15 second ingestion lag target`;
 
-const commonApiErrors = buildApiErrors([], [
-  "413 Payload Too Large: write batch exceeds the maximum request size, split it into smaller batches",
-  "429 Too Many Requests: tenant exceeded its samples per second or active series limit, the response carries Retry-After and new series are dropped",
-]);
 export const content: ProblemContent = {
   slug: "39-distributed-metrics-aggregation",
   quickCard: {
@@ -658,13 +653,6 @@ Mitigation Strategies:
               The query gateway evaluates instant queries against the latest evaluation timestamp and range queries across historical retention windows:
             </p>
             <CodeBlock language="http" code={queryApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              The ingestion gateway and query engine return standardized error payloads when rate limits are exceeded, label limits fail validation, or queries time out:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

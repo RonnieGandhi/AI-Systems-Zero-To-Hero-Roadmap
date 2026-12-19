@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -454,7 +453,6 @@ const ftTableRows = [
   },
 ];
 
-const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "40-realtime-dashboard-metrics",
   variantOf: { slug: "39-distributed-metrics-aggregation", baseTitle: "Design a Distributed Metrics Aggregation System", relation: "variant", same: "Both center on the same time series data kept at several resolutions, and this design reads that data instead of rebuilding the ingestion path.", changes: ["Load flips from 10M data points written per second to about 50K panel queries per second, so a caching Query Proxy becomes the hot path.", "Protection moves from cardinality caps to a Redis query cache with singleflight, which coalesces repeated panel queries into one backend fetch.", "Viewers get WebSocket delta pushes with a full snapshot on reconnect, and each panel is downsampled to about 1,000 points.", "Dashboards are versioned PostgreSQL documents, and every panel has its own timeout so one slow data source cannot block the others."] },
@@ -785,13 +783,6 @@ export const content: ProblemContent = {
               Execute parallel panel queries against federated data sources with validated variable interpolation, dynamic resolution, query cost controls, and downsampling. Read only PostgreSQL access and approved custom API connectors are supported alongside Prometheus, ClickHouse, and Elasticsearch.
             </p>
             <CodeBlock language="http" code={queryData} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized error responses handle rate limits, query validation failures, and upstream telemetry timeouts.
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -324,8 +323,6 @@ Sync path: double-entry ledger INSERT + outbox row in single ACID txn < 100ms
 Async path: outbox poller publishes to Kafka, consumers are at-least-once and idempotent
   (settlement dedupes on txn_id, because a replayed event would otherwise double a net position)
 DLQ: txn-events-dlq, alert if outbox unpublished rows > 1000`;
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "74-digital-wallet-system",
@@ -720,10 +717,6 @@ export const content: ProblemContent = {
             <h3>Digital Wallet REST APIs</h3>
             <p>Endpoints for top-up, P2P money transfer, withdrawal, and multi-currency balance queries with mandatory idempotency key headers.</p>
             <CodeBlock language="http" code={topUpApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

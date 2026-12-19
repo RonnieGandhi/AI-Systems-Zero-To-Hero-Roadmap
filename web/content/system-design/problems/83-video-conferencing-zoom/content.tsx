@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -17,8 +16,6 @@ const capacityRows = [
   { metric: "Signaling messages / sec", calculation: "10M meetings x 2 messages/sec (assumed, mostly heartbeats and active speaker updates)", value: "20M/sec" },
   { metric: "Quality reports", calculation: "50M clients / 5 s = 10M raw reports/sec, batched by the SFU into one record per meeting every 10 s", value: "1M Kafka records/sec, about 200 MB/sec at 200 B each" },
 ];
-
-const commonApiErrors = buildApiErrors(["realtime"], []);
 
 const kafkaEventDesign = `Topic: call-quality-events
   Partitions: 256
@@ -527,10 +524,6 @@ type SfuAssignmentEvent = {
   sfuEndpoint: SfuEndpoint;
   signalingToken: Jwt;
 }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

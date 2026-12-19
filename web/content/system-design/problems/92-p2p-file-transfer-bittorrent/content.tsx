@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -119,7 +118,6 @@ Large piece size (4 MB):
 Our choice: 2 MiB, which gives 2,048 pieces and ~40 KB of hashes. Clients usually pick the piece size
 so the hash list stays small, and for very large files that means pieces of several MB.`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "92-p2p-file-transfer-bittorrent",
   quickCard: {
@@ -385,10 +383,6 @@ export const content: ProblemContent = {
             <h3>BitTorrent Wire Protocol</h3>
             <p>BitTorrent has no REST API, because the wire protocol is the interface. Peers keep long-lived TCP (or uTP) connections and exchange compact length-prefixed binary messages. Tracker announces are plain HTTP GET requests with the info hash, peer id, port and counters, and DHT queries are small UDP messages.</p>
             <CodeBlock language="text" code={wireProtocol} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="json" code={commonApiErrors} />
           </section>
 
         </div>

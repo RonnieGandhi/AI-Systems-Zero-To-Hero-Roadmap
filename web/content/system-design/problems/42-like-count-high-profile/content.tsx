@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -570,7 +569,6 @@ Distributed NoSQL (Cassandra):
 Recommended Hybrid Architecture:
   User-scoped Redis state provides immediate read your writes. Kafka provides the durable event path. Cassandra stores authoritative current state and recent event history, while Redis stores low latency aggregate count projections.`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "42-like-count-high-profile",
   variantOf: { slug: "35-live-likes-reactions", baseTitle: "Design Live Likes & Reactions", relation: "variant", same: "Both split a hot counter across 8 Redis sub-keys by `hash(user_id) % 8`, keep per user state idempotent, and acknowledge only after Kafka accepts the event.", changes: ["There is no live broadcast, so no 500ms windows, WebSocket deltas or animation, and displayed counts may simply lag a few seconds.", "Counter shards turn on at 1,000 likes per minute and turn off below 100, versus 100,000 reactions per second in the base design.", "The liker reads their own like through a `user_id` hash tag shard, and a reconciler repairs Redis counts that drift more than 0.1% from Cassandra.", "It adds a recent likers list and batched creator notifications, with digests once a post passes 1,000 likes."] },
@@ -950,13 +948,6 @@ export const content: ProblemContent = {
             </p>
             <CodeBlock language="text" code={recentLikersCode} />
             <CodeBlock language="http" code={recentLikers} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized HTTP error responses returned across like endpoints during validation, rate limiting, and dependency degradation scenarios.
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, timerBucketAscii, dagDependencyAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const kafkaEventDesignYaml = `# Kafka Topic Architecture and Partition Topology
 topics:
@@ -157,7 +156,6 @@ deps:{child_job_id}:
   value: remaining_parent_count
   purpose: "Atomic DECR on parent success, dispatching the child job immediately when the counter reaches 0"`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "28-distributed-job-scheduler",
   quickCard: {
@@ -629,10 +627,6 @@ Response: 200 OK
 }`} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

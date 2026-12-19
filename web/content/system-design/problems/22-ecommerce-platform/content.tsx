@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, checkoutFlowAscii, asyncPipelineAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "SKUs", calculation: "Given", value: "500M" },
@@ -437,8 +436,6 @@ export interface ECommerceClient {
   placeOrder(request: PlaceOrderRequest): Promise<OrderResponse>;
   getOrder(orderId: string): Promise<OrderResponse>;
 }`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "22-ecommerce-platform",
@@ -988,13 +985,6 @@ Content-Type: application/json
 }`} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized HTTP error envelopes returned across API Gateway endpoints:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

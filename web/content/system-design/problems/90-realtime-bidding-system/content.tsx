@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -52,7 +51,6 @@ Auction path: fan-out to DSPs (30ms DSP timeout inside the 50ms deadline) -> col
   Producer send() can still block when its buffer is full or metadata is missing, so set max.block.ms low
   (or hand records to a bounded local queue that spills to local disk under pressure) so Kafka trouble never stalls an auction.`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "90-realtime-bidding-system",
   quickCard: {
@@ -468,10 +466,6 @@ Content-Type: application/json
             <CodeBlock language="http" code={`GET  /api/campaigns/{id}/budget
 POST /api/campaigns/{id}/pause
 GET  /api/analytics/spend?campaign={id}&date={date}`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="json" code={commonApiErrors} />
           </section>
 
         </div>

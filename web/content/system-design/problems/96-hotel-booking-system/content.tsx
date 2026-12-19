@@ -3,7 +3,6 @@ import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Hotels", calculation: "Given", value: "1M" },
@@ -183,8 +182,6 @@ Option 2: Cached availability with staleness (Recommended)
 
 Option 3: Pessimistic display (show fewer rooms than available)
   Cache shows "available" only if real availability > 2`;
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 const searchExample = `GET /api/hotels/search?location=NYC&checkin=2026-12-20&checkout=2026-12-25&guests=2&sort=price
 
@@ -728,10 +725,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Check Availability</h3>
             <CodeBlock language="http" code={availabilityExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

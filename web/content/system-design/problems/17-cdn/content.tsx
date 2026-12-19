@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, hashRingAscii } from "./ascii";
@@ -258,7 +257,6 @@ const warmEventJson = `{
   "priority": "high"
 }`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "17-cdn",
   quickCard: {
@@ -679,10 +677,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={analyticsHttp} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -416,7 +415,6 @@ pipeline_paths:
   asynchronous_processing: "Flink streaming and Spark batch pipelines materializing views without blocking ingest"
   dead_letter_queue: "events-dlq receives messages that fail schema validation. Monitor DLQ rate and oldest-message age independently of consumer lag"`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "38-user-analytics-pipeline",
   quickCard: {
@@ -819,13 +817,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={queryApiCode} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized error responses cover payload validation failures and queue throttling.
-            </p>
-            <CodeBlock language="json" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

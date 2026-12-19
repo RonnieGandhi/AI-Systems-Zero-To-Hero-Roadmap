@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Baseline users", calculation: "Given in prompt", value: "100M" },
@@ -484,7 +483,6 @@ const catalogEligibilityYaml = `eligibility_pipeline:
   purchase_authority: Checkout or order placement must revalidate stock, price, and other purchase constraints because recommendation-time eligibility can become stale after the response
   fallback: If authoritative eligibility checks fail, remove affected items and fill from a validated fallback candidate pool`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "48-recommendation-system",
   quickCard: {
@@ -898,13 +896,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={apiEndpointsCode} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              The API gateway returns standardized error codes when clients provide invalid pagination cursors, exceed rate limits, or encounter backend timeouts:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

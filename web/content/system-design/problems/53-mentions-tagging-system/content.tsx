@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -99,8 +98,6 @@ Consumer groups:
 Sync path: POST content -> store post -> validate mentions -> publish -> 201 Created.
 Async path: notifications and feed indexes proceed without blocking post creation.
 DLQ: mentions-dlq, alerting when notification consumer lag exceeds 30 seconds.`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "53-mentions-tagging-system",
@@ -426,11 +423,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={postWithMentionsExample} />
             <h4>Autocomplete</h4>
             <CodeBlock language="http" code={autocompleteExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Structured error representations for privacy blocks, disabled mention permissions, and rate limit violations.</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

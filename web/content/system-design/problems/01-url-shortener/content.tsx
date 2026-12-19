@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "New URLs / month", calculation: "Given", value: "100M" },
@@ -121,8 +120,6 @@ const kafkaClickEvent = `{
   "device_type": "mobile",
   "os": "iOS"
 }`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "01-url-shortener",
@@ -591,10 +588,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Get Analytics</h3>
             <CodeBlock language="http" code={analyticsExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

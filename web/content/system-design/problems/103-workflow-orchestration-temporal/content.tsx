@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Concurrent workflows", calculation: "Given capacity target", value: "100K" },
@@ -225,7 +224,6 @@ Note: Temporal's source of truth is append-only event history in Cassandra or Po
 Start workflow: Client -> Frontend -> history write -> return run_id (< 100ms target)
   Workers poll task queues. Activity side effects run outside workflow code and are isolated from deterministic workflow replay`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "103-workflow-orchestration-temporal",
   quickCard: {
@@ -588,10 +586,6 @@ ListWorkflowExecutions          Search via visibility
 GetWorkflowExecutionHistory     Full event history
 PollWorkflowTaskQueue           Worker long-poll for workflow
 PollActivityTaskQueue           Worker long-poll for activities`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

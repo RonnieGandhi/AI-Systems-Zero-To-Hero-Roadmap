@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, coordinatorAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Target cluster generation rate", calculation: "Design target", value: "1M IDs/sec cluster-wide" },
@@ -233,8 +232,6 @@ const altBitRows = [
     tradeoff: "Extends operational lifespan past two centuries for financial and legal archive schemas",
   },
 ];
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "04-unique-id-generator",
@@ -614,10 +611,6 @@ export const content: ProblemContent = {
             <CodeBlock language="java" code={snowflakeImpl} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

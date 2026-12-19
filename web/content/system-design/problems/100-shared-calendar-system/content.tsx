@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Users", calculation: "Given", value: "1B" },
@@ -172,8 +171,6 @@ Topic: free-busy-invalidation
 
 Event CRUD path: validate TZ/DST -> PG transaction -> publish calendar-changes -> 201
   Free/busy queries read Redis bitmask; invalidation triggered by calendar-changes consumer`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "100-shared-calendar-system",
@@ -469,10 +466,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Calendar Endpoints</h3>
             <CodeBlock language="http" code={calendarApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

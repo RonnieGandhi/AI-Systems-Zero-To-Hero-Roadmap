@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -79,8 +78,6 @@ const ftRows = [
   { concern: "Redis and PostgreSQL divergence", solution: "Hourly reconciliation rebuilds counters from PostgreSQL, which is the source of truth" },
   { concern: "Redis unavailable", solution: "Validate shows no discount rather than blocking checkout, and apply falls back to the PostgreSQL conditional update alone" },
 ];
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `Topic: coupon-events
   Partitions: 32
@@ -578,10 +575,6 @@ Edge case: auto-promo + manual coupon
               The platform exposes REST endpoints to validate a coupon against the cart, apply it at checkout (which reserves the redemption), release it if payment fails, and start bulk code generation.
             </p>
             <CodeBlock language="http" code={couponApis} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

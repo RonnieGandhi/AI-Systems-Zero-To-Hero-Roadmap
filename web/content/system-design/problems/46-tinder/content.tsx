@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -504,7 +503,6 @@ const ftRows = [
 
 
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "46-tinder",
   quickCard: {
@@ -941,13 +939,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={matchesApi} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized HTTP error envelopes returned across discovery, swipe submission, undo, and match retrieval endpoints:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

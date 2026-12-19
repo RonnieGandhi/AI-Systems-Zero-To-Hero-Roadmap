@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -22,7 +21,6 @@ const capacityRows = [
 
 
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "85-circuit-breaker",
   quickCard: {
@@ -272,10 +270,6 @@ POST /api/circuit-breakers/{service}/{endpoint}/override
     {"from": "CLOSED", "to": "OPEN", "at": "2026-03-14T10:05:00Z"}
   ]
 }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

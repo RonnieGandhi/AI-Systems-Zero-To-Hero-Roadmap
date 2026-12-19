@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Source databases", calculation: "Given", value: "100" },
@@ -210,7 +209,6 @@ PUT  /connectors/{name}/resume`;
 
 
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "102-cdc-pipeline",
   quickCard: {
@@ -700,10 +698,6 @@ Design rule:
             <h3>Kafka Connect Control Plane</h3>
             <p>Kafka Connect REST APIs are designed for operators, making them useful for showing how you provision connectors, inspect health, and pause or resume WAL consumption without restarting the pipeline.</p>
             <CodeBlock language="http" code={kafkaApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

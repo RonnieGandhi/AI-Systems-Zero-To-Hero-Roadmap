@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, queryScatterGatherAscii, invertedIndexAscii } from "./ascii";
 
@@ -174,8 +173,6 @@ const clusterStateManagement = `Cluster State (master tier responsibility):
     - Closing an index and forgetting that reads and writes are blocked until it is reopened
     - Changing the type or incompatible mapping of an existing field, which requires reindexing
     - Allowing uncontrolled dynamic field creation, which can cause mapping explosion`;
-
-const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "117-elasticsearch-search-cluster",
@@ -837,10 +834,6 @@ PUT /_cluster/settings
 { "persistent": { "cluster.routing.allocation.enable": "all" } }
 # During tightly controlled rolling maintenance, use "none" only when shard recovery and failover are deliberately managed`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

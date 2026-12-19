@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Active locks", calculation: "Given concurrent workflows", value: "1M" },
@@ -31,7 +30,6 @@ const comparisonRows = [
   { feature: "Fencing token", redis: "External ordered source required", redlock: "External ordered source required", zk: "Application derived from ordered znode transaction or sequence", etcd: "Application derived from monotonic revision" },
 ];
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "29-distributed-lock-manager",
   quickCard: {
@@ -459,10 +457,6 @@ export interface DistributedLockManagement {
   // Query metadata regarding lock holder and remaining lease validity
   info(lockName: LockName): Promise<LockInfo | null>;
 }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

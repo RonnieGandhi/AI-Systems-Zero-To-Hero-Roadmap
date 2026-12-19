@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import {
@@ -78,7 +77,6 @@ consumer_groups:
     dead_letter_queue: "page-crawled-dlq after 3 retries"
     alerting: "Trigger alert when consumer lag exceeds 15 minutes"`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "13-web-crawler",
   quickCard: {
@@ -563,10 +561,6 @@ Content-Type: application/json
   "blockedAt": "2026-03-13T10:00:00Z"
 }`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

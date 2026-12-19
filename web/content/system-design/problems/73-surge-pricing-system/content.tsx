@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -60,8 +59,6 @@ const ftRows = [
   { concern: "Oscillation", solution: "Exponential smoothing plus ramp limits (up 0.5x and down 0.3x per minute) keep zones from flipping between 3x and 1x" },
   { concern: "Hot downtown cell backs up one Flink task", solution: "Salt the hot cell by driver id or request id, then merge the partial counts in a second stage" },
 ];
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `Topic: driver-locations
   Partitions: 128
@@ -536,10 +533,6 @@ Recovery:
             <h4>Event Bus Design (Kafka)</h4>
             <p>Both input topics use the same zone key so demand and supply for a zone land in the same Flink task.</p>
             <CodeBlock language="text" code={kafkaEventDesign} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

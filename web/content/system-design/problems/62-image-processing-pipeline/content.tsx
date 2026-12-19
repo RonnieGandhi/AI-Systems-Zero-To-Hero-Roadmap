@@ -1,7 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -70,7 +69,6 @@ Sync path: presigned PUT ACK < 200ms; return image_id immediately
 Async path: 5 pre-gen variants + CDN redirect on read; workers idempotent by image_id
 DLQ: image-processing-dlq after 3 retries. Alert when consumer lag > 120s`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "62-image-processing-pipeline",
   quickCard: {
@@ -281,10 +279,6 @@ DLQ: after 3 retries → human review queue for corrupt uploads`} />
           <section>
             <h3>Get Processed Image</h3>
             <CodeBlock language="http" code={getImageExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

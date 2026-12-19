@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -23,8 +22,6 @@ const ftRows = [
   { concern: "Primary region signing outage", solution: "The standby region's signing key is already published in the JWKS, so the promoted standby can sign at once without a JWKS change or a gateway cache refresh" },
   { concern: "Signing key compromise", solution: "The compromised key is removed from the JWKS at once and the removal is pushed to every gateway, so forged tokens fail verification. It is never kept as verify-only" },
 ];
-
-const commonApiErrors = buildApiErrors(["auth"], []);
 
 const kafkaEventDesign = `Topic: auth-events
   Partitions: 64
@@ -534,10 +531,6 @@ GET /api/v1/auth/sessions
 403 Forbidden: insufficient scope or suspended account
 429 Too Many Requests: login brute-force (over 5 failed attempts in 15 min)
 503 Service Unavailable: auth DB failover in progress (retry with backoff)`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

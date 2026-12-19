@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Total bikes", calculation: "Given", value: "50,000" },
@@ -107,8 +106,6 @@ const clickhouseSchema = `CREATE TABLE trip_analytics (
 ) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(started_at)
 ORDER BY (start_station, started_at);`;
-
-const commonApiErrors = buildApiErrors(["realtime"], []);
 
 const kafkaEventDesign = `Topic: trip-completed
   Partitions: 32
@@ -468,10 +465,6 @@ Rebalancing Service (every 5 min):
           <section><h3>Return a Bike</h3><CodeBlock language="http" code={returnApi} /></section>
           <section><h3>Get Nearby Stations</h3><CodeBlock language="http" code={nearbyStations} /></section>
           <section><h3>Reserve a Bike</h3><CodeBlock language="http" code={reserveBike} /></section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
 
         </div>
       ),

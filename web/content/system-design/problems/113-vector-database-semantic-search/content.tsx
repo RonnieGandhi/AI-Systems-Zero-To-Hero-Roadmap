@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, hnswIndexAscii, filteredAnnAscii } from "./ascii";
@@ -259,8 +258,6 @@ export interface VectorDatabaseService {
   createNamespace(request: CreateNamespaceRequest): Promise<void>,
   deleteNamespace(namespaceId: NamespaceId): Promise<{ accepted: boolean; jobId: string }>;
 }
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "113-vector-database-semantic-search",
@@ -785,10 +782,6 @@ Response: 202 Accepted
   "job_id": "namespace_delete_5678"
 }`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

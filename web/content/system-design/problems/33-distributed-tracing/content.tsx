@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -242,8 +241,6 @@ Ingestion Pipeline:
   Dedupe key: (trace_id, span_id) so retried deliveries do not create duplicate spans
   Dead Letter Queue: spans-raw-dlq after 3 delivery retries
   Alerting: Trigger warning when consumer lag exceeds 60 seconds`;
-
-const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "33-distributed-tracing",
@@ -650,13 +647,6 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
             <CodeBlock language="http" code={serviceDepCode} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standard error codes returned across the ingestion and query boundaries during rate limiting, malformed payloads, or query timeouts.
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

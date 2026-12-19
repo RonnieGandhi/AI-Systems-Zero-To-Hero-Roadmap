@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, stateGraphAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const supervisorSystemPrompt = `System: You are the supervisor router for a multi-agent workflow.
 You read the shared graph state and decide which specialized worker runs next.
@@ -171,14 +170,6 @@ const capacityRows = [
   { metric: "Concurrency-derived message bus rate", calculation: "10K runs x 3 events/node x 12 nodes ÷ 60 min", value: "~6K events/min if peak runs average 1h" },
   { metric: "Daily-volume message bus rate", calculation: "500K runs/day x 3 events/node x 12 nodes ÷ 1,440 min", value: "~12.5K events/min average" },
 ];
-
-const commonApiErrors = buildApiErrors(
-  ["realtime", "queue"],
-  [
-    "402 Payment Required: requested run budget exceeds the tenant allowance, so increase the permitted budget or abort. Running workflows terminate with budget_exhausted when their runtime budget is exhausted.",
-    "412 Precondition Failed: requested run mutation conflicts with a WAITING_HITL state, so use the HitL approval or rejection endpoint",
-  ],
-);
 
 export const content: ProblemContent = {
   slug: "115-multi-agent-orchestration-platform",
@@ -667,10 +658,6 @@ Response: 200 OK
   "resumed_at": "2026-07-01T14:22:01Z"
 }`}
             />
-          </section>
-          <section>
-            <h3>Common API Errors</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

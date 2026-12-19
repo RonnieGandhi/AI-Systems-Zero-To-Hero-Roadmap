@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -366,8 +365,6 @@ export function upcastOrderCreated(event: StoredEventV1): StoredEventV2 {
     },
   };
 }`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "34-event-sourcing-system",
@@ -740,13 +737,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={readApiCode} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized HTTP error representations for version conflicts, invariant rejections, and missing aggregates:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

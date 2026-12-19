@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, processingPipelineAscii, rssDistributionAscii } from "./ascii";
@@ -198,7 +197,6 @@ Topic: download-events for compliance filters in dynamic ad insertion
 Sync path: upload ACK and episode status set to processing, with asynchronous publishing
 DLQ: episode-uploaded-dlq after 3 retries`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "64-podcast-delivery-platform",
   quickCard: {
@@ -461,10 +459,6 @@ Ad Impression Tracking:
           <section>
             <h3>Get RSS XML (Aggregator facing)</h3>
             <CodeBlock language="xml" code={rssExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

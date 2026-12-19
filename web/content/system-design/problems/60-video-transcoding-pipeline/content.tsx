@@ -1,7 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -46,7 +45,6 @@ Async path: workers pull segment jobs from the CPU/GPU pools, idempotent by segm
 Lag alert: orchestrator consumer lag > 300s pages on-call and scales the orchestrator workers
 Pool autoscaling: transcode queue depth in Redis, not Kafka lag, drives the CPU and GPU pools`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "60-video-transcoding-pipeline",
   quickCard: {
@@ -479,10 +477,6 @@ Response: 200 OK
 { "from_step": "transcode" }
 Response: 200 OK
 { "status": "retrying", "retry_from": "transcode" }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

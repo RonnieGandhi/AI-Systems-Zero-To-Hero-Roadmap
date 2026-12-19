@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -52,7 +51,6 @@ Async path: trail history, alerts, and analytics never block GPS ingest
 DLQ: vehicle-locations-dlq after 3 retries, with an alert when consumer lag > 60s
 Recovery: rewind location-processor to 5 minutes back (the key TTL) and replay Kafka to rebuild Redis latest state after cache loss`;
 
-const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "58-realtime-vehicle-tracking",
   quickCard: {
@@ -529,10 +527,6 @@ Response: 200 OK
   "offline": 300,
   "alerts_active": 12
 }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

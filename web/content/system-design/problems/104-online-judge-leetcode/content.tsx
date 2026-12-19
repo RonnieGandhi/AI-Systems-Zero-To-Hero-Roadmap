@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, executionEngineAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Daily Active Users (DAU)", calculation: "Given", value: "1M" },
@@ -185,8 +184,6 @@ const resultEventExample = `{
   "runtime_ms": 45,
   "memory_kb": 14200
 }`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "104-online-judge-leetcode",
@@ -536,10 +533,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Stream Submission Status (SSE)</h3>
             <CodeBlock language="http" code={sseExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

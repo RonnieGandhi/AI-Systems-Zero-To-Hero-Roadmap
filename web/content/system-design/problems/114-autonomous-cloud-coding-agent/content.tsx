@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, reactLoopAscii, snapshotAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const agentSystemPrompt = `System: You are an autonomous software engineering agent.
@@ -433,8 +432,6 @@ const capacityRows = [
   { metric: "Core event log writes / sec", calculation: "20K x 0.5 turn/min x 3 events", value: "~500 events/s" },
   { metric: "Snapshot storage / month", calculation: "30K new paused session snapshots/month x 2 GB", value: "~60 TB new snapshot footprint/month before deduplication and garbage collection, assuming one retained snapshot per newly paused session" },
 ];
-
-const commonApiErrors = buildApiErrors(["realtime"], []);
 
 export const content: ProblemContent = {
   slug: "114-autonomous-cloud-coding-agent",

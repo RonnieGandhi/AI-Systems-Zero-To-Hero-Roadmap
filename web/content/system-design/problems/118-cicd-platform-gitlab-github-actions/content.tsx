@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, pipelineDagAscii, runnerLifecycleAscii } from "./ascii";
 
@@ -142,14 +141,6 @@ Global coordinator (every 1s, driven by the active tenant set rather than a scan
   6. Reconcile Redis running counters against authoritative PostgreSQL job states after failover
 
 Starvation: if job.wait_time > 2h and priority=P2: promote to P1`;
-
-const commonApiErrors = buildApiErrors(["queue"], [
-  "403 Forbidden: pipeline blocked: fork from untrusted contributor or branch protection violation",
-  "429 Too Many Requests: tenant concurrency or queue quota exceeded",
-  "409 Conflict: job attempt is stale, already claimed, or no longer owns the execution lease, or the same idempotency key was reused with a different request",
-  "410 Gone: the pipeline run has been cancelled or the requested resource is no longer available",
-  "422 Unprocessable Entity: invalid pipeline YAML: cyclic needs dependency detected",
-]);
 
 export const content: ProblemContent = {
   slug: "118-cicd-platform-gitlab-github-actions",
@@ -884,10 +875,6 @@ X-Git-Signature: sha256=<hmac>
 Response: 202 Accepted
 { "pipeline_id": "pipe_uuid", "jobs_created": 8 }`}
             />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

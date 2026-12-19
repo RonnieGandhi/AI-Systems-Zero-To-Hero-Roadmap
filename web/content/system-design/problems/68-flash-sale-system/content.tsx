@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -336,8 +335,6 @@ type SaleStatusResponse = {
   status: "scheduled" | "active" | "ended" | "cancelled";
   items: SaleStatusItem[];
 };`;
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `topic: flash-order-events
 partitions: 64
@@ -690,11 +687,6 @@ export const content: ProblemContent = {
             <h3>Get Sale Status</h3>
             <p>Clients can poll this endpoint or receive equivalent updates over WebSockets to display live stock remaining and event status. The response maps to <code>SaleStatusResponse</code>.</p>
             <CodeBlock language="http" code={saleStatusApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Structured error representations for rejected admissions, rate limits, and sold-out states. For the authorization step itself, see the <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> design.</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

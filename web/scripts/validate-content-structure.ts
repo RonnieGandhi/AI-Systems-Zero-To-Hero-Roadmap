@@ -10,13 +10,6 @@ import { findMojibake } from "./encoding-fix-lib";
 const ROOT = process.cwd();
 const PROBLEMS_DIR = path.join(ROOT, "content/system-design/problems");
 
-const SKIP_API_ERROR_CHECK = new Set([
-  "02-api-rate-limiter",
-  "16-distributed-stream-processing",
-  "31-distributed-worker-queue",
-  "32-distributed-message-broker",
-]);
-
 function main() {
   const dirs = fs
     .readdirSync(PROBLEMS_DIR)
@@ -61,15 +54,6 @@ function main() {
       }
     }
 
-    if (
-      content.includes('type: "api-design"') &&
-      !content.includes("buildApiErrorsForProblem") &&
-      !content.includes("commonApiErrors") &&
-      !content.includes("Common Error") &&
-      !SKIP_API_ERROR_CHECK.has(dir)
-    ) {
-      warnings.push(`${dir}: API section missing error response documentation`);
-    }
   }
 
   if (errors.length > 0) {

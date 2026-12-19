@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -123,7 +122,6 @@ POST   /api/messages/{id}/forward                  -> Forward with attachment re
 GET    /api/threads/{thread_id}                    -> Retrieve a complete conversation
 GET    /api/messages/search?q=from:alice+subject:meeting  -> Search through the inverted index`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "93-email-service-gmail",
   quickCard: {
@@ -351,10 +349,6 @@ export const content: ProblemContent = {
             <h3>Mailbox and Message API Endpoints</h3>
             <p>Our own clients use REST over HTTPS, while other mail servers use SMTP and desktop clients may use IMAP. Sending requires an <code>Idempotency-Key</code> header, so a retried request after a timeout cannot send the same message twice. List endpoints use cursor pagination, because an offset would shift as new mail arrives at the top.</p>
             <CodeBlock language="http" code={emailApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="json" code={commonApiErrors} />
           </section>
         </div>
       ),

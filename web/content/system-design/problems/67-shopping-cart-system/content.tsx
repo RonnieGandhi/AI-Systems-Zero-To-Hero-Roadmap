@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -175,8 +174,6 @@ Consumer groups:
 Sync path: cart CRUD in Redis executes in under 5 ms; cart service publishes event asynchronously.
 Async path: abandonment emails and analytics processing never block the add-to-cart request.
 DLQ: cart-events-dlq, alerting when abandonment consumer lag exceeds 300 seconds.`;
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "67-shopping-cart-system",
@@ -428,11 +425,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={removeItemApi} />
             <h4>Merge Guest Cart</h4>
             <CodeBlock language="http" code={mergeCartApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>The cart service surfaces structured client error payloads for malformed items, expired sessions, and validation failures.</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import {
@@ -224,8 +223,6 @@ const kafkaEventPayload = `{
   "content_hash": "sha256:...",
   "crawled_at": "2026-03-13T10:00:00Z"
 }`;
-
-const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "12-search-engine",
@@ -637,10 +634,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Execute Search Query Endpoint</h3>
             <CodeBlock language="http" code={searchApiExample} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

@@ -1,7 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -279,8 +278,6 @@ Consumers: every search server reads the topic with its OWN consumer group, "ind
 
 Sync path: owner saves the listing, MySQL commits, the owner gets 200 OK
 Async path: Debezium publishes the change, each server updates its in-memory index. Typical lag is about 2 s, SLO under 30 s.`;
-
-const commonApiErrors = buildApiErrors(["search", "realtime"], []);
 
 export const content: ProblemContent = {
   slug: "20-proximity-server",
@@ -751,10 +748,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Nearby Friends (Real Time Variant)</h3>
             <CodeBlock language="text" code={nearbyFriendsWS} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

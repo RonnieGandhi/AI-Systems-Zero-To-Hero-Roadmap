@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Share events / day", calculation: "Given (assumption)", value: "1B" },
@@ -388,7 +387,6 @@ recommended_hybrid:
   scoring_worker: "Flink recomputes decay-weighted scores for the pane candidates every 60 seconds as the sum over the last 288 panes of pane_count * exp(-lambda * pane_age)"
   serving_tier: "A separate trending ZSET per context is served via ZREVRANGE for sub-50ms reads"`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "44-top-k-shared-articles",
   variantOf: { slug: "14-top-k-rankings", baseTitle: "Design Top K Rankings System (App Store / Amazon Bestsellers)", relation: "variant", same: "Both fold a high-volume event stream through Kafka and Flink into precomputed Redis sorted sets, so top-K reads never sort at query time.", changes: ["Per pane Space-Saving summaries of 1,000 candidates are the main counter, where the base pairs a Count-Min Sketch with a size-K heap.", "Fixed 5 minute panes are summed into 1h, 24h, 7d and 30d windows, which avoids the cliff effect of tumbling windows.", "Share URLs are canonicalized by dropping utm_* and fbclid then hashing, so one article is not split across counter keys.", "A viral article hammers one key, so updates coalesce for 1 second and sustained hot spots shard the counter across 8 sub-keys."] },
@@ -788,13 +786,6 @@ export const content: ProblemContent = {
               Ingests an article share event asynchronously into the streaming pipeline, validating the payload and returning an HTTP 202 acknowledgment.
             </p>
             <CodeBlock language="http" code={submitShareApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standard error codes returned across the ingestion and leaderboard read endpoints.
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

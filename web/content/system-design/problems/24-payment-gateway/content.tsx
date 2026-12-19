@@ -1,7 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, stateMachineAscii } from "./ascii";
 
@@ -324,7 +323,6 @@ const kafkaTopicsYaml = `topics:
   settlement-events:
     purpose: Streams captured transactions to the daily settlement aggregation pipeline`;
 
-const commonApiErrors = buildApiErrors(["payment"], []);
 export const content: ProblemContent = {
   slug: "24-payment-gateway",
   quickCard: {
@@ -725,11 +723,6 @@ export const content: ProblemContent = {
             <h3>Webhook</h3>
             <p>Delivers signed event notifications to merchant webhooks for payment authorization, capture, failure, refund, settlement, and void events.</p>
             <CodeBlock language="http" code={webhookHttp} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Standardized error responses returned across payment creation, authorization, and network failure modes.</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

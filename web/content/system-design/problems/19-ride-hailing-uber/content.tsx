@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, tripStateAscii } from "./ascii";
@@ -75,7 +74,6 @@ reliability:
   event_delivery: "At-least-once delivery with idempotent consumers"
   outbox: "Prevents the PostgreSQL to Kafka dual-write gap for trip state events"`;
 
-const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "19-ride-hailing-uber",
   quickCard: {
@@ -492,10 +490,6 @@ export interface LocationUpdate {
           <section>
             <h3>Get Ride Status</h3>
             <CodeBlock language="http" code={"GET /api/v1/rides/trip_4b2190e HTTP/1.1\n\n// HTTP/1.1 200 OK\n{\n  \"trip_id\": \"trip_4b2190e\",\n  \"status\": \"in_trip\",\n  \"driver\": {\n    \"driver_id\": \"drv_9821a\",\n    \"name\": \"Sarah T.\",\n    \"vehicle\": \"Silver Toyota Prius (7XYZ123)\",\n    \"rating\": 4.92,\n    \"current_location\": {\n      \"lat\": 37.7780,\n      \"lng\": -122.4150\n    }\n  },\n  \"pickup\": {\n    \"lat\": 37.7749,\n    \"lng\": -122.4194\n  },\n  \"dropoff\": {\n    \"lat\": 37.7849,\n    \"lng\": -122.4094\n  },\n  \"eta_to_dropoff\": \"12 min\"\n}"} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

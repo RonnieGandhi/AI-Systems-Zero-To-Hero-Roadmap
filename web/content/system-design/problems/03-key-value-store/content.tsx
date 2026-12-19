@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, sstableLayout } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Total logical data", calculation: "Given", value: "1 PB" },
@@ -84,8 +83,6 @@ const consistencyRows = [
   { config: "W=3, R=1", behavior: "Fast low-latency reads with durable synchronous writes", useCase: "Write-rarely, read-frequently reference data" },
   { config: "W=1, R=3", behavior: "Fast writes with heavyweight quorum reads", useCase: "High-volume logging and audit trails requiring verified reads" },
 ];
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "03-key-value-store",
@@ -574,10 +571,6 @@ export const content: ProblemContent = {
             <CodeBlock language="typescript" code={internalApiExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

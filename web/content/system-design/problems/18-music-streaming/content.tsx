@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, playbackRoyaltyAscii, rangeRequestsAscii } from "./ascii";
@@ -647,7 +646,6 @@ device_handoff_reconciliation:
   scenario: "User starts listening on smartphone and transfers stream to laptop via Spotify Connect"
   resolution: "The playback session_id and the play start timestamp travel with the handoff, so reports from the phone and the laptop share one play key. Flink sums their durations, counts one stream once the total reaches 30 seconds, and never double counts"`;
 
-const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "18-music-streaming",
   quickCard: {
@@ -1176,11 +1174,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={rankingsHistoryExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Standardized error payloads returned during authentication or queue processing faults:</p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

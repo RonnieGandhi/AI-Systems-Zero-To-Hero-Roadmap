@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -70,14 +69,6 @@ Compared to application-level Raft (etcd, Consul):
   - Both Raft deployments: single leader per term, majority quorum, linearizable writes
 
 This problem designs consensus primitives. Kafka is an example consumer of Raft, not a user-facing event bus here`;
-
-const commonApiErrors = buildApiErrors(
-  [],
-  [
-    "307 Temporary Redirect: this node is a follower, retry the same request against the leader address in the Location header",
-    "503 Service Unavailable: no leader is elected or a quorum is unreachable, retry with backoff until an election completes",
-  ],
-);
 
 export const content: ProblemContent = {
   slug: "84-distributed-consensus-raft-paxos",
@@ -546,10 +537,6 @@ DELETE /api/kv/{key}              Delete key
 GET    /api/cluster/status        Cluster health, leader info
 POST   /api/cluster/add_node      Add node (membership change)
 POST   /api/cluster/remove_node   Remove node`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

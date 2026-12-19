@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "DAU", calculation: "Given (product assumption)", value: "500M" },
@@ -612,7 +611,6 @@ architectural_distinction_from_home_feed:
   explore_feed: "Optimizes for network expansion and organic creator discovery"
   novelty_bias: "Explore utilizes elevated novelty weights to prevent echo chambers"`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "09-instagram",
   quickCard: {
@@ -1276,13 +1274,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={likeCommentExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized HTTP error envelopes across media validation, rate limiting, and authorization gates:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

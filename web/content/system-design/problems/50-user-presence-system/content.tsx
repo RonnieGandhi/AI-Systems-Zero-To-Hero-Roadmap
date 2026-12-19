@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -230,7 +229,6 @@ end
 
 return {next_status, tostring(revision)}`;
 
-const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "50-user-presence-system",
   quickCard: {
@@ -621,13 +619,6 @@ export const content: ProblemContent = {
             <CodeBlock language="json" code={subscribeExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized error responses returned across HTTP endpoints and WebSocket connection handshakes.
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

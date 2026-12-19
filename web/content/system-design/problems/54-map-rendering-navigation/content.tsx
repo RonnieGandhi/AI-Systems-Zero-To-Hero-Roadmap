@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -112,8 +111,6 @@ Consumer groups:
 
 Read path: Routing Service reads Redis segment speeds for real-time edge weights.
 DLQ: traffic-telemetry-dlq, alerting when Flink lag exceeds 90 seconds.`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "54-map-rendering-navigation",
@@ -473,11 +470,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={geocodeCode} />
             <h4>Get Route Path</h4>
             <CodeBlock language="http" code={getRouteCode} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>Structured error responses for unroutable origin-destination pairs, invalid bounding boxes, and rate limiting.</p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

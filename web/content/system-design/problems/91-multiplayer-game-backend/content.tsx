@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -47,7 +46,6 @@ Topic: anti-cheat-reports
 
 The 30 ticks/sec game path stays on UDP. Kafka carries only durable post-match and meta-game side effects.`;
 
-const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "91-multiplayer-game-backend",
   quickCard: {
@@ -390,10 +388,6 @@ POST /api/lobbies/{id}/start
 # Profile and Leaderboards
 GET /api/players/{id}/stats
 GET /api/leaderboard?season=s12&page=1  # rank is read from the Redis sorted set, see the Leaderboard System`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="json" code={commonApiErrors} />
           </section>
         </div>
       ),

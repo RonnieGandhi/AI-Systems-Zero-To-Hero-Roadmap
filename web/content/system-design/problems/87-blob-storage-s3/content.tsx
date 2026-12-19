@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -51,7 +50,6 @@ Publication rule:
   If metadata commits but Kafka is temporarily unavailable, the durable event record is retried
   Object visibility does not depend on a one-shot Kafka publish succeeding`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "87-blob-storage-s3",
   quickCard: {
@@ -375,10 +373,6 @@ interface PresignResponse {
   expiresAt: string;
 }`} />
             <p>The signed request carries only the permissions and constraints needed for the transfer. The data plane validates the signature, expiry, bucket, key, and any declared content constraints before accepting the request.</p>
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -32,8 +31,6 @@ const ftRows = [
   { concern: "Reviewer crashes mid-case", solution: "Popping a case from Redis takes a 15-minute lease. A reaper returns expired leases to the queue, so no case is lost" },
   { concern: "Poison message or failing consumer", solution: "After 3 failed attempts a message goes to a dead letter queue and its item falls to human review, never to allow" },
 ];
-
-const commonApiErrors = buildApiErrors(["queue"], []);
 
 const kafkaEventDesign = `Request topics, one per modality so each pipeline scales on its own:
   moderation-text    64 partitions, key content_id
@@ -542,10 +539,6 @@ POST /api/v1/moderation/appeal
   "reason": "This is a news quote, not hate speech" }
 202 Accepted
 { "appeal_id": "app-uuid", "status": "under_review" }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

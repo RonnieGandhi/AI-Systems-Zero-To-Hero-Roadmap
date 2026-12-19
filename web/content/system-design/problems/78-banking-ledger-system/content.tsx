@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -25,8 +24,6 @@ const ftRows = [
   { concern: "Immutability violation", solution: "No UPDATE or DELETE permissions on ledger_entries, because the posting database user has INSERT-only privilege on that table" },
   { concern: "Regulatory audit", solution: "7-year retention in partitioned tables, with older partitions moved to cold storage" },
 ];
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `Topic: ledger-events
   Partitions: 128
@@ -538,10 +535,6 @@ GET /api/v1/accounts/{account_id}/statement?from=2026-03-01&to=2026-03-14 HTTP/1
 
 HTTP/1.1 200 OK
 { "entries": [...], "opening_balance": 2950.00, "closing_balance": 2450.00 }`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

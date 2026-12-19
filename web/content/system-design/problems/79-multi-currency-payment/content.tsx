@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Supported currencies", calculation: "Given", value: "150+" },
@@ -205,8 +204,6 @@ Per-PSP circuit breaker: when it opens, route to the next PSP in the ranking.
 A timeout is UNKNOWN, not failed: poll the PSP before retrying anywhere else.
 
 Benefits: higher approval rates, lower fees, fewer chargebacks`;
-
-const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `Topic: payment-events
   Partitions: 24
@@ -556,10 +553,6 @@ export const content: ProblemContent = {
           <section>
             <p>The client never sends a rate. It asks for a quote, exchanges the quote for a lock, and pays against the lock, so the server controls every figure that moves money.</p>
             <CodeBlock language="http" code={fxApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

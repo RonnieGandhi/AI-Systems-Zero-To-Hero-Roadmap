@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, gslbDiagram, connTable } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -493,7 +492,6 @@ Each microservice container pod runs a dedicated Envoy sidecar handling:
 5. Mutual TLS (mTLS) authentication and encryption between services
 6. Distributed tracing, metrics export, and access logging`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "30-load-balancer",
   quickCard: {
@@ -979,10 +977,6 @@ export const content: ProblemContent = {
           <section>
             <h3>Load Balancer Configuration HTTP Endpoints</h3>
             <CodeBlock language="http" code={lbConfigApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

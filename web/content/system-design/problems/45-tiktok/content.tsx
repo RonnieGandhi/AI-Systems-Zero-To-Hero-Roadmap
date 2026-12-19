@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -738,7 +737,6 @@ const moderationGateTradeoffYaml = `content_moderation_gate_comparison:
       - "Post publish reporting thresholds are scenario policy: more than 10 flags deprioritizes media and more than 50 flags suppresses media"
     verdict: "Recommended for this scale, balancing rapid creator feedback with layered safety gates"`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "45-tiktok",
   quickCard: {
@@ -1126,13 +1124,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={uploadVideoApi} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standardized API error responses across the video platform.
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
 
           <section>
             <h3>Mutation Safety and Abuse Controls</h3>

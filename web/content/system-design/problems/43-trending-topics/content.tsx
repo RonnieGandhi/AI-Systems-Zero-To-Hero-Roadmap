@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -585,8 +584,6 @@ With Entity Resolution:
   3. Localized Display: The serving layer displays the user's localized text variant while reporting
      the aggregated global volume (for example, displaying "2.3M posts").`;
 
-const commonApiErrors = buildApiErrors(["search"], []);
-
 export const content: ProblemContent = {
   slug: "43-trending-topics",
   variantOf: { slug: "14-top-k-rankings", baseTitle: "Design Top K Rankings System (App Store / Amazon Bestsellers)", relation: "variant", same: "Both stream events through Kafka and Flink with a Count-Min Sketch, then publish a precomputed top-K per board to Redis sorted sets for reads under 50 ms.", changes: ["Ranking is by velocity over a seasonal baseline, not a raw metric count, so a surprise spike beats a steady high-volume topic.", "A weekly Spark job builds day-of-week and hour baselines from the prior 4 weeks, where the base runs an hourly exact-count reconciliation.", "The sketch counts every topic, and only about 10,000 promoted heavy-hitter candidates get exact counters.", "A surge such as the Super Bowl lands on one partition, so hot topics are salted and partial counts merged in a second Flink stage."] },
@@ -980,13 +977,6 @@ export const content: ProblemContent = {
               Provides detailed acceleration and baseline metrics for a specific topic. Counts are measured over the requested window, which defaults to 5 minutes, and are intended for auditing trend calculations.
             </p>
             <CodeBlock language="http" code={getTopicVelocityApi} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <p>
-              Standard error responses follow platform conventions for validation failures, missing parameters, and rate limiting.
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

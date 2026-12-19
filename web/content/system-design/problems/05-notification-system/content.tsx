@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product assumption", value: "100M" },
@@ -257,8 +256,6 @@ Consumer groups (per channel pipeline):
 
 Synchronous Hot Path: Validate request -> Redis deduplication on request_id -> Enqueue to channel topics -> Return 202 Accepted
 Asynchronous Delivery Path: Channel worker pools deliver to providers -> Delivery Tracker processes provider webhooks`;
-
-const commonApiErrors = buildApiErrors(["queue"], []);
 
 export const content: ProblemContent = {
   slug: "05-notification-system",
@@ -703,10 +700,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={getHistoryHttpExample} />
           </section>
 
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

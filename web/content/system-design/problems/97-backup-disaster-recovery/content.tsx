@@ -3,7 +3,6 @@ import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Total production data", calculation: "Given, assumed split Tier 1 25 TB, Tier 2 175 TB, Tier 3 300 TB", value: "500 TB" },
@@ -170,7 +169,6 @@ When active-passive is better:
   - Complex transactions spanning multiple entities
   - Write-heavy workloads
   - Simpler operations`;
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "97-backup-disaster-recovery",
   quickCard: {
@@ -407,10 +405,6 @@ GET  /api/backups/{id}/status    -> Backup job status
 POST /api/restore                -> Initiate restore {backup_id, target, restore_point}
 POST /api/dr/failover            -> Initiate DR failover (manual trigger)
 GET  /api/dr/status              -> DR region health, replication lag`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

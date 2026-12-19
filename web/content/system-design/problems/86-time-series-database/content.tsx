@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -49,7 +48,6 @@ const kafkaEventDesign = `topics:
 const kafkaWritePath = `HTTP ingest -> local WAL -> batch to metrics-raw -> ingester assigns shard
 The hot path returns 204 once the WAL fsync completes, and Kafka decouples bursts from storage nodes`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "86-time-series-database",
   quickCard: {
@@ -462,10 +460,6 @@ http_requests_total{method="GET", path="/api", status="200"} 15234 1710410700
 POST /api/v1/admin/downsample  # configure downsampling rules
 GET  /api/v1/admin/status      # storage node health, disk usage
 POST /api/v1/admin/compact     # trigger manual compaction`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
 
         </div>

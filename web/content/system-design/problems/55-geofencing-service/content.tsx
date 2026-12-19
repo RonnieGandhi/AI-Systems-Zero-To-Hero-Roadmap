@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Active geofences", calculation: "Given (assumption documented in value)", value: "100M" },
@@ -100,7 +99,6 @@ Sync path: POST /location → Kafka location-updates → 202 (never block on eva
 Point-in-polygon query path: Geofence Query Service uses in-memory spatial index
 DLQ: location-updates-dlq; alert when evaluator lag > 30s`;
 
-const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "55-geofencing-service",
   quickCard: {
@@ -455,10 +453,6 @@ GPS Jitter handling: Hysteresis buffer
           <section><h3>Batch Location Update</h3><CodeBlock language="http" code={batchLocation} /></section>
           <section><h3>Get Geofence Events</h3><CodeBlock language="http" code={getEvents} /></section>
           <section><h3>Query Active Devices</h3><CodeBlock language="http" code={activeDevices} /></section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
 
         </div>
       ),

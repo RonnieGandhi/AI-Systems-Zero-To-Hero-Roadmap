@@ -2,7 +2,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ingestionAscii, retrievalAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import Link from "@/components/link";
 
 const promptTemplate = `System: You are an expert Q&A system.
@@ -107,8 +106,6 @@ Online evaluation (production):
   - Latency: retrieval p99, rerank p99, end to end p99
 
 Regression gate: block deployment if Recall@10 drops > 2% or faithfulness falls below the 85% release floor on the golden evaluation set, whereas the online faithfulness target remains > 90%.`;
-
-const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "111-document-qa-platform-rag",

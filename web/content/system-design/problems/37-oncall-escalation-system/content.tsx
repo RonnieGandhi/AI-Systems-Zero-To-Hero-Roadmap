@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -502,15 +501,6 @@ Response: 200 OK
   "schedule_version": 42,
   "coverage_status": "covered"
 }`;
-
-const commonApiErrors = buildApiErrors([], [
-  "401 Unauthorized: webhook signature, integration token, or authentication credentials are invalid",
-  "404 Not Found: requested alert_id, team_id, or schedule_id does not exist",
-  "409 Conflict: alert state, expected version, or schedule override is stale because another operation changed it first",
-  "422 Unprocessable Entity: invalid escalation policy level, schedule interval, or unsupported notification channel configuration",
-  "429 Too Many Requests: source or responder has exceeded the configured ingestion or notification rate limit",
-  "503 Service Unavailable: a required scheduling, queue, or database dependency is temporarily unavailable. Previously accepted alerts remain durable while downstream provider failures are retried asynchronously"
-]);
 
 const databaseSchemaCode = `-- Authoritative alert and incident state
 CREATE TABLE alerts (
@@ -1262,13 +1252,6 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={scheduleApiCode} />
           </section>
 
-          <section>
-            <h3>Standard HTTP Error Responses</h3>
-            <p>
-              Standardized HTTP error responses communicate validation failures, authentication issues, and optimistic locking race conditions:
-            </p>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
         </div>
       ),
     },

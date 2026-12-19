@@ -1,6 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -56,7 +55,6 @@ Admin edit path:
     if the snapshot env_version is below the event env_version (guards a stale cache refill), then pushes it over SSE
   SDKs that missed the push poll every 30 s with last_seen_version`;
 
-const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "89-feature-flag-system",
   quickCard: {
@@ -441,10 +439,6 @@ POST   /api/flags/{key}/schedule   Schedule future enable or disable
 GET    /api/sdk/flags?env=prod     Full snapshot for the key's project, ETag = env_version
 GET    /api/sdk/stream?env=prod    SSE stream of snapshots, accepts last_seen_version
 POST   /api/sdk/evaluate           Results-only evaluation for browser and mobile clients`} />
-          </section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),

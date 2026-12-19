@@ -3,7 +3,6 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "ETA requests / sec", calculation: "From ETA requests / day ÷ 86400 (+ peak factor in value)", value: "500K peak" },
@@ -96,7 +95,6 @@ Sync path (GET /eta): route engine + Redis traffic lookup + ML correction → re
 Async path: GPS never blocks ETA reads; Flink lag > 60s → degrade to historical speeds
 DLQ: gps-traces-dlq after 3 retries; alert when consumer lag > 60s`;
 
-const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "57-eta-calculation-service",
   quickCard: {
@@ -441,10 +439,6 @@ Refinement: After narrowing to top 3, compute exact ETA with full route + traffi
           <section><h3>Batch ETA</h3><CodeBlock language="http" code={batchEta} /></section>
           <section><h3>ETA Matrix</h3><CodeBlock language="http" code={etaMatrix} /></section>
           <section><h3>Live ETA Update (WebSocket)</h3><CodeBlock language="json" code={etaWs} /></section>
-          <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
-          </section>
 
         </div>
       ),

@@ -5689,6 +5689,7 @@ ul.minute-cut-list li::before,
 .problem-content-layout .content-formula-row {
   display: grid;
   grid-template-columns: minmax(8rem, 0.35fr) minmax(0, 1fr);
+  align-items: baseline;
   gap: 0.25rem 1.5rem;
   padding: 0.55rem 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%);
@@ -5699,20 +5700,48 @@ ul.minute-cut-list li::before,
 }
 
 .problem-content-layout .content-formula-label {
-  font-family: var(--font-sora), sans-serif;
-  font-size: 0.9rem;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
   font-weight: 650;
   color: var(--fg);
 }
 
+.problem-content-layout .content-formula-expression {
+  min-width: 0;
+  max-width: 100%;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+
 .problem-content-layout .content-formula-expression .content-formula-display {
   margin: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: left;
+}
+
+.problem-content-layout .content-formula-expression .katex-display {
+  margin: 0;
+  text-align: left;
+}
+
+.problem-content-layout .content-formula-expression .katex-display > .katex {
+  text-align: left;
 }
 
 .problem-content-layout .content-formula-note {
   grid-column: 2;
   color: var(--muted);
-  font-size: 0.9em;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
 }
 
 .problem-content-layout .content-prose-block {

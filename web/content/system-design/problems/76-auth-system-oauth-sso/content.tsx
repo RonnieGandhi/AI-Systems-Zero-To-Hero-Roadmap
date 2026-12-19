@@ -83,7 +83,7 @@ export const content: ProblemContent = {
       arch50:
         "Add refresh token rotation with reuse detection, the Redis blocklist keyed by jti, and monthly JWKS key rotation with a verify-only overlap. Show that you know routine rotation and key compromise are different procedures, and quantify the Argon2id cost on the login path.",
       arch75:
-        "For staff level, cover SSO with OIDC plus a SAML bridge, RBAC in JWT claims versus ABAC at the service, MFA step-up, the revocation blast radius, and why validation is active in every region while login, refresh and signing are active-passive.",
+        "For staff level, cover SSO with OIDC plus a SAML bridge, RBAC in JWT claims vs ABAC at the service, MFA step-up, the revocation blast radius, and why validation is active in every region while login, refresh and signing are active-passive.",
     },
     preamble: {
       prompt:
@@ -111,7 +111,7 @@ export const content: ProblemContent = {
         "JWT issuance, gateway validation and JWKS key rotation",
         "Refresh token rotation with reuse detection",
         "Token revocation and the signing key compromise response",
-        "RBAC in token claims versus ABAC at the service",
+        "RBAC in token claims vs ABAC at the service",
         "Login hardening against brute force and credential stuffing",
         "SSO through OIDC with a SAML bridge for enterprise customers",
       ],
@@ -327,7 +327,7 @@ export const content: ProblemContent = {
           <p>Run this math before you size session storage. The ratio of logins to token validations tells you how much load stays on the auth service, and the user count drives credential store sharding.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            Three consequences follow from these numbers. First, token validation runs at 10 times the login rate (500K versus 50K per second), so validation must be stateless while login can afford a database round trip. Second, with 15 minute access tokens, 10K refreshes per second means about 9M sessions (10K × 900 seconds) are actively calling APIs in any 15 minute window, a small slice of the 500M sessions that stay signed in through their refresh tokens. Third, password hashing dominates login cost, because at about 200 ms per Argon2id hash, 50K password logins per second keep roughly 10,000 hashes in flight (50K × 0.2 s), which is about 640GB of RAM (10,000 × 64MB) in the worst case where every login uses a password. Each successful login and each refresh also mints a refresh token row, so the refresh table takes up to 60K inserts per second (50K + 10K).
+            Three consequences follow from these numbers. First, token validation runs at 10 times the login rate (500K vs 50K per second), so validation must be stateless while login can afford a database round trip. Second, with 15 minute access tokens, 10K refreshes per second means about 9M sessions (10K × 900 seconds) are actively calling APIs in any 15 minute window, a small slice of the 500M sessions that stay signed in through their refresh tokens. Third, password hashing dominates login cost, because at about 200 ms per Argon2id hash, 50K password logins per second keep roughly 10,000 hashes in flight (50K × 0.2 s), which is about 640GB of RAM (10,000 × 64MB) in the worst case where every login uses a password. Each successful login and each refresh also mints a refresh token row, so the refresh table takes up to 60K inserts per second (50K + 10K).
           </p>
         </>
       ),

@@ -53,7 +53,7 @@ export const content: ProblemContent = {
     decisions: [
       { choice: "Split at GOP boundaries into 10 second segments", why: "`ffmpeg -c copy` cuts at I-frames without re-encoding. 360 tasks of about 20 seconds finish in about 3 minutes on 40 workers." },
       { choice: "Temporal DAG orchestrator, not bare Kafka consumers", why: "Kafka cannot express DAG dependencies. Temporal adds per-step retries with backoff, persisted state and heartbeat timeouts." },
-      { choice: "H.264 on a CPU pool, H.265 and AV1 on a GPU pool", why: "Pools autoscale on queue depth and cost about 2 CPU-hours versus 0.5 GPU-hours per video. 20% of GPU is reserved for priority." },
+      { choice: "H.264 on a CPU pool, H.265 and AV1 on a GPU pool", why: "Pools autoscale on queue depth and cost about 2 CPU-hours vs 0.5 GPU-hours per video. 20% of GPU is reserved for priority." },
       { choice: "Deterministic S3 output path per video, segment and variant", why: "A retry overwrites the same object, so re-running a failed task yields identical output and no duplicates." },
     ],
     numbers: [
@@ -151,7 +151,7 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "How do you schedule GPU versus CPU workers?",
+        question: "How do you schedule GPU vs CPU workers?",
         answer:
           "Jobs are tagged by codec. H.264 runs on a CPU spot fleet at about 2 CPU-hours per 10 minute video, and H.265 and AV1 run on a GPU pool at about 0.5 GPU-hours. At 10,000 videos per hour x 12 variants the system receives 120K variant jobs per hour, so even a one hour backlog would hold about 120K of them, which is why autoscaling keys off queue depth rather than CPU utilization. Reserve 20% of GPU for the priority queue so premium creators never wait behind the long tail, and note that CPU spot saves about 70% compared with on-demand for batch backlog. The instance family matters because hardware AV1 encoding needs an Ada generation card such as the L4 (EC2 g6) or L40S (g6e), while the A10G in g5 can only decode AV1 and the A100 in p4d has no NVENC encoder at all.",
         level: "senior",

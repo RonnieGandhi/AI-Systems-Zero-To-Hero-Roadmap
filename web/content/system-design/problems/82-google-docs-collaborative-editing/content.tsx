@@ -75,7 +75,7 @@ export const content: ProblemContent = {
       arch50:
         "Add the sizing and the recovery path. 20M connections over 200 gateways, about 500 collaboration servers, a 50 MB/s op log, snapshots every 1,000 ops, cursors on a separate throttled channel, and failover by loading a snapshot and replaying the log tail.",
       arch75:
-        "Go to staff depth with shard-based ownership and epoch fencing, the OT worked example, the OT versus CRDT cost trade-off, a hot document at 200 editors, the home-region latency budget with its region-loss recovery point, and what breaks first at 10x.",
+        "Go to staff depth with shard-based ownership and epoch fencing, the OT worked example, the OT vs CRDT cost trade-off, a hot document at 200 editors, the home-region latency budget with its region-loss recovery point, and what breaks first at 10x.",
     },
     preamble: {
       prompt:
@@ -301,7 +301,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about convergence and about never losing an acknowledged edit. Call out OT versus CRDT early because it decides whether the design needs a single ordering authority.</p>
+          <p>Your interviewer will care most about convergence and about never losing an acknowledged edit. Call out OT vs CRDT early because it decides whether the design needs a single ordering authority.</p>
           <ul>
             <li><strong>Low latency</strong>: Local keystrokes are applied instantly. Remote changes are visible within 200 ms at p99 inside the home region</li>
             <li><strong>Consistency</strong>: All clients converge to the same document state. This is eventual convergence, not strong consistency, and it holds whenever the merge rules are correct and all operations are eventually delivered</li>
@@ -336,7 +336,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room, ask about OT versus CRDT before drawing. This is the architectural fork that determines the conflict resolution design.</p>
+            <p className="text-sm text-muted">In the room, ask about OT vs CRDT before drawing. This is the architectural fork that determines the conflict resolution design.</p>
           </div>
 
           <p>
@@ -690,7 +690,7 @@ Solution:
                   <li>Op log plus snapshots for recovery and version history (6 min)</li>
                 </ul>
               </li>
-              <li>Lead with the OT versus CRDT decision as the defining fork. Explain the trade-off using offline requirements, metadata cost and coordination.</li>
+              <li>Lead with the OT vs CRDT decision as the defining fork. Explain the trade-off using offline requirements, metadata cost and coordination.</li>
               <li>Explain convergence with a small example. OT transforms operations against the server order, and CRDT merges operations that carry unique IDs without coordination.</li>
               <li>Use WebSocket for real-time delivery and a separate throttled channel for cursors, which avoids about 398K deliveries per second in the worst document.</li>
               <li>Persist an append-only op log plus snapshots and replay from the latest snapshot for recovery and version history, using the patterns in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.</li>
@@ -711,7 +711,7 @@ Solution:
         <div className="stack-md">
           <section>
             <h3>OT vs CRDT: The Core Collaborative Editing Decision</h3>
-            <p>Collaborative editing balances implementation risk against offline support. OT versus CRDT is the defining trade-off.</p>
+            <p>Collaborative editing balances implementation risk against offline support. OT vs CRDT is the defining trade-off.</p>
             <CodeBlock language="text" code={`Operational Transformation (OT):
   + Compact operations and no per-character metadata
   + Natural for text (insert and delete)

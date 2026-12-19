@@ -2467,7 +2467,7 @@ Helpdesk Ticketing  ·  UML Class Diagram
           <ul>
             <li><strong>Two assigners, one agent</strong>: Both pick the same agent while that agent has one free slot. Both read &ldquo;has capacity&rdquo; and both increment, so the agent ends up over capacity.</li>
             <li><strong>Two agents, one ticket</strong>: Two agents claim the same <code>OPEN</code> ticket. Both pass the status check, so the ticket gets two owners and one agent leaks a slot.</li>
-            <li><strong>Escalation versus resolution</strong>: The observer reassigns a ticket at the moment its agent resolves it, which could hand a resolved ticket to a new agent.</li>
+            <li><strong>Escalation vs resolution</strong>: The observer reassigns a ticket at the moment its agent resolves it, which could hand a resolved ticket to a new agent.</li>
             <li><strong>Two ticks</strong>: Two threads call <code>checkSla()</code> together and both fire the same breach, doubling the escalation.</li>
             <li><strong>A stale event</strong>: A deadline event is popped, then the agent replies before the observer runs, so the observer would escalate a ticket that no longer needs it.</li>
           </ul>

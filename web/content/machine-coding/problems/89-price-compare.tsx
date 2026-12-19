@@ -743,7 +743,7 @@ Price Comparison Engine  ·  UML Class Diagram
   Legend:   ──▶ association    Jaccard = word-set overlap    TTL = max price age    barcode = exact identity key
 `} />
           <ul>
-            <li><strong>RetailerProduct and NormalizedProduct</strong>: The messy ingested listing versus the cleaned canonical entity with brand, model, and barcode.</li>
+            <li><strong>RetailerProduct and NormalizedProduct</strong>: The messy ingested listing vs the cleaned canonical entity with brand, model, and barcode.</li>
             <li><strong>Normalizer and EntityMatcher</strong>: Strip marketing noise, then resolve the listing to a canonical product by exact barcode first, fuzzy title second.</li>
             <li><strong>PriceIndex and BestPriceService</strong>: Store timestamped per-retailer prices and serve the freshest ascending-price list.</li>
           </ul>

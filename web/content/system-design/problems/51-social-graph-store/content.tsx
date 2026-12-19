@@ -292,7 +292,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Clarify directed versus undirected edge semantics and the query patterns with your interviewer. The design must accommodate follow and unfollow actions, follower and following listings, and mutual friend lookups, while confirming the scope of multi-hop graph traversals. The storage model decision directly determines whether queries can meet the 50 ms p99 latency target.
+            Clarify directed vs undirected edge semantics and the query patterns with your interviewer. The design must accommodate follow and unfollow actions, follower and following listings, and mutual friend lookups, while confirming the scope of multi-hop graph traversals. The storage model decision directly determines whether queries can meet the 50 ms p99 latency target.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: two-hop &quot;friends of friends&quot; traversals are not viable as real-time online queries across billions of edges, so state clearly that you precompute traversals with Spark and cache hot results.</p>
@@ -334,7 +334,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Billion-edge graphs require sharding, so run this math before picking Cassandra versus a graph database. Edge count multiplied by bytes per edge sets the storage footprint and the partition count, while celebrity fan-out drives hot-key mitigation more than raw storage capacity does.</p>
+          <p>Billion-edge graphs require sharding, so run this math before picking Cassandra vs a graph database. Edge count multiplied by bytes per edge sets the storage footprint and the partition count, while celebrity fan-out drives hot-key mitigation more than raw storage capacity does.</p>
           <CapacityTable rows={capacityRows} />
           <p className="mt-3">
             Reads outnumber writes by roughly 17 to 1 (100K list queries against about 5.8K follow operations per second), so the design optimizes the read path with a cache and accepts 2x write amplification from the dual tables. That amplification works out to roughly 12K table writes per second, and the 32 TB across both tables is the storage figure to plan against.

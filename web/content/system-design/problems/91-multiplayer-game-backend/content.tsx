@@ -163,7 +163,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What does interest management buy you in a 20-player match versus a 100-player map, and how does it help against wallhacks?",
+        "question": "What does interest management buy you in a 20-player match vs a 100-player map, and how does it help against wallhacks?",
         "answer": "In a 20-player match the savings mostly come from delta compression, because most entities are already near each other. On a 100-player map it is essential. Sending everyone to everyone is 100 x 99 = 9,900 entity streams and about 10 KB per full snapshot, which is 300 KB/sec per player. A grid of cells sized to the view distance lets each player subscribe to its own cell and the 8 neighbors, which is about 10 to 15 relevant entities and about 200 bytes after delta compression. Entities in neighboring cells update at a lower rate. The same filter helps against wallhacks, because the server adds an occlusion check and never sends positions of enemies the player cannot see. The failure mode is pop-in at cell borders, so we add a margin of one extra cell and a short hysteresis before unsubscribing.",
         "level": "staff"
       },
@@ -341,7 +341,7 @@ Glicko-2 starting values: rating 1500, deviation 350, volatility 0.06.`} />
             <p>Delta encoding and entity prioritization cut bandwidth by an order of magnitude.</p>
             <CodeBlock language="text" code={`Delta compression: send only fields changed since the last tick the client acknowledged.
   A stationary player adds 0 bytes of coordinate data.
-  Typical result: about 200 bytes per datagram versus about 2 KB for a full 20-entity snapshot (10x).
+  Typical result: about 200 bytes per datagram vs about 2 KB for a full 20-entity snapshot (10x).
   If a client stops acknowledging, the server falls back to a full snapshot (also sent every second as a safety net).
 
 Grid interest management (matters most on 100-player maps):
@@ -530,7 +530,7 @@ Protocol Allocation:
               <li>Lead with server-authoritative design, where the server owns physics, health calculations, and inventory while clients transmit inputs rather than authoritative positions.</li>
               <li>Employ UDP for position ticks where the latest state supersedes older packets, while relying on TCP or WebSocket for chat and inventory, and on an acked reliability layer for kills and scores.</li>
               <li>Walk through the fixed 33ms tick loop budget: receive, validate, simulate, snapshot, broadcast, and record.</li>
-              <li>Detail delta-encoded personalized snapshots, where each client receives only what changed within its viewport rather than the whole world, and show the 600 GB/sec versus 60 GB/sec math.</li>
+              <li>Detail delta-encoded personalized snapshots, where each client receives only what changed within its viewport rather than the whole world, and show the 600 GB/sec vs 60 GB/sec math.</li>
               <li>Explain entity interpolation: client engines render smooth opponent motion by interpolating between known server states about 66ms (two ticks) behind real time.</li>
               <li>Highlight game server lifecycle management with Agones, explaining how pre-warmed pod pools minimize matchmaking wait times.</li>
               <li>Contrast lag compensation against client prediction, walking through the server-side rewind algorithm for fair hit registration.</li>

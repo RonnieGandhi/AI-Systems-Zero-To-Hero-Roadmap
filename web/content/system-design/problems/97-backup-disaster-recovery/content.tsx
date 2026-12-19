@@ -35,7 +35,7 @@ Automated sequence (T=0 is the first failed probe):
   T=150s: Run smoke tests
   T=180s: Declare DR active
 
-Total RTO: about 3 minutes automated, versus 30 minutes or more with a human in the loop
+Total RTO: about 3 minutes automated, vs 30 minutes or more with a human in the loop
 
 CRITICAL: fence the old primary BEFORE promoting the DR replica.
   If the old primary comes back online, you have two writers (split-brain) and corrupt data.`;

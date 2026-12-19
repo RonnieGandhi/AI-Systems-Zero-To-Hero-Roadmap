@@ -145,7 +145,7 @@ export const content: ProblemContent = {
     },
     {
       type: "additional-considerations",
-      title: "Shutdown: Graceful Versus Immediate",
+      title: "Shutdown: Graceful vs Immediate",
       icon: "⏹",
       content: (
         <div className="stack-md">

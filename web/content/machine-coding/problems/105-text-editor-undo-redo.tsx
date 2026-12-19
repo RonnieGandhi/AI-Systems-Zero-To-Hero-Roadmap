@@ -1439,9 +1439,9 @@ Text Editor with Undo and Redo  ·  UML Class Diagram
           </p>
           <h3>The races</h3>
           <ul>
-            <li><strong>Edit versus undo</strong>: Thread A types a sixth character and is about to merge it into the top step while thread B pops that step and deletes its recorded five characters. The text keeps one stray character, and the step on the redo stack now claims six, so a later redo inserts six more.</li>
-            <li><strong>Undo versus undo</strong>: Two threads read the same top step and both call its <code>undo</code>. The second one deletes text that is no longer there or removes someone else&rsquo;s characters, and the step lands on the redo stack twice.</li>
-            <li><strong>Edit versus redo</strong>: One thread clears the redo stack because of a new edit while another thread pops from it, so a redo re-applies a step against text it was never recorded for.</li>
+            <li><strong>Edit vs undo</strong>: Thread A types a sixth character and is about to merge it into the top step while thread B pops that step and deletes its recorded five characters. The text keeps one stray character, and the step on the redo stack now claims six, so a later redo inserts six more.</li>
+            <li><strong>Undo vs undo</strong>: Two threads read the same top step and both call its <code>undo</code>. The second one deletes text that is no longer there or removes someone else&rsquo;s characters, and the step lands on the redo stack twice.</li>
+            <li><strong>Edit vs redo</strong>: One thread clears the redo stack because of a new edit while another thread pops from it, so a redo re-applies a step against text it was never recorded for.</li>
             <li><strong>Container corruption</strong>: The text builder and the deques are not safe under concurrent mutation, so even two plain calls can corrupt them.</li>
           </ul>
           <h3>The guard and where it sits</h3>
@@ -1492,7 +1492,7 @@ Text Editor with Undo and Redo  ·  UML Class Diagram
             <li><Link prefetch={false} href="/machine-coding/problems/14-chess-game" className="content-internal-link">Chess Game</Link> pushes each move on a stack and undoes it by reversing the captured state.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> combines Command and Memento for nested transactions, where rollback is a pop off a stack.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/66-music-playlist" className="content-internal-link">Music Playlist Manager</Link> names command-based undo and redo as its extension, which this problem shows in full.</li>
-            <li><Link prefetch={false} href="/machine-coding/problems/104-git-version-control" className="content-internal-link">Git Version Control</Link> stores whole-tree snapshots that share unchanged objects, the opposite end of the delta versus snapshot choice.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/104-git-version-control" className="content-internal-link">Git Version Control</Link> stores whole-tree snapshots that share unchanged objects, the opposite end of the delta vs snapshot choice.</li>
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>

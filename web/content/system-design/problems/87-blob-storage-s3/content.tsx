@@ -136,7 +136,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "Why must metadata be committed last, and what happens if the commit fails?",
-        "answer": "The metadata commit is what makes an object visible, so it must come after the bytes are safe. The Object Service asks the Placement Service for 3 nodes in 3 AZs, streams the data, waits for 3 acknowledgements with verified checksums, and only then commits the version record, current-version pointer and durable event record in one metadata transaction. A GET or LIST right after the 200 therefore sees the object, and a visible object always has 3 durable copies. If the commit fails, the bytes are orphans that nobody references, and lazy GC reclaims them after 48 hours. The failure mode to watch is a spike in orphan bytes, which usually means metadata timeouts, so we alert on orphan growth versus ingest.",
+        "answer": "The metadata commit is what makes an object visible, so it must come after the bytes are safe. The Object Service asks the Placement Service for 3 nodes in 3 AZs, streams the data, waits for 3 acknowledgements with verified checksums, and only then commits the version record, current-version pointer and durable event record in one metadata transaction. A GET or LIST right after the 200 therefore sees the object, and a visible object always has 3 durable copies. If the commit fails, the bytes are orphans that nobody references, and lazy GC reclaims them after 48 hours. The failure mode to watch is a spike in orphan bytes, which usually means metadata timeouts, so we alert on orphan growth vs ingest.",
         "level": "senior"
       },
       {
@@ -439,7 +439,7 @@ Durable event record:
               <li><strong>Checksums at every storage layer</strong>: Object-level SHA-256 and block-level checksums detect corruption. TCP and TLS protect transport integrity but do not substitute for persistent object checksums.</li>
               <li><strong>Background scrubbing</strong>: Continuously scrub stored blocks so every block is checked at least every 30 days. In the all-replicated upper bound that is about 93 MB/s of reads per node (30 EB over 30 days across 125,000 nodes). Any checksum mismatch triggers repair from a healthy replica.</li>
               <li><strong>Rebuild on failure</strong>: Placement Service detects failure through heartbeat and triggers re-replication, throttled at 100 MB/s per node. A failed 240 TB node has its chunks spread over thousands of peers, so with 2,000 peers the aggregate is 200 GB/s and the rebuild takes about 20 minutes. One node rebuilding alone would need about 28 days.</li>
-              <li><strong>Erasure coding for cold data</strong>: An example RS 6+3 profile can lose any 3 fragments and still recover, with 1.5x storage overhead versus 3x full replication. Placing 3 fragments in each AZ lets the data survive a whole AZ outage with no margin left. This is an illustrative coding profile, not a claim about S3 internals.</li>
+              <li><strong>Erasure coding for cold data</strong>: An example RS 6+3 profile can lose any 3 fragments and still recover, with 1.5x storage overhead vs 3x full replication. Placing 3 fragments in each AZ lets the data survive a whole AZ outage with no margin left. This is an illustrative coding profile, not a claim about S3 internals.</li>
               <li><strong>Cross-region replication</strong> (optional): Asynchronous replication to another region provides disaster recovery rather than immediate cross region consistency.</li>
             </ol>
           </section>
@@ -519,7 +519,7 @@ Durable event record:
               <li>Split metadata store (bucket, key, version, replica locations) from blob data (append only volumes on data nodes), establishing the defining architectural boundary.</li>
               <li>Write path order matters: stream data to 3 replicas and verify checksums first, then atomically publish the current metadata state. The linearizable metadata commit provides the namespace visibility guarantee in this design.</li>
               <li>Multipart upload for objects &gt; 5 GB: upload parts independently, then complete assembly by updating metadata only with no data copy.</li>
-              <li>An illustrative 6+3 erasure coding profile yields 1.5x storage overhead versus 3x for hot replication and survives loss of any 3 fragments.</li>
+              <li>An illustrative 6+3 erasure coding profile yields 1.5x storage overhead vs 3x for hot replication and survives loss of any 3 fragments.</li>
               <li>Background scrubbing covers the stored corpus continuously with every block targeted at least every 30 days, while any bit-rot detected on read triggers re-replication from a healthy copy.</li>
               <li>Lifecycle policies automate tier transitions (Standard to IA to Glacier) to optimize cost without manual intervention.</li>
               <li>Strong consistency applies to object reads, writes, deletes, and LIST. A newly committed object is immediately visible to subsequent reads and listings in this design.</li>

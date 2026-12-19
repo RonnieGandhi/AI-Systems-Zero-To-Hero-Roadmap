@@ -854,7 +854,7 @@ export const content: ProblemContent = {
       },
       {
         question: "How do you test the skip logic and validator deterministically?",
-        answer: "No clock or randomness is involved, so tests are plain table cases. Build the Q-1, Q-2, Q-3 survey from Main, add the No to Q-3 rule, then assert validate on the three responses. Add cases for a missing answer on the path, a wrong type such as a string for ScaleQuestion, a case mismatch like no versus No, a backward rule, and an extra answer for a skipped question. Pure routing makes each case one line.",
+        answer: "No clock or randomness is involved, so tests are plain table cases. Build the Q-1, Q-2, Q-3 survey from Main, add the No to Q-3 rule, then assert validate on the three responses. Add cases for a missing answer on the path, a wrong type such as a string for ScaleQuestion, a case mismatch like no vs No, a backward rule, and an extra answer for a skipped question. Pure routing makes each case one line.",
         level: "senior",
       },
       {

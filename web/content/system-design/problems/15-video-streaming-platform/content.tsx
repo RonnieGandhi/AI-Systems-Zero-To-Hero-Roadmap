@@ -324,7 +324,7 @@ export const content: ProblemContent = {
       { choice: "Pre-signed S3 multipart upload from the client", why: "Video bytes never cross API servers, and a failed 5 MB to 10 MB part retries without restarting the upload." },
       { choice: "MySQL transactional outbox plus Debezium CDC", why: "The `videos` row and outbox event commit atomically, then CDC publishes `video-uploaded`, closing the dual-write gap." },
       { choice: "Split at GOP and IDR keyframes into 4-second chunks", why: "Chunks transcode in parallel across the 5 renditions. Cutting at arbitrary byte offsets would corrupt temporal references." },
-      { choice: "CMAF segments shared by HLS and DASH manifests", why: "One set of fMP4 segments serves both protocols, halving origin storage versus separate MPEG-TS and fMP4 copies." },
+      { choice: "CMAF segments shared by HLS and DASH manifests", why: "One set of fMP4 segments serves both protocols, halving origin storage vs separate MPEG-TS and fMP4 copies." },
       { choice: "Origin shield with request coalescing behind the CDN", why: "Concurrent edge misses for one segment collapse into a few origin fetches, so a viral video cannot flood S3." },
     ],
     numbers: [

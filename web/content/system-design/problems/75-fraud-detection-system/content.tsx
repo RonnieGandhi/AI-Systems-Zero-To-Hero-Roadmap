@@ -303,7 +303,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about the recall versus precision trade-off on the payment critical path. Call out the 100 ms budget and what happens when the fraud service is down, because choosing fail-open or fail-closed is a key product decision.</p>
+          <p>Your interviewer will care most about the recall vs precision trade-off on the payment critical path. Call out the 100 ms budget and what happens when the fraud service is down, because choosing fail-open or fail-closed is a key product decision.</p>
           <ul>
             <li><strong>Low latency</strong>: Fraud decision in &lt; 100 ms at p99, in the transaction critical path</li>
             <li><strong>High recall</strong>: Catch &gt; 95% of fraud, because false negatives are costly</li>

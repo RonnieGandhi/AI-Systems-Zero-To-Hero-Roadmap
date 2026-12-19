@@ -482,7 +482,7 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "Why Strategy for UUID versus Snowflake, and what do callers lose?",
+        question: "Why Strategy for UUID vs Snowflake, and what do callers lose?",
         answer: "IdGenerationStrategy.nextId hides the algorithm, so a caller can swap UUIDGenerationStrategy for SnowflakeIdStrategy with no change, and a ULID class is one more implementation. What callers lose is anything specific to the algorithm. UUID values are random with no time order and take 36 characters, while Snowflake ids are sortable by time and fit in 64 bits. A caller that relies on ordering for a database index must know which strategy it holds.",
         level: "senior",
       },

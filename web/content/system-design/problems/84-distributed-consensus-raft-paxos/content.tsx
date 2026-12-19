@@ -110,7 +110,7 @@ export const content: ProblemContent = {
       arch25:
         "Explain leader election, log replication and the safety argument without hand-waving: one leader per term, a majority quorum on every commit, and the log matching check on prev_log_index and prev_log_term. Be ready to draw the 5-node cluster with a commit index and one uncommitted entry.",
       arch50:
-        "Compare Raft, Multi-Paxos and ZAB on leader model, log gaps and rounds per commit, and say when to use etcd or Consul rather than building consensus yourself. Cover linearizable reads (Read Index versus lease reads), snapshots with InstallSnapshot, and election timeout tuning with pre-vote.",
+        "Compare Raft, Multi-Paxos and ZAB on leader model, log gaps and rounds per commit, and say when to use etcd or Consul rather than building consensus yourself. Cover linearizable reads (Read Index vs lease reads), snapshots with InstallSnapshot, and election timeout tuning with pre-vote.",
       arch75:
         "Go deep on membership changes with joint consensus, split brain and partition behavior, and scaling past one Raft group with Multi-Raft. Be ready for failure cases such as election storms, stale lease reads after clock drift, corrupted follower logs, and why protocol failover (about 0.5 to 2s) differs from the client-visible failover SLO (30s).",
     },
@@ -326,7 +326,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about safety versus liveness, which ties directly to <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem &amp; Consistency Models</Link>. Safety is non-negotiable because a split-brain commit corrupts data, while liveness requires a majority quorum, so articulate both before drawing nodes.</p>
+          <p>Your interviewer will care most about safety vs liveness, which ties directly to <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem &amp; Consistency Models</Link>. Safety is non-negotiable because a split-brain commit corrupts data, while liveness requires a majority quorum, so articulate both before drawing nodes.</p>
           <ul>
             <li><strong>Safety</strong>: Never return incorrect results, even during partitions (no split-brain)</li>
             <li><strong>Liveness</strong>: The system makes progress as long as a majority of nodes are alive (N/2 + 1)</li>
@@ -762,7 +762,7 @@ Rough mapping to Raft:
           </section>
 
           <section>
-            <h3>Failover Time: Protocol Versus Client-Visible</h3>
+            <h3>Failover Time: Protocol vs Client-Visible</h3>
             <p>The design quotes two failover figures, and they describe two different scenarios rather than a contradiction. The first is a property of the protocol on a healthy network, and the second is an end-to-end budget for what clients experience.</p>
             <ContentTable
               headers={["Scenario", "What it measures", "Figure"]}

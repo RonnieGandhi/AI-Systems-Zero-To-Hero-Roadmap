@@ -148,7 +148,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>We are building the phone book of a microservice fleet. Instances register themselves, the system checks their health, and callers ask where a healthy copy of a service lives. Confirm client-side versus server-side discovery first, then ask about namespaces, watch semantics and DNS versus API lookup. A related problem is <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">Design a Distributed Coordination Service (ZooKeeper)</Link>, which solves a neighboring need.</p>
+          <p>We are building the phone book of a microservice fleet. Instances register themselves, the system checks their health, and callers ask where a healthy copy of a service lives. Confirm client-side vs server-side discovery first, then ask about namespaces, watch semantics and DNS vs API lookup. A related problem is <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">Design a Distributed Coordination Service (ZooKeeper)</Link>, which solves a neighboring need.</p>
           <ul>
             <li>Services register on startup (name, address, port, health check, metadata)</li>
             <li>Services deregister on graceful shutdown and are auto-deregistered on failure</li>
@@ -212,7 +212,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: client-side versus server-side discovery is the first fork, because Consul or Eureka versus a load balancer in front changes latency and failover.</p>
+            <p className="text-sm text-muted">In the room: client-side vs server-side discovery is the first fork, because Consul or Eureka vs a load balancer in front changes latency and failover.</p>
           </div>
 
           <section>
@@ -404,7 +404,7 @@ dig payment-svc.service.consul SRV
                   <li>Raft-backed registry tolerates node failures (4 min)</li>
                 </ul>
               </li>
-              <li>Contrast the discovery patterns: server-side (LB or Kubernetes Service), client-side (Consul or Eureka) and service mesh (Envoy sidecar), and pick based on the latency versus simplicity trade-off.</li>
+              <li>Contrast the discovery patterns: server-side (LB or Kubernetes Service), client-side (Consul or Eureka) and service mesh (Envoy sidecar), and pick based on the latency vs simplicity trade-off.</li>
               <li>Health check tiers: a shallow HTTP <code>/healthz</code> every 10s for discovery, with deep dependency checks only at low frequency and never at discovery cadence.</li>
               <li>Client cache with layered refresh: watch (blocking query), a poll backup, an immediate refresh on failure and a disk copy to survive a registry outage.</li>
               <li>Connection draining before deregistration: mark the instance as draining, stop new requests, wait 30 seconds for in-flight requests and then deregister.</li>

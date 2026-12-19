@@ -952,10 +952,10 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
       icon: "∑",
       content: (
         <div className="stack-md">
-          <p>An escalation engine is a race against the clock: page someone, wait, and move up a tier if no one answers. Getting the acknowledge-versus-timeout race right is the crux.</p>
+          <p>An escalation engine is a race against the clock: page someone, wait, and move up a tier if no one answers. Getting the acknowledge-vs-timeout race right is the crux.</p>
           <h3>Escalation As A Timer Chain</h3>
           <p>Each tier pages its target and schedules a single delayed task for its timeout. If that task fires, it increments the tier index and re-enters the same routine, which pages the next tier and schedules the next timer. The aha moment is that the whole policy executes as a self-rescheduling chain rather than a long running loop, so the system holds no blocking thread per alert and simply reacts when a timer expires or an acknowledgment arrives.</p>
-          <h3>The Acknowledge Versus Escalate Race</h3>
+          <h3>The Acknowledge vs Escalate Race</h3>
           <p>An engineer may acknowledge at the exact instant the timeout fires. Without care the alert could both be acknowledged and escalate to the next tier. The fix is an atomic compare-and-set on the status: only the actor that flips firing to acknowledged wins. The winner cancels the pending timer, and if the timer already fired, the escalation step first checks the status and bails because it is no longer firing. Exactly one outcome happens.</p>
           <h3>Rotation And Deduplication</h3>
           <p>The on-call engineer is computed, not stored, by dividing elapsed time by shift length and indexing the roster modulo its size, so rotations need no per-shift records. A short dedup window keyed on service and signature suppresses repeated pages for the same root cause, preventing alert storms.</p>

@@ -337,7 +337,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">Clarify tracker versus DHT discovery as the first fork, and explain how peers behind NAT connect.</p>
+            <p className="text-sm text-muted">Clarify tracker vs DHT discovery as the first fork, and explain how peers behind NAT connect.</p>
           </div>
 
           <p>The architecture has three subsystems. Discovery uses trackers and Kademlia DHT nodes, the peer wire protocol moves data in both directions over TCP or uTP, and a local choking state machine prevents free-riding. For NAT, clients use UPnP or NAT-PMP port mapping and UDP hole punching, and they fall back to other peers when a pair cannot connect.</p>

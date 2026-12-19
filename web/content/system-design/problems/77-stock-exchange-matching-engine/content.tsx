@@ -74,7 +74,7 @@ export const content: ProblemContent = {
     archetype: "A latency-bound order book where one single-writer thread per book, fed by a sequencer that logs to a durable journal first, gives price-time priority in microseconds.",
     decisions: [
       { choice: "Single-threaded matcher per book, books grouped in 64 partitions", why: "No lock contention, deterministic replay, and hot book data stays in L1/L2 cache. One core handles 500K+ ops/sec per instrument." },
-      { choice: "Sequencer assigns `seq_num` and writes the WAL before matching", why: "Total order decides cancel versus fill races, and the log drives deterministic replay and the regulatory audit trail." },
+      { choice: "Sequencer assigns `seq_num` and writes the WAL before matching", why: "Total order decides cancel vs fill races, and the log drives deterministic replay and the regulatory audit trail." },
       { choice: "Sorted price levels with a FIFO list per level and a hash map by order id", why: "It gives price-time priority and O(1) cancel, which matters because algos cancel 90% of orders." },
       { choice: "Kafka only downstream of the WAL", why: "Kafka p99 of 2-5ms is hundreds of times over the whole 10 μs budget, so clearing, surveillance and analytics consume it asynchronously." },
     ],
@@ -359,7 +359,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math before you pick in-memory versus persistent order books. Orders per second per instrument and market data fan-out tell you whether you need per-symbol matching shards. The per-partition rows at the bottom are derived from the 64 partitions used later, and they drive both the recovery math and the 10x analysis.</p>
+          <p>Run this math before you pick in-memory vs persistent order books. Orders per second per instrument and market data fan-out tell you whether you need per-symbol matching shards. The per-partition rows at the bottom are derived from the 64 partitions used later, and they drive both the recovery math and the 10x analysis.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),

@@ -687,7 +687,7 @@ const checkpointMetadata = `{
 const exampleConnectorTopics = `# Source topic configuration
 source_topic:
   name: payment-events
-  partitions: 128 # Keyed by user_id for per-user ordering (this large job runs at parallelism 128, versus the 16-slot average)
+  partitions: 128 # Keyed by user_id for per-user ordering (this large job runs at parallelism 128, vs the 16-slot average)
   event_fields:
     - event_id
     - user_id

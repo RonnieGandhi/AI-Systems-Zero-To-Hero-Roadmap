@@ -37,7 +37,7 @@ export const content: ProblemContent = {
     archetype: "Two separate pipelines, video through ingest, transcode and CDN, chat through WebSocket and Kafka. Egress dominates, so every viewer byte must come from an edge POP.",
     decisions: [
       { choice: "LL-HLS with 200ms partial segments", why: "Gets latency down to 2-5s, but the CDN must support the spec and frequent playlist polling raises origin request rate." },
-      { choice: "Encode every quality in parallel on GPUs", why: "Sequential x264 at about 5ms a frame misses real time. NVENC at about 1ms needs 17K GPUs versus 50K CPU servers." },
+      { choice: "Encode every quality in parallel on GPUs", why: "Sequential x264 at about 5ms a frame misses real time. NVENC at about 1ms needs 17K GPUs vs 50K CPU servers." },
       { choice: "Chat on Kafka and Flink, apart from video", why: "Backpressure in chat never blocks segment generation. Flink rate limits, filters spam and batches per 100ms." },
       { choice: "Sample chat for hot channels", why: "200K viewers x 50K msgs/sec is 10B pushes/sec. Showing 20 msgs/sec per viewer drops it to 4M pushes/sec." },
       { choice: "Viewer count from periodic server sweeps", why: "Each WebSocket server reports every 10 seconds. A central Redis INCR/DECR drifts upward when sockets crash." },

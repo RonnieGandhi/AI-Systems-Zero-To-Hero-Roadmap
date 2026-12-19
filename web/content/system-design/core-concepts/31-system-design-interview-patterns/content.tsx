@@ -122,19 +122,19 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Meta-concept: system design interviews follow a repeatable structure. We clarify requirements, estimate scale, sketch high-level boxes, then deep-dive where the interviewer points.</p>
-          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+          <p className="mb-3">Meta-concept: system design interviews follow a repeatable structure. We clarify requirements, estimate scale, sketch high-level boxes, then deep-dive where the interviewer points.</p>
+          <div className="-col gap-3">
             <div>
-              <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">A catalog of recurring solution shapes and a delivery rhythm for 45-minute system design interviews.</p>
+              <p className="font-bold concept-subsection">What:</p>
+              <p className="concept-subsection">A catalog of recurring solution shapes and a delivery rhythm for 45-minute system design interviews.</p>
             </div>
             <div>
-              <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Recognize which pattern applies, name it confidently, and allocate time so the interviewer sees requirements, architecture, and depth rather than just one area.</p>
+              <p className="font-bold concept-subsection">Purpose:</p>
+              <p className="concept-subsection">Recognize which pattern applies, name it confidently, and allocate time so the interviewer sees requirements, architecture, and depth rather than just one area.</p>
             </div>
             <div>
-              <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">Product systems (feeds, chat, commerce), infra-adjacent designs (queues, storage), and any problem where the same building blocks reappear with different nouns.</p>
+              <p className="font-bold concept-subsection">Common uses:</p>
+              <p className="concept-subsection">Product systems (feeds, chat, commerce), infra-adjacent designs (queues, storage), and any problem where the same building blocks reappear with different nouns.</p>
             </div>
           </div>
         </div>
@@ -146,24 +146,24 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Most interview problems reduce to one or two of these axes:</p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">📡 Push vs Pull</p>
-              <p className="text-xs mt-1">Does the client need live updates? If yes, plan fan-out and connection management. If no, cache + pagination on pull is enough.</p>
+          <p className="mb-2">Most interview problems reduce to one or two of these axes:</p>
+          <div >
+            <div >
+              <p className="font-bold concept-subsection">📡 Push vs Pull</p>
+              <p className="concept-subsection">Does the client need live updates? If yes, plan fan-out and connection management. If no, cache + pagination on pull is enough.</p>
             </div>
-            <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">⚡ Sync vs Async</p>
-              <p className="text-xs mt-1">Can the user wait? Short requests stay on the API path. Anything over ~200 ms of CPU or I/O belongs on a queue with status polling or webhooks.</p>
+            <div >
+              <p className="font-bold concept-subsection">⚡ Sync vs Async</p>
+              <p className="concept-subsection">Can the user wait? Short requests stay on the API path. Anything over ~200 ms of CPU or I/O belongs on a queue with status polling or webhooks.</p>
             </div>
-            <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">📈 Read vs Write Hot</p>
-              <p className="text-xs mt-1">Identify the hot dimension first. Read-heavy workloads call for replicas and a CDN, while write-heavy workloads call for shard keys, batch writes, or aggregate counters.</p>
+            <div >
+              <p className="font-bold concept-subsection">📈 Read vs Write Hot</p>
+              <p className="concept-subsection">Identify the hot dimension first. Read-heavy workloads call for replicas and a CDN, while write-heavy workloads call for shard keys, batch writes, or aggregate counters.</p>
             </div>
           </div>
-          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
-            <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Spend the first 5 minutes on scope and non-goals rather than architecture. Drive the conversation by saying &quot;I&apos;ll start with requirements, then back-of-envelope, then HLD.&quot; Ask which deep-dive they prefer. Silence while drawing is fine, so narrate your reasoning as you go.</p>
+          <div className="concept-subsection">
+            <p className="font-bold">Practical guidance</p>
+            <p className="concept-subsection">Spend the first 5 minutes on scope and non-goals rather than architecture. Drive the conversation by saying &quot;I&apos;ll start with requirements, then back-of-envelope, then HLD.&quot; Ask which deep-dive they prefer. Silence while drawing is fine, so narrate your reasoning as you go.</p>
           </div>
         </div>
       ),
@@ -174,19 +174,19 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Pattern recognition saves interview time, since we map the prompt to a shape before picking technologies. Three lenses:</p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">You have 45 minutes and must show structured thinking rather than a laundry list of technologies.</p>
+          <p className="mb-2">Pattern recognition saves interview time, since we map the prompt to a shape before picking technologies. Consider three factors:</p>
+          <div >
+            <div >
+              <p className="font-bold concept-subsection">Use when:</p>
+              <p className="concept-subsection">You have 45 minutes and must show structured thinking rather than a laundry list of technologies.</p>
             </div>
-            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">Spending 20 minutes on APIs with no diagram, or jumping to Kafka before clarifying scale and consistency needs.</p>
+            <div >
+              <p className="font-bold concept-subsection">Avoids:</p>
+              <p className="concept-subsection">Spending 20 minutes on APIs with no diagram, or jumping to Kafka before clarifying scale and consistency needs.</p>
             </div>
-            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <p className="text-xs font-bold mt-1">Optimizes For:</p>
-              <p className="text-xs mt-1">Signal density, because interviewers score pattern recognition, trade-off articulation, and communication under time pressure.</p>
+            <div >
+              <p className="font-bold concept-subsection">Optimizes for:</p>
+              <p className="concept-subsection">Signal density, because interviewers score pattern recognition, trade-off articulation, and communication under time pressure.</p>
             </div>
           </div>
         </div>
@@ -198,7 +198,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk the composite diagram as interview narration. <strong>Step 1 (sync API):</strong> a client-facing REST or gRPC layer for interactive requests. <strong>Step 2 (async workers):</strong> a queue for long-running jobs. <strong>Step 3 (read scale):</strong> cache, replicas, and CDN on the hot path. <strong>Step 4 (write scale):</strong> shard or pre-aggregate when the math demands it. <strong>Step 5 (real-time):</strong> WebSocket or SSE with pub/sub if live updates are required. Omit the boxes the requirements do not need.</p>
+          <p >The architecture has five functional stages. <strong>Step 1 (sync API):</strong> a client-facing REST or gRPC layer for interactive requests. <strong>Step 2 (async workers):</strong> a queue for long-running jobs. <strong>Step 3 (read scale):</strong> cache, replicas, and CDN on the hot path. <strong>Step 4 (write scale):</strong> shard or pre-aggregate when the math demands it. <strong>Step 5 (real-time):</strong> WebSocket or SSE with pub/sub if live updates are required. Omit the boxes the requirements do not need.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       ),
@@ -209,12 +209,12 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Seven recurring patterns, plus Applied AI and Platform for modern stacks, let us map the problem statement to one or two shapes before choosing databases:</p>
+          <p className="mb-2">Seven recurring patterns, plus Applied AI and Platform for modern stacks, let us map the problem statement to one or two shapes before choosing databases:</p>
           <ContentTable headers={["Pattern", "Core Mechanic", "Primary Role", "Example Problems"]} rows={tablePatterns} />
         
-          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
-            <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Spend the first five minutes on scope and non-goals. Say "I'll start with requirements, then back-of-envelope, then HLD", because that pacing signal matters as much as the diagram.</p>
+          <div className="concept-subsection">
+            <p className="font-bold">Practical guidance</p>
+            <p className="concept-subsection">Spend the first five minutes on scope and non-goals. Say "I'll start with requirements, then back-of-envelope, then HLD", because that pacing signal matters as much as the diagram.</p>
           </div>
         </div>
       ),
@@ -225,7 +225,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Pattern reuse accelerates design but over-application loses credibility, so we compare both:</p>
+          <p className="mb-2">Pattern reuse accelerates design but over-application loses credibility, so we compare both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       ),
@@ -236,29 +236,29 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">WebSocket storms, lock contention, SSE mismatch, and multipart orphans are the usual pitfalls, so we lead with them:</p>
-          <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🔌 WebSocket Connection Storms</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A celebrity goes live and millions of clients open WebSocket connections to a single region. Connection memory and fan-out CPU saturate before application logic runs.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Regional connection gateways, connection limits per user, SSE for one-way feeds where bidirectional channels are unnecessary, and shard fan-out by topic or room ID.</p>
+          <p className="mb-2">WebSocket storms, lock contention, SSE mismatch, and multipart orphans are the usual pitfalls, so we lead with them:</p>
+          <div >
+            <span className="font-bold text-accent">🔌 WebSocket Connection Storms</span>
+            <p className="concept-subsection mb-2"><strong>Problem:</strong> A celebrity goes live and millions of clients open WebSocket connections to a single region. Connection memory and fan-out CPU saturate before application logic runs.</p>
+            <p ><strong>Mitigation:</strong> Regional connection gateways, connection limits per user, SSE for one-way feeds where bidirectional channels are unnecessary, and shard fan-out by topic or room ID.</p>
           </div>
 
-          <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🔒 Lock Contention Under Flash Traffic</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A flash sale uses a global distributed lock on inventory rows. Lock wait queues grow, so P99 latency spikes and checkout times out.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Pre-decrement counters in Redis with CAS, partition inventory by SKU shard, or serialize purchases per SKU via a single-partition queue instead of coarse global locks.</p>
+          <div >
+            <span className="font-bold text-accent">🔒 Lock Contention Under Flash Traffic</span>
+            <p className="concept-subsection mb-2"><strong>Problem:</strong> A flash sale uses a global distributed lock on inventory rows. Lock wait queues grow, so P99 latency spikes and checkout times out.</p>
+            <p ><strong>Mitigation:</strong> Pre-decrement counters in Redis with CAS, partition inventory by SKU shard, or serialize purchases per SKU via a single-partition queue instead of coarse global locks.</p>
           </div>
 
-          <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">📡 SSE vs WebSocket Mis-Match</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A one-way stock ticker uses bidirectional WebSockets, wasting connection memory and complicating load balancer sticky-session config when SSE would suffice.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Use SSE for server-to-client only feeds, and reserve WebSockets for chat and collaborative editing where the client must push frequently.</p>
+          <div >
+            <span className="font-bold text-accent">📡 SSE vs WebSocket Mis-Match</span>
+            <p className="concept-subsection mb-2"><strong>Problem:</strong> A one-way stock ticker uses bidirectional WebSockets, wasting connection memory and complicating load balancer sticky-session config when SSE would suffice.</p>
+            <p ><strong>Mitigation:</strong> Use SSE for server-to-client only feeds, and reserve WebSockets for chat and collaborative editing where the client must push frequently.</p>
           </div>
 
-          <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">📦 Multipart Upload Orphans</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Clients start multipart uploads but never complete them. Incomplete parts accumulate storage cost and clutter lifecycle policies.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Short-lived presigned URLs, lifecycle rules to abort incomplete uploads after 24 hours, and server-side finalize webhooks that validate checksum before marking the object visible.</p>
+          <div >
+            <span className="font-bold text-accent">📦 Multipart Upload Orphans</span>
+            <p className="concept-subsection mb-2"><strong>Problem:</strong> Clients start multipart uploads but never complete them. Incomplete parts accumulate storage cost and clutter lifecycle policies.</p>
+            <p ><strong>Mitigation:</strong> Short-lived presigned URLs, lifecycle rules to abort incomplete uploads after 24 hours, and server-side finalize webhooks that validate checksum before marking the object visible.</p>
           </div>
         </div>
       ),
@@ -269,9 +269,9 @@ export const content: ConceptContent = {
       icon: "📖",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Use our article reading passes to build pattern fluency before mock interviews:</p>
+          <p className="mb-2">Use our article reading passes to build pattern fluency before mock interviews:</p>
           <ContentTable headers={["Pass", "What to read"]} rows={tableReadArticle} />
-          <p className="text-sm text-muted mt-2">
+          <p className="concept-subsection">
             Full curated path:{" "}
             <Link prefetch={false} href="/prep-plan" className="text-[var(--primary)] font-medium">
               Prep Plan
@@ -287,9 +287,9 @@ export const content: ConceptContent = {
       icon: "🗓️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Follow the curated learning path when preparing systematically, taking concepts before problems:</p>
+          <p className="mb-2">Follow the curated learning path when preparing systematically, taking concepts before problems:</p>
           <ContentTable headers={["Phase", "Focus"]} rows={tableReadingPath.map(({ week, focus }) => ({ week, focus }))} />
-          <ul className="text-sm space-y-1 mt-3">
+          <ul className="space-y-1 concept-subsection">
             <li><Link prefetch={false} href="/system-design/core-concepts" className="text-[var(--primary)] font-medium">Core concepts</Link></li>
             <li><Link prefetch={false} href="/system-design/sheets/arch25" className="text-[var(--primary)] font-medium">Arch 25 sheet</Link></li>
             <li><Link prefetch={false} href="/system-design/sheets/arch50" className="text-[var(--primary)] font-medium">Arch 50 sheet</Link></li>
@@ -304,12 +304,12 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">The timing table below is our default 45-minute pacing, which you should adapt when the interviewer steers early:</p>
+          <p className="mb-2">The timing table below is our default 45-minute pacing, which you should adapt when the interviewer steers early:</p>
           <ContentTable
             headers={["Interview Phase", "Time Budget", "What to Cover"]}
             rows={tableTiming}
           />
-          <p className="text-sm text-muted mt-2">Treat the table as a default, since senior interviewers often allocate more time to deep dives if your HLD is crisp. Always leave ~2 minutes to summarize trade-offs and next evolution steps.</p>
+          <p className="concept-subsection">Treat the table as a default, since senior interviewers often allocate more time to deep dives if your HLD is crisp. Always leave ~2 minutes to summarize trade-offs and next evolution steps.</p>
         </div>
       ),
     },
@@ -319,9 +319,9 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
-          <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Reach for these patterns when:</span>
-            <ul className="list-disc pl-4 space-y-1 text-xs">
+          <div >
+            <span className="font-bold text-accent-2 block mb-2">🎯 Reach for these patterns when:</span>
+            <ul className="list-disc pl-4 space-y-1">
               <li><strong>Real-time:</strong> When the prompt says &quot;users see updates within seconds,&quot; reach for WebSocket or SSE with pub/sub fan-out.</li>
               <li><strong>Async work:</strong> When &quot;video processing takes minutes,&quot; reach for a queue, workers, and a job status API.</li>
               <li><strong>Contention:</strong> When &quot;only one seat left&quot; or &quot;exactly once charge,&quot; reach for CAS, idempotency keys, or a saga.</li>
@@ -341,7 +341,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm">These patterns lean on several core concepts. Transport choice for sync against push workloads is covered in {concept("03-network-protocols-http-grpc-websocket-dns", "Network Protocols")}, and the saga pattern for multi-step flows is detailed in {concept("11-distributed-transactions-2pc-vs-saga", "Distributed Transactions: 2PC vs Saga")}. The first lever for read scaling is {concept("12-caching-patterns-and-invalidation", "Caching Patterns and Invalidation")}, backed by the static and media read path in {concept("16-cdn-and-edge-delivery", "CDN and Edge Delivery")}. The strangler and outbox moves for modernization interviews live in {concept("30-microservices-patterns-strangler-saga-outbox", "Microservices Patterns")}, and the gateway boundary contracts come from {concept("32-api-contract-and-integration-design", "API Contract and Integration Design")}.</p>
+          <p >These patterns lean on several core concepts. Transport choice for sync vs push workloads is covered in {concept("03-network-protocols-http-grpc-websocket-dns", "Network Protocols")}, and the saga pattern for multi-step flows is detailed in {concept("11-distributed-transactions-2pc-vs-saga", "Distributed Transactions: 2PC vs Saga")}. The first lever for read scaling is {concept("12-caching-patterns-and-invalidation", "Caching Patterns and Invalidation")}, backed by the static and media read path in {concept("16-cdn-and-edge-delivery", "CDN and Edge Delivery")}. The strangler and outbox moves for modernization interviews live in {concept("30-microservices-patterns-strangler-saga-outbox", "Microservices Patterns")}, and the gateway boundary contracts come from {concept("32-api-contract-and-integration-design", "API Contract and Integration Design")}.</p>
         </div>
       ),
     },
@@ -352,24 +352,24 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Pattern Composition: A Live Auction Example</h3>
-          <p className="text-sm">Real interviews rarely isolate a single pattern. An ad auction or flash sale typically composes four at once:</p>
-          <ol className="list-decimal pl-4 text-xs space-y-2">
+          <p >Real interviews rarely isolate a single pattern. An ad auction or flash sale typically composes four at once:</p>
+          <ol className="list-decimal pl-4 space-y-2">
             <li><strong>Real-time bids</strong> arrive over WebSocket, and a regional gateway publishes to a partitioned Kafka topic keyed by auction ID.</li>
             <li><strong>Contention</strong> on the winning bid uses CAS in Redis, which only increments if the new bid exceeds the current high by the minimum tick.</li>
             <li><strong>Read scaling</strong> serves auction catalog pages from the CDN and edge cache, while bid history reads come from read replicas lagging ~100 ms behind the leader.</li>
             <li><strong>Settlement</strong> after auction close triggers a saga that locks funds, records the winner, and notifies loser wallets, with compensating releases on failure.</li>
           </ol>
-          <p className="text-sm">Walking through this composition in ~3 minutes demonstrates pattern fluency without drawing every box, which is a strong signal at senior level.</p>
+          <p >Walking through this composition in ~3 minutes demonstrates pattern fluency without drawing every box, which is a strong signal at senior level.</p>
 
           <h3>Geographic Proximity Routing</h3>
-          <p className="text-sm">Location-aware products such as ride matching, food delivery, nearby friends, and edge CDN selection share a pattern distinct from generic read scaling:</p>
-          <ol className="list-decimal pl-4 text-xs space-y-2">
+          <p >Location-aware products such as ride matching, food delivery, nearby friends, and edge CDN selection share a pattern distinct from generic read scaling:</p>
+          <ol className="list-decimal pl-4 space-y-2">
             <li><strong>Index by geography</strong>: Store entities in geohash, S2, or H3 cells so &quot;nearby drivers&quot; becomes a bounded cell lookup rather than a full table scan.</li>
             <li><strong>Regional partitioning</strong>: Route users to the datacenter closest to their coordinates, and run cross-region queries only when the search radius spans boundaries.</li>
             <li><strong>Freshness against accuracy</strong>: Driver GPS updates every 3 to 5 seconds via WebSocket, and matchmaking reads a slightly stale position cache. Strong consistency on exact lat/lng is unnecessary, but results must refresh within one tick.</li>
             <li><strong>Fallback hierarchy</strong>: Expand the search radius or adjacent geohash cells when supply is thin, which is product logic layered on top of spatial indexing.</li>
           </ol>
-          <p className="text-sm">Name this pattern when problems mention Uber, Yelp, Tinder radius, or &quot;find nearest X,&quot; since it combines real-time updates, spatial data structures, and regional sharding without over-sharding on day one.</p>
+          <p >Name this pattern when problems mention Uber, Yelp, Tinder radius, or &quot;find nearest X,&quot; since it combines real-time updates, spatial data structures, and regional sharding without over-sharding on day one.</p>
         </div>
       )
     },

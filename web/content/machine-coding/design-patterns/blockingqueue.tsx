@@ -6,7 +6,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Producer-Consumer and Blocking Queue";
-export const summary = "A bounded blocking queue lets fast producers and slow consumers share work safely, by guarding a buffer with one lock and two conditions so that put waits while the queue is full and take waits while it is empty. The page builds one by hand in Java, TypeScript and Python, and covers the while-loop rule, signal versus signalAll, backpressure, shutdown and throughput.";
+export const summary = "A bounded blocking queue lets fast producers and slow consumers share work safely, by guarding a buffer with one lock and two conditions so that put waits while the queue is full and take waits while it is empty. The page builds one by hand in Java, TypeScript and Python, and covers the while-loop rule, signal vs signalAll, backpressure, shutdown and throughput.";
 
 export const content: ProblemContent = {
   slug: "blockingqueue",
@@ -141,7 +141,7 @@ export const content: ProblemContent = {
     },
     {
       type: "additional-considerations",
-      title: "Signal Versus SignalAll",
+      title: "Signal vs SignalAll",
       icon: "✦",
       content: (
         <div className="stack-md">
@@ -175,7 +175,7 @@ export const content: ProblemContent = {
     },
     {
       type: "additional-considerations",
-      title: "Bounded Versus Unbounded and Backpressure",
+      title: "Bounded vs Unbounded and Backpressure",
       icon: "✦",
       content: (
         <div className="stack-md">

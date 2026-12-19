@@ -97,7 +97,7 @@ export const content: ProblemContent = {
       arch50:
         "Add the numbers and the queue. 610M items a day is about 6K text, 1.2K image and 120 video items per second on average, video is sampled at one frame per 2 s, and 5M cases a day reach 15K reviewers through a severity x reach x time_sensitivity sorted set with leases.",
       arch75:
-        "Go to staff depth with the cost math ($500K a day for the LLM band versus $5M for all text), per-category thresholds, jurisdiction-versioned policy with geo-restricted removal, the retrain circuit breaker, hash propagation for viral re-uploads, and what breaks first at 10x (the human queue, not the GPUs).",
+        "Go to staff depth with the cost math ($500K a day for the LLM band vs $5M for all text), per-category thresholds, jurisdiction-versioned policy with geo-restricted removal, the retrain circuit breaker, hash propagation for viral re-uploads, and what breaks first at 10x (the human queue, not the GPUs).",
     },
     preamble: {
       prompt:
@@ -354,7 +354,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: say that pre-publish versus post-publish differs by modality. Text can block for under 100 ms, while video needs async frame sampling and a takedown path.</p>
+            <p className="text-sm text-muted">In the room: say that pre-publish vs post-publish differs by modality. Text can block for under 100 ms, while video needs async frame sampling and a takedown path.</p>
           </div>
 
           <p>

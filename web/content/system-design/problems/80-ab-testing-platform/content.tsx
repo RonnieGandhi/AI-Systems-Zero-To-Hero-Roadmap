@@ -388,7 +388,7 @@ function getVariant(userId: string, exp: Experiment): string | null {
           <section>
             <h3>Mutual Exclusion (Experiment Layers)</h3>
             <p>
-              With 1,000 concurrent experiments, overlapping tests on the same surface corrupt attribution, because it becomes impossible to tell whether the green button or the new layout drove the conversion lift. Experiment layers partition the hash space so each user enters at most one experiment per layer, while independent layers (UI versus backend) run in parallel without interaction.
+              With 1,000 concurrent experiments, overlapping tests on the same surface corrupt attribution, because it becomes impossible to tell whether the green button or the new layout drove the conversion lift. Experiment layers partition the hash space so each user enters at most one experiment per layer, while independent layers (UI vs backend) run in parallel without interaction.
             </p>
             <CodeBlock language="text" code={`Problem: Experiment A tests checkout button color. Experiment B tests checkout page layout.
 If the same user is in both, which caused the conversion improvement?

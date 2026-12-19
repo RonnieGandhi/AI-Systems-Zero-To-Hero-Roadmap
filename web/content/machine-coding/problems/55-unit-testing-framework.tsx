@@ -706,7 +706,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The runner is the orchestrator: it scans a target class for annotated or decorated methods, instantiates a fresh test object per method for isolation, invokes the lifecycle hooks, and records a result. The assertion library throws typed errors the runner classifies as fail versus error. Field and method names mirror the code blueprint.</p>
+          <p>The runner is the orchestrator: it scans a target class for annotated or decorated methods, instantiates a fresh test object per method for isolation, invokes the lifecycle hooks, and records a result. The assertion library throws typed errors the runner classifies as fail vs error. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Unit Testing Framework  ·  UML Class Diagram
 ================================================================================================================

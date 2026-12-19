@@ -610,7 +610,7 @@ Surge Pricing Engine  ·  UML Class Diagram
           <p>Even a perfectly atomic update would leave several gaps, and each one has a standard production answer.</p>
           <ul>
             <li>Ordering. The snapshot timestamp is stamped when the cache builds the object and is never compared, so a delayed older measurement applied after a newer one overwrites it. Production carries the event time or a sequence number from the source and drops anything older than what was applied, or partitions the stream by zone so one consumer applies each zone in order.</li>
-            <li>Quote versus charge. <code>estimateFare()</code> is a pure read of a moving value, so a rider can be shown one multiplier and be charged under another if it changes in between. Production returns a quote id that records the multiplier with a short expiry and charges what was quoted.</li>
+            <li>Quote vs charge. <code>estimateFare()</code> is a pure read of a moving value, so a rider can be shown one multiplier and be charged under another if it changes in between. Production returns a quote id that records the multiplier with a short expiry and charges what was quoted.</li>
             <li>Update cadence. The ramp-down limit is applied once per call to <code>updateSnapshot()</code> and not once per unit of time, so a burst of snapshots descends several steps at once. Production enforces the interval with the event timestamp or a scheduled recompute.</li>
             <li>Several servers. Each process holds its own cache, so two nodes can quote different prices for one zone. Production keeps the multiplier in a shared store with a version number updated by compare-and-set, or gives each zone a single writer.</li>
           </ul>

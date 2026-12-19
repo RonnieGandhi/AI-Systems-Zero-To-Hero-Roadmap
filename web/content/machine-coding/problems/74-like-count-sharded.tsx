@@ -595,7 +595,7 @@ Like Count System (Sharded)  ·  UML Class Diagram
           <p>Unlike the random sharding used for pure tallies, a like must be reversible: an unlike has to undo the exact increment it made. The aha moment is to pick the shard deterministically from the user id, so both like and unlike route to the same shard. This spreads contention across shards while guaranteeing a decrement lands on the same counter the increment did, leaving the total exactly correct.</p>
           <h3>Dedup Before Counting</h3>
           <p>A per-post set of liker ids is the source of truth for membership. Adding to a set returns whether the value was new, so a repeat like is detected in O(1) and never touches a counter. The counter is purely a fast tally and the set guards correctness.</p>
-          <h3>Exact Versus Fast Reads</h3>
+          <h3>Exact vs Fast Reads</h3>
           <p>Summing shards gives an exact count but costs O(shards) per read, which is wasteful when a slightly stale number is fine. So a background rollup periodically sums the shards and caches the total. The fast read returns that cached value in O(1) and accepts eventual consistency, while the exact read still sums live shards when precision matters. Writers never block on either read.</p>
           <ol>
             <li>Check the liker set first and reject duplicates in O(1).</li>

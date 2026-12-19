@@ -733,7 +733,7 @@ Meeting Scheduler  ·  UML Class Diagram
           <p>
             The simple room check scans the existing bookings for a clash, which is linear in the number of bookings on that room. When a single room holds thousands of meetings, swap the flat list for an interval tree, which answers an overlap query in logarithmic time by storing intervals keyed on start and tracking the maximum end in each subtree. The public method signature stays the same, so the upgrade is invisible to callers.
           </p>
-          <h3>Choosing a room: best-fit versus first-fit</h3>
+          <h3>Choosing a room: best-fit vs first-fit</h3>
           <p>
             Best-fit sorts the capacity-eligible rooms ascending and picks the smallest free room that still seats everyone, which conserves large rooms for large meetings. First-fit simply returns the first eligible free room, trading packing efficiency for a faster answer. Because both sit behind the <code>RoomSelectionStrategy</code> interface, the policy is a one-line swap at construction time.
           </p>

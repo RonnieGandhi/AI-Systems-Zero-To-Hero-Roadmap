@@ -294,7 +294,7 @@ public class Main {
         Game g3 = new Game(2, 3, PLAYERS, new LineWinRule(3));
         System.out.println(play(g3, 0, 1, 2, 0, 1, 2) + ", status: " + g3.status());
 
-        System.out.println("=== 4. Optimized rule versus full scan on random games ===");
+        System.out.println("=== 4. Optimized rule vs full scan on random games ===");
         differential(6, 7, 4, 200);
         differential(5, 5, 3, 200);
 
@@ -558,7 +558,7 @@ export async function runDriver(): Promise<void> {
   const g3 = new Game(2, 3, PLAYERS, new LineWinRule(3));
   console.log(show(play(g3, [0, 1, 2, 0, 1, 2])) + ", status: " + g3.status());
 
-  console.log("=== 4. Optimized rule versus full scan on random games ===");
+  console.log("=== 4. Optimized rule vs full scan on random games ===");
   differential(6, 7, 4, 200);
   differential(5, 5, 3, 200);
 
@@ -865,7 +865,7 @@ if __name__ == "__main__":
     g3 = Game(2, 3, PLAYERS, LineWinRule(3))
     print(f"{show(play(g3, [0, 1, 2, 0, 1, 2]))}, status: {g3.status.name}")
 
-    print("=== 4. Optimized rule versus full scan on random games ===")
+    print("=== 4. Optimized rule vs full scan on random games ===")
     differential(6, 7, 4, 200)
     differential(5, 5, 3, 200)
 

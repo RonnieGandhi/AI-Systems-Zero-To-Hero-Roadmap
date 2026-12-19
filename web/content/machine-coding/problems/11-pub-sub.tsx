@@ -644,7 +644,7 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
             <li>Poll reads the group&rsquo;s stored offset and returns every message at or after it without changing the offset. After processing, the consumer commits the offset past the last message it handled.</li>
             <li>Rewinding is just writing a smaller offset back, which replays history for free.</li>
           </ol>
-          <h3>At-least-once versus at-most-once</h3>
+          <h3>At-least-once vs at-most-once</h3>
           <p>
             When the offset is committed decides the delivery guarantee. Committing after the consumer has processed the batch gives at-least-once: if the consumer crashes before committing, the same messages come back on the next poll, so nothing is lost but a duplicate is possible. Committing before processing would instead give at-most-once, where a crash loses the in-flight batch. This design commits only on an explicit call after processing, so downstream handlers must be idempotent to absorb the occasional repeat.
           </p>

@@ -278,7 +278,7 @@ export const content: ProblemContent = {
   slug: "08-twitter-timeline",
   quickCard: {
     kind: "hld",
-    archetype: "A 20:1 read-heavy home feed where push fan-out is cheap until celebrities show up, so one follower threshold decides push versus pull.",
+    archetype: "A 20:1 read-heavy home feed where push fan-out is cheap until celebrities show up, so one follower threshold decides push vs pull.",
     decisions: [
       { choice: "Hybrid fan-out at a 10,000 follower threshold", why: "Below it, `ZADD` the tweet ID into follower Redis timelines. Above it, pull at read time so one post never costs 100M writes." },
       { choice: "Cassandra CommitLog CDC into Kafka", why: "The tweet commits to Cassandra first and a CDC connector publishes `tweet-events`, which removes the dual-write ghost tweet." },

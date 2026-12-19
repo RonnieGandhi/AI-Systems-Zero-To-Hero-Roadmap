@@ -176,7 +176,7 @@ export const content: ProblemContent = {
               }
             ]}
           />
-          <h3>Ownership versus reference</h3>
+          <h3>Ownership vs reference</h3>
           <p>For every pair of entities decide which of two relationships you mean, because the answer fixes who creates, stores and deletes each object. Ask whether the child still makes sense when the parent is gone.</p>
           <ContentTable
             headers={["Relationship", "Test question", "How to model it", "Parking Lot example"]}

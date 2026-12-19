@@ -745,7 +745,7 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "How do you test the pickup versus return race and the TRUCK type deterministically?",
+        question: "How do you test the pickup vs return race and the TRUCK type deterministically?",
         answer: "For races, use a CountDownLatch to release many threads into reserveVehicle against one SUV and assert exactly one non null reservation. For pickup, call returnVehicle before pickupVehicle and assert null, since release only works from RENTED. For TRUCK, the enum exists but addVehicle needs a strategy and none exists, so a test would fail to build one. Adding a TruckPricingStrategy is the natural extension and each test then uses fixed rates.",
         level: "senior",
       },

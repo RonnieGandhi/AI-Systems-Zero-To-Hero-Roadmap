@@ -91,7 +91,7 @@ export const content: ProblemContent = {
     kind: "hld",
     archetype: "An upload-triggered job pipeline where video jobs cost seconds and image jobs milliseconds. Split queues by job type and serve immutable URLs from the CDN.",
     decisions: [
-      { choice: "Separate Kafka topics for video and image jobs", why: "Images outnumber videos 10:1 but run about 200ms versus 8s, so one shared queue would starve images behind video backlog." },
+      { choice: "Separate Kafka topics for video and image jobs", why: "Images outnumber videos 10:1 but run about 200ms vs 8s, so one shared queue would starve images behind video backlog." },
       { choice: "FFmpeg input seeking for candidate frames", why: "Putting `-ss` before `-i` takes about 50 ms. Output seeking decodes from the start and turns a 2-hour video into minutes." },
       { choice: "Weighted ML scoring picks the default frame", why: "Face presence 30%, sharpness 25%, aesthetics 20%, brightness 15%, contrast 10%. A rule-based scorer covers model failure." },
       { choice: "Deterministic S3 keys with a DB upsert", why: "`thumbs/{content_id}/candidate_{n}.webp` is overwritten and rows upsert on content and variant type, so retries never duplicate." },

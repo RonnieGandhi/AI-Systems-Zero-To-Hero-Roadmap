@@ -89,7 +89,7 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25:
-        "Open with the MQTT versus HTTP bandwidth math for 10M vehicles reporting every 5 seconds (about 21 TB versus 690 TB per day), then draw the hot path: MQTT broker, Kafka buffer, Flink, Redis latest position with a 5 minute TTL, and WebSocket dashboards that subscribe by geohash viewport.",
+        "Open with the MQTT vs HTTP bandwidth math for 10M vehicles reporting every 5 seconds (about 21 TB vs 690 TB per day), then draw the hot path: MQTT broker, Kafka buffer, Flink, Redis latest position with a 5 minute TTL, and WebSocket dashboards that subscribe by geohash viewport.",
       arch50:
         "Add the durability split and the correctness details: Flink micro-batches of 10M rows into 4 TimescaleDB shards with Kafka as the replay buffer, the Lua timestamp guard for out of order points, and the separate connectivity key that tells GPS_LOST from offline.",
       arch75:
@@ -120,7 +120,7 @@ export const content: ProblemContent = {
         "MQTT ingestion for 10M persistent vehicle connections at 2M updates per second",
         "Latest position in Redis with geohash scoped Pub/Sub to dashboards",
         "Durable trail storage in TimescaleDB with Kafka replay",
-        "Movement status, including the GPS_LOST versus offline distinction",
+        "Movement status, including the GPS_LOST vs offline distinction",
         "Historical route replay for a single vehicle",
         "Customer delivery tracking that combines live position with an ETA",
       ],

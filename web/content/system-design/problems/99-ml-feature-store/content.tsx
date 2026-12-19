@@ -262,7 +262,7 @@ export const content: ProblemContent = {
     kind: "hld",
     archetype: "A dual-store platform where one registry definition feeds a Redis online path and an S3 offline path, and as-of joins keep training data free of future leakage.",
     decisions: [
-      { choice: "One transformation definition for batch and streaming", why: "Sharing code removes skew like pandas float64 versus Java double rounding, which alone can degrade model accuracy." },
+      { choice: "One transformation definition for batch and streaming", why: "Sharing code removes skew like pandas float64 vs Java double rounding, which alone can degrade model accuracy." },
       { choice: "As-of join bounded by a per-feature ttl", why: "A label at T takes the latest value within the ttl, never the current one. 45 days at 2.3 TB/day is the 100 TB offline store." },
       { choice: "Freshness tier assigned per feature", why: "Spark daily for 30-day averages, Flink for 5-minute counters, on-demand for cart contents. Streaming costs more infrastructure." },
       { choice: "Log online features at serving time and train on them", why: "Training on the exact served values removes skew. A KS test between serving and training distributions flags drift." },
@@ -419,7 +419,7 @@ export const content: ProblemContent = {
       {
         phase: "Phase 3: Streaming, monitoring and tiered online storage",
         description:
-          "Flink streams 100K events per second through a 128 partition Kafka topic into Redis within a 1 minute SLA. Feature monitoring tracks PSI drift, freshness and online versus offline mismatches, and an Aerospike tier takes the long tail once active entities outgrow RAM.",
+          "Flink streams 100K events per second through a 128 partition Kafka topic into Redis within a 1 minute SLA. Feature monitoring tracks PSI drift, freshness and online vs offline mismatches, and an Aerospike tier takes the long tail once active entities outgrow RAM.",
         components: ["Kafka feature-ingestion-stream (128 partitions)", "Flink streaming transformations", "Feature monitoring (PSI, KS test, freshness)", "Access control and lineage", "Aerospike warm tier"],
         trigger: "Active entities approach 1B so Redis memory passes 80%, or a regulatory audit requires full feature lineage.",
       },
@@ -443,7 +443,7 @@ export const content: ProblemContent = {
         },
         {
           metric: "Training-serving mismatch",
-          target: "0 mismatches in the sampled online versus offline validation",
+          target: "0 mismatches in the sampled online vs offline validation",
           rationale: "One definition and logged serving values should make mismatches impossible, so any nonzero count signals a pipeline bug rather than noise",
         },
         {

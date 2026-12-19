@@ -862,7 +862,7 @@ Hit Counter  ·  UML Class Diagram
     },
     {
       type: "algorithm",
-      title: "Algorithm: Timestamp Queue Versus Bucketed Ring",
+      title: "Algorithm: Timestamp Queue vs Bucketed Ring",
       icon: "∑",
       content: (
         <div className="stack-md">

@@ -121,7 +121,7 @@ export const content: ProblemContent = {
         "Per-hop latency budget, the 30ms DSP window and no-bid handling",
         "Budget enforcement with edge slices and pacing by probabilistic throttling",
         "Frequency capping and real-time fraud filtering on the hot path",
-        "First-price versus second-price clearing and why DSPs shade bids",
+        "First-price vs second-price clearing and why DSPs shade bids",
         "Kafka auction logs, Flink reconciliation and ClickHouse analytics at 864 TB per day",
       ],
       outOfScope: [
@@ -301,7 +301,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by confirming the 50ms server-side auction deadline and OpenRTB fan-out scope. Ask about first-price versus second-price auction mechanics, budget enforcement, and frequency capping requirements.</p>
+          <p>Start by confirming the 50ms server-side auction deadline and OpenRTB fan-out scope. Ask about first-price vs second-price auction mechanics, budget enforcement, and frequency capping requirements.</p>
           <ul>
             <li>Run a real-time auction within 50ms server-side whenever a user loads a webpage containing ad slots, using OpenRTB fan-out and auction resolution</li>
             <li>Send bid requests to multiple Demand-Side Platforms (DSPs) simultaneously</li>

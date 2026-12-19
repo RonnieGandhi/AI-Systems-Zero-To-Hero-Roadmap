@@ -5576,3 +5576,30 @@ ul.minute-cut-list li::before,
   display: block;
   margin-top: 0.35rem;
 }
+
+/* Core concepts use flat subsection groups and consistent article typography. */
+.problem-content-layout .prose-section-body .concept-subsection {
+  margin: 1rem 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.problem-content-layout .prose-section-body .concept-subsection > :first-child {
+  margin-top: 0;
+}
+
+.problem-content-layout .prose-section-body .concept-subsection > p:first-child,
+.problem-content-layout .prose-section-body .concept-subsection > span:first-child {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-family: var(--font-sora), sans-serif;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.problem-content-layout .prose-section-body .concept-subsection > p + p,
+.problem-content-layout .prose-section-body .concept-subsection > span + p {
+  margin-top: 0.35rem;
+}

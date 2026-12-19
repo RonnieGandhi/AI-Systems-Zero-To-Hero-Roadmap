@@ -565,7 +565,7 @@ Live Comments System  ·  UML Class Diagram
           <p>Client clocks drift and network latency varies, so trusting client timestamps would let comments arrive and render out of order. The aha moment is that ordering must be decided at a single point: the server assigns a monotonic sequence number per stream as each approved comment lands. Every viewer then renders by that sequence, so the conversation reads the same for everyone regardless of who lagged.</p>
           <h3>Moderate Before Sequencing</h3>
           <p>Moderation runs first, before a sequence is spent. Rejected comments never consume a number and never enter the archive, which keeps the sequence space dense and avoids gaps that would confuse clients. The fast path is a simple blacklist scan, structured so heavier checks could chain after it.</p>
-          <h3>Bounded Catch-Up Versus Full Archive</h3>
+          <h3>Bounded Catch-Up vs Full Archive</h3>
           <p>A viewer joining mid-stream needs recent context, not the entire history. The design keeps two stores: a bounded deque that evicts its oldest entry once it exceeds a fixed size, giving instant catch-up in constant memory, and a full append-only archive used only for on-demand VOD replay over a time window. Separating hot recent reads from cold historical reads keeps the live path cheap.</p>
           <ol>
             <li>Run moderation before anything else and drop rejects early.</li>

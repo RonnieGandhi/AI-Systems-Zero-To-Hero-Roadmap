@@ -97,7 +97,7 @@ export const content: ProblemContent = {
       arch50:
         "Size the push path: 100K SDKs, 10K SSE connections per relay, 30 relays across 3 regions, about 1.5 GB pushed per change and 75 GB per day compressed. Add the 30 second polling fallback, the version gap check on reconnect, and a kill switch that lands in 5 seconds p99.",
       arch75:
-        "Go to staff depth with prerequisite flags and save-time cycle detection, the outbox that closes the PostgreSQL-to-Kafka dual write, full snapshot versus delta at 10x, reconnect storms, experiment layers with independent hash seeds, and results-only evaluation for browser and mobile SDKs.",
+        "Go to staff depth with prerequisite flags and save-time cycle detection, the outbox that closes the PostgreSQL-to-Kafka dual write, full snapshot vs delta at 10x, reconnect storms, experiment layers with independent hash seeds, and results-only evaluation for browser and mobile SDKs.",
     },
     preamble: {
       prompt:

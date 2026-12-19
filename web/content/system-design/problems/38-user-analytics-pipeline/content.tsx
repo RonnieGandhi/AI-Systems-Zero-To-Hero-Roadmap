@@ -461,7 +461,7 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25: "Collect events through SDK batching and stateless collectors, append to Kafka before returning 204, run Flink for live counters in Redis and Spark for session and funnel batches, and serve reports from ClickHouse. Quote 100B events/day as about 1.2M/sec and 600 MB/s.",
-      arch50: "Add the Lambda versus Kappa decision, deduplication by (site_id, event_id), HyperLogLog for active users at about 12 KB per sketch, hot tenant salting for any partition above 10 MB/s, and schema evolution through a registry.",
+      arch50: "Add the Lambda vs Kappa decision, deduplication by (site_id, event_id), HyperLogLog for active users at about 12 KB per sketch, hot tenant salting for any partition above 10 MB/s, and schema evolution through a registry.",
       arch75: "Staff: lake and ClickHouse layout with the sizing math (4.5 PB uncompressed, about 0.9 PB Parquet), GDPR erasure against immutable Parquet, collector shedding with 503 and Retry-After, and what breaks first at 10x."
     },
     preamble: {

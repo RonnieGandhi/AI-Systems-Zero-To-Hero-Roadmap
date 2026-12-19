@@ -242,7 +242,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about glass-to-glass latency and the signaling versus media split. Call out sub-150 ms as the target and explain why UDP/SRTP never touches the signaling hot path.</p>
+          <p>Your interviewer will care most about glass-to-glass latency and the signaling vs media split. Call out sub-150 ms as the target and explain why UDP/SRTP never touches the signaling hot path.</p>
           <ul>
             <li><strong>Ultra Low Latency</strong>: under 150 ms glass-to-glass for a natural conversation. Up to 400 ms is tolerable</li>
             <li><strong>High Availability</strong>: 99.99%. Active calls should continue through partial failures.</li>
@@ -277,7 +277,7 @@ export const content: ProblemContent = {
           </div>
 
           <p>
-            Walk your interviewer through the signaling versus media split first. Participants connect to signaling servers over WebSocket for session orchestration such as join, SDP exchange, ICE candidate trickling, and meeting controls. They then exchange media with SFU nodes over UDP/SRTP. TURN relays carry the media when UDP is blocked or a direct path fails. Recording bots join the SFU as invisible participants and consume the required media tracks. WebRTC is the open standard we design with, and commercial products such as Zoom use their own client stacks, so treat the exact wire protocol as an implementation choice.
+            Walk your interviewer through the signaling vs media split first. Participants connect to signaling servers over WebSocket for session orchestration such as join, SDP exchange, ICE candidate trickling, and meeting controls. They then exchange media with SFU nodes over UDP/SRTP. TURN relays carry the media when UDP is blocked or a direct path fails. Recording bots join the SFU as invisible participants and consume the required media tracks. WebRTC is the open standard we design with, and commercial products such as Zoom use their own client stacks, so treat the exact wire protocol as an implementation choice.
           </p>
           <p>
             The interview hinges on separating signaling from media. Signaling uses reliable transport and carries 20M messages/sec across about 100M sockets, so it scales by connection count and memory in the way described in <Link prefetch={false} href="/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling" className="content-internal-link">Real-Time Delivery: WebSocket, SSE and Polling</Link>. Media uses loss-tolerant UDP/SRTP and carries 175 Tbps at peak. Clients discover their SFU assignment through signaling, while media never touches the signaling hot path.
@@ -401,7 +401,7 @@ Latency budget: the PSTN leg and transcoding add roughly 100 ms or more one-way 
             <p>
               Each meeting pins to a primary SFU with a hot standby that already holds participant state. For global
               meetings, regional SFU nodes cascade streams so each video track crosses to each remote region once.
-              In the scenario below, this results in 60 Mbps of inter-region relay versus about 600 Mbps if every
+              In the scenario below, this results in 60 Mbps of inter-region relay vs about 600 Mbps if every
               participant connected to one distant SFU.
             </p>
             <p>Each meeting has a primary SFU and a hot standby. The standby receives the participant list and ICE candidates from signaling. Each SFU heartbeats to signaling every second and is declared dead after two misses, so detection takes under 3 sec. Signaling then tells clients to reconnect to the backup, and clients perform an ICE restart in about 1 to 2 sec.</p>
@@ -657,7 +657,7 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
         <div className="stack-md">
           <section>
             <h3>P2P (Mesh) vs SFU vs MCU: Media Routing Architecture</h3>
-            <p>Video conferencing balances media quality, client bandwidth, and server compute. The central architectural choice is selective forwarding with an SFU versus transcoding with an MCU.</p>
+            <p>Video conferencing balances media quality, client bandwidth, and server compute. The central architectural choice is selective forwarding with an SFU vs transcoding with an MCU.</p>
             <p><strong>P2P (Mesh)</strong> has no SFU relay cost, and direct peer media can provide end to end encryption. Each client uploads N-1 streams, so it often becomes impractical beyond 4 or 5 participants. Use it for 1:1 calls.</p>
             <p><strong>SFU ⭐</strong> keeps client upload at 1 stream. The server forwards packets without transcoding, and latency can stay under 150 ms. Client download still scales with N, so at 100 participants one receiver could receive up to 99 streams unless the SFU limits which tiles it forwards. Use it from 3 to about 100 interactive participants, with webinar tiering for very large meetings.</p>
             <p><strong>MCU</strong> gives each client 1 download stream, which works well on weak devices. Server compute requires a decoder per sender and an encoder per distinct output layout, which is expensive. The decode, mix and re-encode steps add hundreds of ms of latency. Use it for the PSTN leg and for weak-client meetings.</p>

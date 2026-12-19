@@ -596,7 +596,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
-              In the room: clarify nearby places versus nearby friends first. Friends need real time location writes, while place listings are almost entirely read.
+              In the room: clarify nearby places vs nearby friends first. Friends need real time location writes, while place listings are almost entirely read.
             </p>
           </div>
           <p>

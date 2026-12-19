@@ -255,7 +255,7 @@ It should focus on architectural and engineering decisions involved in building 
 - Frontend platform architecture.
 
 **B. State Management**
-- Client state versus server state.
+- Client state vs server state.
 - State synchronization.
 - Optimistic updates.
 - Cache invalidation.
@@ -334,7 +334,7 @@ A challenge should contain:
 - Tradeoffs.
 - Potential follow-up questions.
 
-### FE versus MaCo
+### FE vs MaCo
 
 This distinction is important.
 
@@ -732,7 +732,7 @@ Tests passed: 18/18
 Time: 17:42
 ```
 
-Versus:
+vs:
 
 ```text
 Solved ✓
@@ -2270,8 +2270,8 @@ These are intentionally unresolved.
 
 ## Technical
 
-1. Monaco versus CodeMirror.
-2. File System Access API versus OPFS as the primary workspace.
+1. Monaco vs CodeMirror.
+2. File System Access API vs OPFS as the primary workspace.
 3. Runtime architecture and worker lifecycle.
 4. JavaScript debugging implementation.
 5. Pyodide debugger feasibility.

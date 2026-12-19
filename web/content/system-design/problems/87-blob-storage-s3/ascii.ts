@@ -88,7 +88,7 @@ export const architectureAscii = `
 │  ┌───────────────────────────────────────────────────────────────────────────────▼──────────────────┐     │
 │  │ Cold / Archive Erasure-Coding Pipeline                                                           │     │
 │  │ Lifecycle transitions colder data here. Illustrative 6+3 coding places 3 fragments per AZ,       │     │
-│  │ cuts storage overhead to 1.5x versus 3x replication, and costs more CPU/I/O                      │     │
+│  │ cuts storage overhead to 1.5x vs 3x replication, and costs more CPU/I/O                      │     │
 │  │ during reconstruction. Exact coding is a design choice, not a claim about S3 internals.          │     │
 │  └──────────────────────────────────────────────────────────────────────────────────────────────────┘     │
 └───────────────────────────────────────────────────────────────────────────────────────────────────────────┘

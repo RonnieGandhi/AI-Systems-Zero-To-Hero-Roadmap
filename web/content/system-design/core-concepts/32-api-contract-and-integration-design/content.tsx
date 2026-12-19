@@ -8,31 +8,19 @@ export const title = "API Contract & Integration Design";
 export const summary = "How to shape the surface between services and clients through structured errors, idempotent mutations, pagination contracts, webhooks, long-running job APIs, auth scopes, and versioning policy, independent of whether you choose REST, GraphQL, or gRPC on the wire.";
 
 const tableErrorCodes = [
-  {
-    status: "400 Bad Request",
-    when: "Client sent malformed JSON or violated field constraints",
-    clientAction: "Fix the payload and do not retry blindly",
-  },
-  {
-    status: "401 / 403",
-    when: "Missing token vs authenticated but forbidden",
-    clientAction: "Refresh credentials or request elevated scope",
-  },
-  {
-    status: "409 Conflict",
-    when: "Optimistic lock version mismatch or duplicate resource",
-    clientAction: "Fetch latest state and merge or surface to user",
-  },
-  {
-    status: "429 Too Many Requests",
-    when: "Rate or quota limit exceeded",
-    clientAction: "Honor the Retry-After header with exponential backoff",
-  },
-  {
-    status: "503 Service Unavailable",
-    when: "Overload or dependency outage that may be transient",
-    clientAction: "Retry with jitter and circuit-break after N failures",
-  },
+  { status: "400 Bad Request", when: "Malformed input or missing required fields", clientAction: "Fix the request instead of retrying it" },
+  { status: "401 Unauthorized", when: "Authentication is missing or invalid", clientAction: "Provide valid credentials" },
+  { status: "403 Forbidden", when: "Authenticated caller lacks access to the resource", clientAction: "Request the required permission" },
+  { status: "404 Not Found", when: "The requested resource does not exist", clientAction: "Check the resource identifier" },
+  { status: "409 Conflict", when: "Duplicate write or outdated resource version", clientAction: "Read the latest state before retrying" },
+  { status: "422 Unprocessable Entity", when: "Valid request syntax, but a business rule failed", clientAction: "Correct the business validation failure" },
+  { status: "429 Too Many Requests", when: "Rate or quota limit exceeded", clientAction: "Honor Retry-After and back off" },
+  { status: "500 Internal Server Error", when: "Unexpected server failure", clientAction: "Retry only when the operation is idempotent" },
+  { status: "503 Service Unavailable", when: "Dependency is overloaded or unavailable", clientAction: "Retry with exponential backoff and jitter" },
+  { status: "402 Payment Required", when: "Payment method or account has insufficient funds", clientAction: "Use another payment method or add funds" },
+  { status: "502 Bad Gateway", when: "Payment or upstream provider failed", clientAction: "Check transaction status before retrying safely" },
+  { status: "202 Accepted", when: "Asynchronous job accepted for processing", clientAction: "Track the supplied job URL for completion" },
+  { status: "504 Gateway Timeout", when: "Search or upstream provider timed out", clientAction: "Narrow the request or retry with backoff" },
 ];
 
 const tableContractTraits = [
@@ -199,22 +187,7 @@ export const content: ConceptContent = {
           <ContentTable headers={["Contract Trait", "What to Specify"]} rows={tableContractTraits} />
           <section>
             <h3>Common HTTP Error Responses</h3>
-            <p>Use a small, consistent set of errors. Return a machine-readable code and a safe message, and tell the client whether retrying is useful.</p>
-            <ul>
-              <li><strong>400 Bad Request</strong>: The input is malformed or missing required fields. Fix the request instead of retrying it.</li>
-              <li><strong>401 Unauthorized</strong>: Authentication is missing or invalid. Provide valid credentials.</li>
-              <li><strong>403 Forbidden</strong>: The caller is authenticated but cannot access this resource.</li>
-              <li><strong>404 Not Found</strong>: The requested resource does not exist.</li>
-              <li><strong>409 Conflict</strong>: The write conflicts with current state, such as a duplicate request or an outdated version. Read the latest state before trying again.</li>
-              <li><strong>422 Unprocessable Entity</strong>: The request has valid syntax but fails a business rule.</li>
-              <li><strong>429 Too Many Requests</strong>: The client exceeded its rate limit. Honor the <code>Retry-After</code> header and back off.</li>
-              <li><strong>500 Internal Server Error</strong>: The server failed unexpectedly. Retry only when the operation is idempotent.</li>
-              <li><strong>503 Service Unavailable</strong>: A dependency is overloaded or unavailable. Retry with exponential backoff and jitter.</li>
-            </ul>
-            <p>Payment APIs may also return <strong>402 Payment Required</strong> for insufficient funds and <strong>502 Bad Gateway</strong> when the provider fails. Asynchronous APIs can return <strong>202 Accepted</strong> with a job URL for status checks. Real-time connections may require a fresh session after expiry, and search or provider timeouts can return <strong>504 Gateway Timeout</strong>.</p>
-          </section>
-          <section>
-            <h3>HTTP Status Quick Reference</h3>
+            <p>Use a small, consistent set of errors. Return a machine-readable code and a safe message, and tell the client whether retrying is useful. Real-time connections may also require a fresh session after expiry.</p>
             <ContentTable headers={["Status", "When", "Client Action"]} rows={tableErrorCodes} />
           </section>
         </div>

@@ -4971,3 +4971,608 @@ ul.minute-cut-list li::before,
     margin-bottom: 0.45rem;
   }
 }
+
+/* Lightweight article callouts and disclosures. */
+.problem-content-layout .content-tip {
+  --tip-accent: var(--accent);
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+  padding: 0.85rem 1rem 0.85rem 0.85rem;
+  border-left: 2px solid var(--tip-accent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--tip-accent), transparent 94%);
+  color: var(--fg);
+}
+
+.problem-content-layout .content-tip-note {
+  --tip-accent: #60a5fa;
+}
+
+.problem-content-layout .content-tip-warning {
+  --tip-accent: #f59e0b;
+}
+
+.content-tip-icon {
+  flex-shrink: 0;
+  margin-top: 0.2rem;
+  color: var(--tip-accent);
+}
+
+.content-tip-body {
+  min-width: 0;
+}
+
+.problem-content-layout .content-tip-body > :first-child,
+.problem-content-layout .content-tip-body > :last-child {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.problem-content-layout .content-tip-title {
+  margin: 0 0 0.4rem;
+  font-family: var(--font-sora), sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.content-accordion-group {
+  margin: 1.25rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.problem-content-layout .content-accordion {
+  border-bottom: 1px solid var(--line);
+}
+
+.problem-content-layout .content-accordion-heading {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.content-accordion-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.85rem 0.25rem;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-sora), sans-serif;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.content-accordion-toggle:hover {
+  color: var(--accent);
+}
+
+.content-accordion-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 160ms ease;
+}
+
+.content-accordion-open .content-accordion-chevron {
+  transform: rotate(180deg);
+}
+
+.problem-content-layout .content-accordion-body {
+  padding: 0 0.25rem 1rem;
+}
+
+.problem-content-layout .content-accordion-body > :first-child {
+  margin-top: 0;
+}
+
+.problem-content-layout .content-accordion-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* Flat article reading surface: content, not nested section cards, carries hierarchy. */
+.problem-content-layout .prose-section-card,
+.problem-content-layout .problem-section-wrapper,
+.problem-content-layout .problem-section-default,
+.problem-content-layout .problem-section-additional,
+.problem-content-layout .problem-section-related-concepts,
+.problem-content-layout .problem-section-functional,
+.problem-content-layout .problem-section-non-functional,
+.problem-content-layout .problem-section-api,
+.problem-content-layout .problem-section-data-model,
+.problem-content-layout .problem-section-capacity,
+.problem-content-layout .problem-section-fault-tolerance,
+.problem-content-layout .problem-section-trade-offs,
+.problem-content-layout .problem-section-design-evolution,
+.problem-content-layout .problem-section-operational,
+.problem-content-layout .problem-section-preamble,
+.problem-content-layout .problem-section-senior-probes {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.problem-content-layout .problem-section-wrapper {
+  margin: 0;
+  overflow-x: visible;
+}
+
+.problem-content-layout .prose-section-open {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.problem-content-layout .prose-section-card:hover,
+.problem-content-layout .prose-section-body section:hover {
+  border: 0;
+  box-shadow: none;
+}
+
+.problem-content-layout .prose-section-card > .prose-section-heading,
+.problem-content-layout .prose-section-open > .prose-section-heading {
+  padding: 0 0 0.65rem;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font-size: 1rem;
+}
+
+.problem-content-layout .prose-section-card > .prose-section-heading:hover {
+  background: transparent;
+  color: var(--accent);
+}
+
+.problem-content-layout .prose-section-card > .prose-section-body {
+  padding-top: 1rem;
+}
+
+.problem-content-layout .prose-section-body section:not(.content-accordion) {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.problem-content-layout .prose-section-body section:not(.content-accordion):last-child {
+  margin-bottom: 0;
+}
+
+.problem-content-layout .prose-section-body section:not(.content-accordion) > h3 {
+  display: block;
+  margin: 1.25rem 0 0.65rem;
+  padding: 0;
+  border: 0;
+  font-family: var(--font-sora), sans-serif;
+  font-size: var(--problem-heading-size);
+  color: var(--fg);
+}
+
+.problem-content-layout .prose-section-body section:not(.content-accordion) > h3::before {
+  content: none;
+}
+
+.problem-content-layout .prose-section-body h3 {
+  border-bottom-color: var(--line);
+}
+
+.problem-content-layout .prose-section-body h4 {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.problem-content-layout .problem-section-non-functional ul > li strong {
+  padding: 0;
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.problem-content-layout .problem-section-design-evolution .senior-evolution-phase {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.problem-content-layout .content-deep-dive-section + .content-deep-dive-section {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+/* Readable flat articles. Accordion content intentionally keeps its own treatment. */
+.problem-content-layout {
+  row-gap: 2rem;
+  font-size: 1.075rem;
+  line-height: 1.8;
+}
+
+.problem-content-layout > .prose-section-card,
+.problem-content-layout > .prose-section-open {
+  margin: 0;
+}
+
+.problem-content-layout .prose-section-card > .prose-section-heading,
+.problem-content-layout .prose-section-open > .prose-section-heading {
+  margin-bottom: 1rem;
+  padding-bottom: 0.55rem;
+  border-bottom-color: color-mix(in srgb, var(--fg), transparent 80%);
+  font-size: 1.35rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+
+.problem-content-layout .prose-section-body {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.problem-content-layout .prose-section-body > * + * {
+  margin-top: 1rem;
+}
+
+.problem-content-layout .prose-section-body p,
+.problem-content-layout .prose-section-body li,
+.problem-content-layout .prose-section-body ol,
+.problem-content-layout .prose-section-body td,
+.problem-content-layout .prose-section-body blockquote {
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: 0.002em;
+  color: color-mix(in srgb, var(--fg), transparent 5%);
+}
+
+.problem-content-layout .prose-section-body p {
+  max-width: 76ch;
+  margin-bottom: 0;
+}
+
+.problem-content-layout .prose-section-body p + p {
+  margin-top: 1.1rem;
+}
+
+.problem-content-layout .prose-section-body h3,
+.problem-content-layout .prose-section-body section:not(.content-accordion) > h3 {
+  margin: 1.75rem 0 0.7rem;
+  padding: 0;
+  border: 0;
+  font-family: var(--font-sora), sans-serif;
+  font-size: 1.15rem;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.problem-content-layout .prose-section-body > h3:first-child,
+.problem-content-layout .prose-section-body section:first-child > h3:first-child {
+  margin-top: 0;
+}
+
+.problem-content-layout .prose-section-body h4 {
+  margin: 1.35rem 0 0.45rem;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+.problem-content-layout .prose-section-body ul,
+.problem-content-layout .prose-section-body ol {
+  margin-top: 0.65rem;
+  margin-bottom: 0.65rem;
+}
+
+.problem-content-layout .prose-section-body li {
+  margin-top: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
+.problem-content-layout .prose-section-body strong {
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.problem-content-layout .prose-section-body a.content-internal-link {
+  padding: 0 0.08em;
+  color: var(--accent-2);
+  font-weight: 550;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--accent-2), transparent 60%);
+  text-underline-offset: 0.18em;
+}
+
+.problem-content-layout .prose-section-body a.content-internal-link:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+
+.problem-content-layout .prose-section-body :not(pre) > code {
+  padding: 0.08em 0.3em;
+  background: color-mix(in srgb, var(--accent-2), transparent 91%);
+  color: var(--accent-2);
+  font-size: 0.83em;
+  font-weight: 500;
+}
+
+.problem-content-layout .content-tip {
+  margin: 1.5rem 0;
+  padding: 0.9rem 1rem;
+  background: color-mix(in srgb, var(--tip-accent), transparent 94%);
+}
+
+.problem-content-layout .content-tip-body,
+.problem-content-layout .content-tip-body p,
+.problem-content-layout .content-tip-body li {
+  font-size: 0.95em;
+  line-height: 1.75;
+}
+
+.problem-content-layout .content-tip-title {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.problem-content-layout .content-tip-note {
+  --tip-accent: #60a5fa;
+}
+
+.problem-content-layout .content-tip-warning {
+  --tip-accent: #f59e0b;
+}
+
+.problem-content-layout .prose-section-body blockquote {
+  margin: 1.25rem 0;
+  padding-left: 1rem;
+  border-left: 2px solid var(--accent-2);
+  color: var(--muted);
+  font-style: normal;
+}
+
+.problem-content-layout .content-deep-dive-section + .content-deep-dive-section {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top-color: color-mix(in srgb, var(--fg), transparent 85%);
+}
+
+@media (max-width: 768px) {
+  .problem-content-layout {
+    font-size: 1rem;
+    line-height: 1.75;
+  }
+
+  .problem-content-layout .prose-section-card > .prose-section-heading,
+  .problem-content-layout .prose-section-open > .prose-section-heading {
+    font-size: 1.2rem;
+  }
+}
+
+/* Major sections need clear breathing room without reintroducing cards. */
+.problem-content-layout {
+  row-gap: 2.5rem;
+  font-size: 1.0625rem;
+  line-height: 1.78;
+}
+
+.problem-content-layout > .prose-section-card > .prose-section-heading,
+.problem-content-layout > .prose-section-open > .prose-section-heading {
+  margin-bottom: 1.15rem;
+}
+
+.problem-content-layout .prose-section-body > :first-child {
+  margin-top: 0;
+}
+
+.problem-content-layout .prose-section-body p + p {
+  margin-top: 1rem;
+}
+
+@media (max-width: 768px) {
+  .problem-content-layout {
+    row-gap: 2rem;
+    font-size: 1rem;
+    line-height: 1.75;
+  }
+}
+
+/* Let article prose use the available reading column. */
+.problem-content-layout,
+.problem-content-layout .prose-section-body,
+.problem-content-layout .prose-section-body > section,
+.problem-content-layout .problem-section-wrapper {
+  width: 100%;
+  max-width: none;
+}
+
+.problem-content-layout .prose-section-body p,
+.problem-content-layout .prose-section-body li,
+.problem-content-layout .prose-section-body blockquote {
+  max-width: none;
+}
+
+.problem-content-layout .prose-section-body p,
+.problem-content-layout .prose-section-body li {
+  overflow-wrap: break-word;
+}
+
+/* Mobile-safe article layout: wide technical content scrolls inside its own region. */
+.problem-content-layout,
+.problem-content-layout > *,
+.problem-content-layout .prose-section-body,
+.problem-content-layout .prose-section-body > *,
+.problem-content-layout .quick-card-lld-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.problem-content-layout .table-wrap,
+.problem-content-layout .mermaid-viewport,
+.problem-content-layout .code-block-wrap,
+.problem-content-layout .code-viewer,
+.problem-content-layout .code-viewer-editor-wrap,
+.problem-content-layout pre {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.problem-content-layout .content-table {
+  min-width: 560px;
+}
+
+.problem-content-layout .mermaid-wrap {
+  max-width: 100%;
+}
+
+.problem-content-layout .code-tabs-buttons,
+.problem-content-layout .code-tabs-bar,
+.problem-content-layout .code-block-wrap > div:first-child {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.problem-content-layout .code-viewer-btn,
+.problem-content-layout .content-accordion-toggle {
+  min-height: 40px;
+}
+
+@media (max-width: 1023px) {
+  .problem-content-layout {
+    width: 100%;
+  }
+
+  .problem-content-layout > .flex {
+    width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .main-content {
+    width: 100%;
+    max-width: 100vw;
+    padding: 1rem;
+    overflow-x: hidden;
+  }
+
+  .problem-content-layout {
+    row-gap: 2rem;
+    font-size: 1rem;
+    line-height: 1.72;
+  }
+
+  .problem-content-layout .prose-section-body p,
+  .problem-content-layout .prose-section-body li,
+  .problem-content-layout .prose-section-body ol,
+  .problem-content-layout .prose-section-body td {
+    font-size: 1rem !important;
+    line-height: 1.72 !important;
+  }
+
+  .problem-content-layout .prose-section-card > .prose-section-heading,
+  .problem-content-layout .prose-section-open > .prose-section-heading {
+    align-items: flex-start;
+    font-size: 1.2rem;
+  }
+
+  .problem-content-layout .prose-section-body h3,
+  .problem-content-layout .prose-section-body section:not(.content-accordion) > h3 {
+    font-size: 1.1rem;
+  }
+
+  .problem-content-layout .quick-card-toggle {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding: 0.75rem;
+  }
+
+  .problem-content-layout .quick-card-hint {
+    flex-basis: calc(100% - 2rem);
+    font-size: 0.78rem;
+  }
+
+  .problem-content-layout .quick-card-body {
+    padding: 0.85rem;
+  }
+
+  .problem-content-layout .quick-card-lld-grid {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+
+  .problem-content-layout .content-tip {
+    gap: 0.6rem;
+    margin: 1.25rem 0;
+    padding: 0.8rem;
+  }
+
+  .problem-content-layout .content-accordion-toggle {
+    gap: 0.75rem;
+    padding: 0.85rem 0.15rem;
+  }
+
+  .problem-content-layout .content-table {
+    min-width: 520px;
+  }
+
+  .problem-content-layout .content-table th,
+  .problem-content-layout .content-table td,
+  .problem-content-layout .prose-section-body th,
+  .problem-content-layout .prose-section-body td {
+    padding: 0.55rem 0.65rem;
+  }
+
+  .problem-content-layout .mermaid-viewport {
+    padding: 0.85rem;
+  }
+
+  .problem-content-layout .mermaid-controls {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .main-content {
+    padding: 0.85rem;
+  }
+
+  .problem-content-layout .quick-card-badge {
+    font-size: 0.65rem;
+  }
+
+  .problem-content-layout .quick-card-lld-classes {
+    padding: 0.6rem;
+  }
+
+  .problem-content-layout .content-table {
+    min-width: 480px;
+  }
+
+  .problem-content-layout pre {
+    padding: 0.65rem;
+    font-size: 0.78rem !important;
+  }
+}
+
+/* Keep the interview time-cut label separate from its explanation. */
+.problem-content-layout .prose-section-body li > strong + p {
+  display: block;
+  margin-top: 0.35rem;
+}

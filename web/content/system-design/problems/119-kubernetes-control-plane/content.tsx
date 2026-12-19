@@ -194,7 +194,7 @@ export const content: ProblemContent = {
         },
         {
           question: "What breaks first at 10x scale?",
-          why: "etcd size and write throughput, unpaginated LIST calls, watch reconnect storms, scheduler bind QPS. Quantify before proposing fixes.",
+          why: "Database size and write throughput, unpaginated LIST calls, watch reconnect storms, and scheduler bind QPS. Quantify before proposing fixes.",
         },
       ],
       inScope: [

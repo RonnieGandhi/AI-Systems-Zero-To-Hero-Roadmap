@@ -594,7 +594,7 @@ export const content: ProblemContent = {
       },
       {
         question: "What exactly happens to the parent when a nested transaction commits, and what ordering bug could appear?",
-        answer: "commit pops the child, then replays its deletedKeys as DeleteCommand and its localBuffer as PutCommand into the parent through applyCommand. Deletes go first, then puts. Order matters only if a key is in both sets, and it cannot be, because PutCommand removes the key from deletes and DeleteCommand removes it from the buffer. So each key lands in exactly one set and the replay is safe in either order.",
+        answer: "`commit` pops the child, then replays its `deletedKeys` as `DeleteCommand` and its `localBuffer` as `PutCommand` into the parent through `applyCommand`. Deletes go first, then puts. Order matters only if a key is in both sets, and it cannot be, because `PutCommand` removes the key from deletes and `DeleteCommand` removes it from the buffer. So each key lands in exactly one set and the replay is safe in either order.",
         level: "senior",
       },
       {

@@ -160,6 +160,7 @@ export function CommentsSection({ articleUrl }: CommentsSectionProps) {
   const [replyContent, setReplyContent] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
+  const [isOpen, setIsOpen] = useState(true);
 
   useEffect(() => {
     if (activeUrl) {
@@ -235,8 +236,13 @@ export function CommentsSection({ articleUrl }: CommentsSectionProps) {
 
   return (
     <div className="mt-8 border border-[var(--line)] rounded-xl bg-[var(--bg-panel)] shadow-sm overflow-hidden">
-      {/* Permanent Header */}
-      <div className="w-full p-4 sm:p-5 border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--fg),transparent_98%)]">
+      <button
+        type="button"
+        className={`w-full p-4 sm:p-5 bg-[color-mix(in_srgb,var(--fg),transparent_98%)] text-left ${isOpen ? "border-b border-[var(--line)]" : ""}`}
+        onClick={() => setIsOpen((value) => !value)}
+        aria-expanded={isOpen}
+        aria-controls="discussion-content"
+      >
         <div className="flex items-center gap-3">
           <div
             style={{ width: "40px", height: "40px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -244,7 +250,7 @@ export function CommentsSection({ articleUrl }: CommentsSectionProps) {
           >
             <MessageSquare size={20} strokeWidth={2} />
           </div>
-          <div>
+          <div className="flex-1">
             <h3 className="font-semibold text-[var(--fg)] !m-0 text-base">
               <span className="prose-section-title">Discussion</span>
             </h3>
@@ -252,11 +258,16 @@ export function CommentsSection({ articleUrl }: CommentsSectionProps) {
               Share your thoughts, ask questions, or help others.
             </p>
           </div>
+          {isOpen ? (
+            <ChevronUp className="shrink-0 text-[var(--muted)]" size={20} aria-hidden="true" />
+          ) : (
+            <ChevronDown className="shrink-0 text-[var(--muted)]" size={20} aria-hidden="true" />
+          )}
         </div>
-      </div>
+      </button>
 
       {/* Main Discussion Content */}
-      <div className="p-4 sm:p-5 bg-[color-mix(in_srgb,var(--bg),transparent_50%)]">
+      <div id="discussion-content" className="p-4 sm:p-5 bg-[color-mix(in_srgb,var(--bg),transparent_50%)]" hidden={!isOpen}>
         {/* Main Comment Input */}
         <div className="mb-8">
           <div className="flex gap-3">

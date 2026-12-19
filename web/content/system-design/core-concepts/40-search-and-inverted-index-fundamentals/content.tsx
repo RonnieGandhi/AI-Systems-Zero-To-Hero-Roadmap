@@ -16,7 +16,7 @@ const tableAnalysis = [
 
 const tableBm25 = [
   { doc: "D4 old brown dog", length: 3, brown: "1.062 (tf 1)", dog: "1.062 (tf 1)", score: "1.115", why: "Short document that contains both terms" },
-  { doc: "D2 brown dog chase brown fox", length: 5, brown: "1.227 (tf 2)", dog: "0.851 (tf 1)", score: "1.027", why: "brown twice, but longer than average, so every factor is discounted" },
+  { doc: "D2 brown dog chase brown fox", length: 5, brown: "1.227 (tf 2)", dog: "0.851 (tf 1)", score: "1.027", why: "Contains brown twice, but is longer than average, so every factor is discounted" },
   { doc: "D1 quick brown fox", length: 3, brown: "1.062 (tf 1)", dog: "none", score: "0.379", why: "Misses dog, the term with the larger IDF" },
 ];
 

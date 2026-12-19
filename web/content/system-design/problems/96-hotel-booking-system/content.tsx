@@ -434,7 +434,7 @@ export const content: ProblemContent = {
       {
         question: "How do you set the overbooking limit, and what happens when every guest shows up?",
         answer:
-          "overbooking_limit is total_rooms x overbooking_factor, so 10 rooms with a factor of 1.1 sell 11 reservations, and the transaction rejects any night where booked_rooms has reached the limit. With a 15% historical no-show rate, 11 reservations expect 1 to 2 no-shows, so all 11 arriving is the tail event. A model predicts no-show risk per booking, for example low for a business traveler who booked recently and high for a leisure guest who booked 6 months ago without prepayment, and the factor stays within 5 to 10% per hotel. When everyone does arrive, the lowest-priority guest is walked to a partner hotel with compensation, and an alert fires when overbooking exceeds the historical no-show rate.",
+          "The overbooking_limit is total_rooms x overbooking_factor, so 10 rooms with a factor of 1.1 sell 11 reservations, and the transaction rejects any night where booked_rooms has reached the limit. With a 15% historical no-show rate, 11 reservations expect 1 to 2 no-shows, so all 11 arriving is the tail event. A model predicts no-show risk per booking, for example low for a business traveler who booked recently and high for a leisure guest who booked 6 months ago without prepayment, and the factor stays within 5 to 10% per hotel. When everyone does arrive, the lowest-priority guest is walked to a partner hotel with compensation, and an alert fires when overbooking exceeds the historical no-show rate.",
         level: "staff",
       },
       {

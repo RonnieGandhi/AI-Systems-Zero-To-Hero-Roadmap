@@ -5,6 +5,49 @@ import { decodeHtmlEntities, splitSemicolonClauses } from "@/lib/html-entities";
 import { linkifyPlainText } from "@/lib/internal-links/linkify";
 import type { LinkSection } from "@/lib/internal-links/registry";
 
+const INLINE_CODE_TOKEN = /\bactive ACL policy version|\bdocument version|\bembedding model version|\breranking latency|\bretrieval latency|\bRecall@K|\bNDCG@K|\b(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*(?:\([^()\n]*\))?|\b[a-z_$][\w$]*\([^()\n]*\)|\b[A-Za-z_$][\w$]*\b/g;
+
+const INLINE_CODE_EXCLUSIONS = new Set([
+  "A", "An", "And", "Are", "As", "At", "Be", "But", "By", "For", "From", "How", "If", "In", "Is", "It", "No", "Not", "On", "Or", "The", "This", "To", "We", "What", "When", "Why", "With", "You",
+  "API", "APIs", "EV", "HLD", "ID", "IDs", "LLD", "REST", "SDK", "SQL", "UI", "URL", "URLs",
+]);
+
+function formatInlineCode(text: string, options: ParseContentOptions): ReactNode {
+  const enableLinks = options.linkify !== false;
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+
+  for (const match of text.matchAll(INLINE_CODE_TOKEN)) {
+    const token = match[0];
+    const start = match.index ?? 0;
+    if (INLINE_CODE_EXCLUSIONS.has(token)) continue;
+    const isMethodCall = token.endsWith(")");
+    const isQualifiedName = token.includes(".");
+    const isCamelCase = /[a-z][A-Z]|[A-Z][a-z].*[A-Z]/.test(token);
+    const isConstant = /^[A-Z][A-Z0-9_]{2,}$/.test(token);
+    const isSnakeCase = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(token);
+    const isTechnicalPhrase = /^(?:Recall@K|NDCG@K)$/.test(token);
+    if (!isMethodCall && !isQualifiedName && !isCamelCase && !isConstant && !isSnakeCase && !isTechnicalPhrase) continue;
+
+    if (start > cursor) {
+      const before = text.slice(cursor, start);
+      parts.push(enableLinks ? linkifyPlainText(before, options.excludeSlug, options.section) : before);
+    }
+    parts.push(<code key={`code-${start}`}>{token}</code>);
+    cursor = start + token.length;
+  }
+
+  if (cursor === 0) {
+    return enableLinks ? linkifyPlainText(text, options.excludeSlug, options.section) : text;
+  }
+
+  if (cursor < text.length) {
+    const after = text.slice(cursor);
+    parts.push(enableLinks ? linkifyPlainText(after, options.excludeSlug, options.section) : after);
+  }
+  return parts;
+}
+
 export type ParseContentOptions = {
   /** Skip linking to the page the reader is already on */
   excludeSlug?: string;
@@ -180,11 +223,8 @@ function parseRichString(text: string, options: ParseContentOptions): ReactNode 
     }
   }
 
-  const enableLinks = options.linkify !== false;
   if (!decoded.includes("**") && !decoded.includes("`")) {
-    return enableLinks
-      ? linkifyPlainText(decoded, options.excludeSlug, options.section)
-      : decoded;
+    return formatInlineCode(decoded, options);
   }
 
   const boldParts = decoded.split("**");
@@ -215,9 +255,7 @@ function parseCodeSegments(text: string, options: ParseContentOptions): ReactNod
   const decoded = decodeHtmlEntities(text);
   const enableLinks = options.linkify !== false;
   if (!decoded.includes("`")) {
-    return enableLinks
-      ? linkifyPlainText(decoded, options.excludeSlug, options.section)
-      : decoded;
+    return formatInlineCode(decoded, options);
   }
 
   const codeParts = decoded.split("`");

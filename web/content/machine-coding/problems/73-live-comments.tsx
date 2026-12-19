@@ -500,7 +500,7 @@ Live Comments System  ·  UML Class Diagram
           ├───────────────────────────────────────────────────────────────┤
           │ - commentsStore: Map<String, Queue<Comment>>                  │
           │ - catchUpBuffers: Map<String, Deque<Comment>>                 │
-          │ - sequenceGenerators: Map<String, AtomicLong>                 │
+          │ - streamLocks: Map<String, Object>                              │
   │ - streamLocks: Map<String, Object>                            │
           │ - moderationBlacklist: Set<String>                            │
           │ - catchUpBufferSize: int                                      │

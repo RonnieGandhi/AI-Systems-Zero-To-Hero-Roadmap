@@ -590,8 +590,8 @@ Follower / Following System  ·  UML Class Diagram
   │ + getFollowerCount(u)  «AHA O(1) cache»                     │
   └───────────┬─────────────────────────────────────────────────┘
               │ records edges
-              ▼
-  ┌───────────────────────┐
+
+  ┌───────────┬───────────┐
   │    FollowRelation     │
   ├───────────────────────┤
   │ - followerId: String  │

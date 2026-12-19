@@ -655,8 +655,8 @@ Logger Library  ·  UML Class Diagram
   │ + info/warn/error(msg): void  │
   └───────────────┬───────────────┘
                   │ delegates finished line (never null, defaults to NullSink)
-                  ▼
-  ┌───────────────────────────────────┐
+
+  ┌───────────────┬───────────────────┐
   │            «interface»            │
   │         LogSink (implementor)     │
   ├───────────────────────────────────┤

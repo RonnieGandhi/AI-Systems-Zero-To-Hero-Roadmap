@@ -946,8 +946,8 @@ Notification Service  ·  UML Class Diagram
                                     │ + route(..): ChannelType  │    │ + route(..): ChannelType  │                    │
                                     └───────────────────────────┘    └───────────────────────────┘                    │
                                                                                                                       │ creates
-                                                                                                                      ▼
-                                                                                                           ┌─────────────────────┐
+
+                                                                                                           ┌──────────┬──────────┐
                                                                                                            │     «interface»     │
                                                                                                            │ NotificationChannel │
                                                                                                            ├─────────────────────┤

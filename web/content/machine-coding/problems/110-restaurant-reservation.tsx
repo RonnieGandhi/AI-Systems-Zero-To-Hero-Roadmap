@@ -1350,7 +1350,7 @@ Restaurant Reservation  ·  UML Class Diagram
                       │ - promoteFromWaitlist(): void                                  │
                       │ - describe(r): String                                          │
                       │ - emit(event, message): void                                   │
-                      └────────────────────────────────────────────────────────────────┘
+                      └─────────────────────────────┬─────────────────┬────────────────┘
                               │ ◆ owns many tables                              │ uses (one strategy)
                               │                                                 │
                               │                                                 │

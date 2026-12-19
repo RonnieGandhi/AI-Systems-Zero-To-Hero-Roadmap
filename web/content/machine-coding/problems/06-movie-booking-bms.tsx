@@ -890,12 +890,12 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
   │ - status: SeatStatus          │        │ - isWeekend: boolean        │        │ - seats: List<Seat>             │        └─────────────────────────────────────────┘
   │ - reservationTime: long       │        │ - seats: Map<String, Seat>  │        │ - amount: double                │                             △
   │ - holderId: String            │        └─────────────────────────────┘        │ - state: BookingState           │                             ┊
-  │ - lock: ReentrantLock         │        └─────────────────────────────┘        │ - state: BookingState           │                             ┊
-  ├───────────────────────────────┤                                               │ - createdAt: long               │                             ┊
-  │ + reserve(ttl, bookingId): bool│                                               ├─────────────────────────────────┤                             ┊
-  │ + book(bookingId): void       │                                               │ + confirm(): void  «sync»       │                             ┊
-  │ + release(bookingId): void    │                                               │ + cancel(reason): void  «sync»  │                             ┊
-  │ + getStatus(ttl): SeatStatus  │                                               └─────────────────────────────────┘                             ┊
+  │ - lock: ReentrantLock         │                                               │ - createdAt: long               │                             ┊
+  ├───────────────────────────────┤                                               ├─────────────────────────────────┤                             ┊
+  │ + reserve(ttl, bookingId): bool │                                             │ + confirm(): void  «sync»       │                             ┊
+  │ + book(bookingId): void       │                                               │ + cancel(reason): void  «sync»  │                             ┊
+  │ + release(bookingId): void    │                                               └─────────────────────────────────┘                             ┊
+  │ + getStatus(ttl): SeatStatus  │                                                                                                               ┊
   └───────────────────────────────┘                                                                                                               ┊
                                                                                                                                                   ┊
                                                                                                                                                   ┊

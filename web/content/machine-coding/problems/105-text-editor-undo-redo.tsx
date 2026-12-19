@@ -1237,17 +1237,17 @@ Text Editor with Undo and Redo  ·  UML Class Diagram
                                         │ + redoDepth(): int                         │
                                         │ + historyLabels(): List<String>            │
                                         └────────────────────────────────────────────┘
-                                                               │
+                                        └──────────────────────┬─────────────────────┘
                     ┌──────────────────────────────────────────┼────────────────────────────────────┐
-                    ▼ owns                                     ▼ owns                               ▼ notifies
-┌────────────────────────────────────────┐    ┌────────────────────────────────┐    ┌────────────────────────────────┐
+                    │ owns                                     │ owns                               │ notifies
+┌───────────────────┬────────────────────┐    ┌────────────────┬───────────────┐    ┌───────────────┬────────────────┐
 │            UndoRedoManager             │    │            Document            │    │          «interface»           │
 ├────────────────────────────────────────┤    ├────────────────────────────────┤    │         EditorObserver         │
 │ - maxHistory: int                      │    │ - text: StringBuilder          │    ├────────────────────────────────┤
 │ - coalesceWindowMs: long               │    │ - cursor: Cursor               │    │ + onChange(text, cursor): void │
 │ - undoStack: Deque<Command>            │    ├────────────────────────────────┤    └────────────────────────────────┘
-│ - redoStack: Deque<Command>            │    │ + text(): String               │                    △
-│ - typingRunOpen: boolean               │    │ + length(): int                │                    ┊ implements
+│ - undoStack: Deque<Command>            │    ├────────────────────────────────┤    └───────────────△────────────────┘
+│ - redoStack: Deque<Command>            │    │ + text(): String               │                    ┊ implements
 │ - lastTypedAt: long                    │    │ + cursor(): Cursor             │                    ┊
 ├────────────────────────────────────────┤    │ + insert(pos, s): void         │                    ┊
 │ + execute(cmd, doc, typing, now): void │    │ + delete(pos, len): String     │                    ┊
@@ -1255,13 +1255,13 @@ Text Editor with Undo and Redo  ·  UML Class Diagram
 │ + redo(doc): bool                      │    │ - checkPosition(pos): void     │                    ┊
 │ + seal(): void                         │    │ - checkRange(pos, len): void   │                    ┊
 │ + undoDepth(): int                     │    └────────────────────────────────┘                    ┊
-│ + redoDepth(): int                     │                     ◆                                    ┊
-│ + labels(): List<String>               │                     │ owns                               ┊
-└────────────────────────────────────────┘                     │                                    ┊
-                    ◆                                          │                                    ┊
-                    │ holds two stacks of Command              │                                    ┊
-                    ▼                                          ▼                                    ┊
-┌────────────────────────────────────────┐    ┌────────────────────────────────┐    ┌────────────────────────────────┐
+│ + undoDepth(): int                     │    └────────────────┬───────────────┘                    ┊
+│ + redoDepth(): int                     │                     ◆ owns                             ┊
+│ + labels(): List<String>               │                     │                                    ┊
+└───────────────────┬────────────────────┘                     │                                    ┊
+                    ◆ holds two stacks of Command              │                                    ┊
+                    │                                          │                                    ┊
+┌───────────────────┬────────────────────┐    ┌────────────────┬───────────────┐    ┌────────────────────────────────┐
 │              «interface»               │    │             Cursor             │    │           StatusBar            │
 │                Command                 │    ├────────────────────────────────┤    │   (driver stand-in for a UI)   │
 ├────────────────────────────────────────┤    │ - position: int                │    ├────────────────────────────────┤
@@ -1269,20 +1269,20 @@ Text Editor with Undo and Redo  ·  UML Class Diagram
 │ + undo(doc): void                      │    │ + position(): int              │    │ + lastView: String             │
 │ + describe(): String                   │    │ + moveTo(pos): void            │    ├────────────────────────────────┤
 │ + tryMerge(next): bool                 │    │ + save(): CursorMemento        │    │ + onChange(text, cursor): void │
-└────────────────────────────────────────┘    │ + restore(m): void             │    └────────────────────────────────┘
-                    △                         └────────────────────────────────┘
-                    ┊ implements                               ┊ creates
+└───────────────────△────────────────────┘    │ + restore(m): void             │    └────────────────────────────────┘
+                    ┊ implements                               └────────────────┬───────────────┘
+                    ┊                                          ┊ creates
                     ┊                                          ▼
-                    ┊                         ┌────────────────────────────────┐
+                    ┊                         ┌────────────────┬───────────────┐
                     ┊                         │            «record»            │
                     ┊                         │         CursorMemento          │
                     ┊                         ├────────────────────────────────┤
                     ┊                         │ + position: int  (immutable)   │
                     ┊                         └────────────────────────────────┘
                     ┊
-                 ┌┄┄┴┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┬┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┐
+                 ┌┄┄┴┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┬┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┐
                  ┊                                       ┊                                       ┊
-┌──────────────────────────────────┐    ┌──────────────────────────────────┐    ┌──────────────────────────────────┐
+┌────────────────┴─────────────────┐    ┌────────────────┴─────────────────┐    ┌────────────────┴─────────────────┐
 │          InsertCommand           │    │          DeleteCommand           │    │          ReplaceCommand          │
 ├──────────────────────────────────┤    ├──────────────────────────────────┤    ├──────────────────────────────────┤
 │ - position: int                  │    │ - position: int                  │    │ - position: int                  │

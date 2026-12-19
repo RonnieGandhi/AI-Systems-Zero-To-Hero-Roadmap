@@ -583,8 +583,8 @@ Mentions & Tagging System  ·  UML Class Diagram
   │ - triggerNotification(userId, postId)                        │
   └─────────────────┬────────────────────────────────────────────┘
                     │ stores posts
-                    ▼
-  ┌──────────────────────────────────┐
+
+  ┌─────────────────┬────────────────┐
   │               Post               │
   ├──────────────────────────────────┤
   │ - id, authorId, content: String  │

@@ -969,8 +969,8 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
   ┌────────────────────────────────────────────────────────┐    ┌──────────────────────────────────────────────────────┐    ┌─────────────────────────────────────────────────────────────────┐    ┌───────────────────────────┐
   │                   CandidateGenerator                   │    │                     RankingModel                     │    │                            «static»                             │    │         «static»          │
   ├────────────────────────────────────────────────────────┤    ├──────────────────────────────────────────────────────┤    │                         DiversityFilter                         │    │       EmbeddingMath       │
-  │ - videoCatalog: Map<String, VideoFeature>              │    │ - wSimilarity, wEngagement: double                   │    ├─────────────────────────────────────────────────────────────────┤    ├───────────────────────────┤
-  ├────────────────────────────────────────────────────────┤    │ - wFreshness: double                                 │    │ + applyDiversity(ranked, scores, catCap, creatorCap, limit)   │    │ + cosineSimilarity(a, b)  │
+  │ - videoCatalog: Map<String, VideoFeature>              │    │ - wSimilarity, wEngagement: double                   │    │ + applyDiversity(ranked, scores, catCap, creatorCap, limit)   │    │ + cosineSimilarity(a, b)  │
+  ├────────────────────────────────────────────────────────┤    │ - wFreshness: double                                 │    └─────────────────────────────────────────────────────────────────┘    └───────────────────────────┘
   │ + generateCandidates(user, limit)  «cosine retrieval»  │    ├──────────────────────────────────────────────────────┤    └─────────────────────────────────────────────────────────────────┘    └───────────────────────────┘
   └────────────────────────────────────────────────────────┘    │ + calculateRankScore(user, video)  «weighted blend»  │
                                                                 └──────────────────────────────────────────────────────┘

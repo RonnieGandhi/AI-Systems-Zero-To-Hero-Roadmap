@@ -580,8 +580,8 @@ Git Version Control  ·  UML Class Diagram
                               │ + log()  walk parent links                         │
                               └──────────────────────────┬─────────────────────────┘
                                                          │ owns
-                                                         ▼
-                                       ┌──────────────────────────────────┐
+
+                                       ┌─────────────────┬────────────────┐
                                        │          ObjectDatabase          │
                                        ├──────────────────────────────────┤
                                        │ - store: Map<String, GitObject>  │
@@ -589,8 +589,8 @@ Git Version Control  ·  UML Class Diagram
                                        │ + store(obj)  get(hash)          │
                                        └─────────────────┬────────────────┘
                                                          │ stores (content-addressed)
-                                                         ▼
-                                   ┌──────────────────────────────────────────┐
+
+                                   ┌─────────────────────┬────────────────────┐
                                    │                 abstract                 │
                                    │                GitObject                 │
                                    ├──────────────────────────────────────────┤

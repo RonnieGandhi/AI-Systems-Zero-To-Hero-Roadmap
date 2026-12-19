@@ -970,8 +970,8 @@ ATM Machine  ·  UML Class Diagram
                                                   ├──────────────────────────────────┤
                                                   │ + setNext(c): void               │
                                                   │ + dispense(amt, out, inv): bool  │
-                                                  └──────────────────────────────────┘
-                                                                    △ implements  (Chain of Responsibility: $100 -> $50 -> $20)
+                                                  └─────────────────△────────────────┘
+                                                                    ┊ implements  (Chain of Responsibility: $100 -> $50 -> $20)
                                                                     ┊
                                                                     ┊
                                                   ┌──────────────────────────────────┐

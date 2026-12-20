@@ -96,6 +96,20 @@ export default async function ProfilePage({ params }: ProfileProps) {
     completedAt: number | null;
   };
 
+  const hldLookup = new Map<string, { title: string; href: string }>();
+  for (const p of allHldProblems) {
+    const entry = { title: p.title, href: `/system-design/problems/${p.slug}` };
+    hldLookup.set(p.id, entry);
+    hldLookup.set(p.slug, entry);
+  }
+
+  const mcLookup = new Map<string, { title: string; href: string }>();
+  for (const p of allMcProblems) {
+    const entry = { title: p.title, href: `/machine-coding/problems/${p.slug}` };
+    mcLookup.set(p.id, entry);
+    mcLookup.set(p.slug, entry);
+  }
+
   const categorySources: Array<{
     progressKey: string;
     typeLabel: string;
@@ -104,27 +118,25 @@ export default async function ProfilePage({ params }: ProfileProps) {
       {
         progressKey: "hld-progress",
         typeLabel: "System Design",
-        lookup: new Map(
-          allHldProblems.map((p) => [p.id, { title: p.title, href: `/system-design/problems/${p.slug}` }])
-        ),
+        lookup: hldLookup,
       },
       {
         progressKey: "machine-coding-problems-progress",
         typeLabel: "Machine Coding",
-        lookup: new Map(
-          allMcProblems.map((p) => [p.id, { title: p.title, href: `/machine-coding/problems/${p.slug}` }])
-        ),
+        lookup: mcLookup,
       },
     ];
 
   const recentSolved: SolvedItemEntry[] = [];
+  const seenHrefs = new Set<string>();
   for (const { progressKey, typeLabel, lookup } of categorySources) {
     const subMap = rawProgress[progressKey];
     if (!subMap || typeof subMap !== "object") continue;
     for (const [id, val] of Object.entries(subMap)) {
       if (!isProgressCompleted(val as any)) continue;
       const meta = lookup.get(id);
-      if (!meta) continue;
+      if (!meta || seenHrefs.has(meta.href)) continue;
+      seenHrefs.add(meta.href);
       recentSolved.push({
         key: `${progressKey}:${id}`,
         title: meta.title,

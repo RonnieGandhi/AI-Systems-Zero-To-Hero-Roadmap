@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'crypto';
+import { computeUserStatsFromProgress } from '../lib/progress-utils';
 
 // Seeded PRNG (Mulberry32) for reproducible simulation steps
 let seed = Date.now();
@@ -81,41 +82,7 @@ if (!url || !key) {
 const supabase = createClient(url, key);
 
 function computeXpForProgress(progress: Record<string, any>) {
-  let totalXp = 0;
-  let weeklyXp = 0;
-  const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-  const now = Date.now();
-  const categories = ["hld-progress", "hld-core-progress", "machine-coding-problems-progress", "machine-coding-patterns-progress"];
-
-  categories.forEach(cat => {
-    const categoryMap = progress[cat];
-    if (typeof categoryMap !== 'object' || categoryMap === null) return;
-    Object.values(categoryMap).forEach(val => {
-      let isDone = false;
-      let completedAt = 0;
-      let wTime = 0;
-
-      if (val === true) {
-        isDone = true;
-      } else if (typeof val === 'number' && val > 0) {
-        isDone = true;
-        completedAt = val;
-      } else if (typeof val === 'object' && val !== null && (val as any).completedAt > 0) {
-        isDone = true;
-        completedAt = (val as any).completedAt;
-        wTime = (val as any).weightedTimeSpentSeconds || Math.round(((val as any).timeSpentSeconds || 0) * ((val as any).weightApplied || 1));
-      }
-
-      if (isDone) {
-        const xpGained = wTime > 0 ? Math.round((wTime / 60) * 10) : 15;
-        totalXp += xpGained;
-        if (completedAt && (now - completedAt) < SEVEN_DAYS_MS) {
-          weeklyXp += xpGained;
-        }
-      }
-    });
-  });
-
+  const { totalXp, weeklyXp } = computeUserStatsFromProgress(progress);
   return { totalXp, weeklyXp };
 }
 
@@ -337,8 +304,68 @@ async function advanceWeek() {
     }
   }
 
+  // 5. Refresh xp_score and weekly_xp_score for all real (non-bot) users from their raw progress
+  console.log(`\n🔄 Refreshing XP scores for real users...`);
+  let realUsersScanned = 0;
+  let realUsersChanged = 0;
+  let realUsersUpdated = 0;
+  let realPage = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('users')
+      .select('id, progress, xp_score, weekly_xp_score')
+      .not('id', 'like', '00000000-0000-4000-8000-%')
+      .range(realPage * pageSize, (realPage + 1) * pageSize - 1);
+
+    if (error) {
+      console.error(`❌ Error fetching real users page ${realPage + 1}:`, error.message);
+      break;
+    }
+    if (!data || data.length === 0) break;
+
+    realUsersScanned += data.length;
+
+    const toUpdate = data
+      .map(user => {
+        const { totalXp, weeklyXp } = computeXpForProgress(user.progress || {});
+        return {
+          id: user.id,
+          xp_score: totalXp,
+          weekly_xp_score: weeklyXp,
+          changed: user.xp_score !== totalXp || user.weekly_xp_score !== weeklyXp,
+        };
+      })
+      .filter(u => u.changed);
+
+    realUsersChanged += toUpdate.length;
+
+    for (const user of toUpdate) {
+      const { error: updateError } = await supabase
+        .from('users')
+        .update({
+          xp_score: user.xp_score,
+          weekly_xp_score: user.weekly_xp_score,
+        })
+        .eq('id', user.id);
+
+      if (updateError) {
+        console.error(`❌ Error updating XP for user ${user.id}:`, updateError.message);
+      } else {
+        realUsersUpdated++;
+      }
+    }
+
+    if (data.length < pageSize) break;
+    realPage++;
+  }
+
+  console.log(`  - Real Users Scanned: ${realUsersScanned}`);
+  console.log(`  - Real Users With Changed XP: ${realUsersChanged}`);
+  console.log(`  - Real Users Updated: ${realUsersUpdated}`);
+
   console.log(`\n🎉 SUNDAY WEEKLY UPDATE COMPLETE!`);
-  console.log(`Successfully updated ${successCount} bot records in live Supabase DB!`);
+  console.log(`Successfully updated ${successCount} bot records and ${realUsersUpdated} real user XP scores in live Supabase DB!`);
 }
 
 advanceWeek().catch(err => {

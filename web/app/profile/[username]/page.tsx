@@ -2,12 +2,17 @@ import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { unstable_noStore as noStore } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
+import Link from "@/components/link";
 import { getAllProblems } from "@/lib/content";
 import { getAllMachineCodingProblems } from "@/lib/machine-coding-content";
 import { ProfileHeader } from "./profile-header";
 import { ProfileHeatmap } from "./profile-heatmap";
 import { SiteShell } from "@/components/site-shell";
-import { computeUserStatsFromProgress, getEarliestProgressTimestamp } from "@/lib/progress-utils";
+import {
+  computeUserStatsFromProgress,
+  getProgressTimestamp,
+  isProgressCompleted,
+} from "@/lib/progress-utils";
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
@@ -80,6 +85,59 @@ export default async function ProfilePage({ params }: ProfileProps) {
     }
   });
 
+  const allHldProblems = getAllProblems();
+  const allMcProblems = getAllMachineCodingProblems();
+
+  type SolvedItemEntry = {
+    key: string;
+    title: string;
+    href: string;
+    typeLabel: string;
+    completedAt: number | null;
+  };
+
+  const categorySources: Array<{
+    progressKey: string;
+    typeLabel: string;
+    lookup: Map<string, { title: string; href: string }>;
+  }> = [
+      {
+        progressKey: "hld-progress",
+        typeLabel: "System Design",
+        lookup: new Map(
+          allHldProblems.map((p) => [p.id, { title: p.title, href: `/system-design/problems/${p.slug}` }])
+        ),
+      },
+      {
+        progressKey: "machine-coding-problems-progress",
+        typeLabel: "Machine Coding",
+        lookup: new Map(
+          allMcProblems.map((p) => [p.id, { title: p.title, href: `/machine-coding/problems/${p.slug}` }])
+        ),
+      },
+    ];
+
+  const recentSolved: SolvedItemEntry[] = [];
+  for (const { progressKey, typeLabel, lookup } of categorySources) {
+    const subMap = rawProgress[progressKey];
+    if (!subMap || typeof subMap !== "object") continue;
+    for (const [id, val] of Object.entries(subMap)) {
+      if (!isProgressCompleted(val as any)) continue;
+      const meta = lookup.get(id);
+      if (!meta) continue;
+      recentSolved.push({
+        key: `${progressKey}:${id}`,
+        title: meta.title,
+        href: meta.href,
+        typeLabel,
+        completedAt: getProgressTimestamp(val as any),
+      });
+    }
+  }
+
+  recentSolved.sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
+  const lastTenSolved = recentSolved.slice(0, 10);
+
   return (
     <SiteShell showSectionSwitcher={false}>
       <div className="w-full flex flex-col items-center">
@@ -106,11 +164,11 @@ export default async function ProfilePage({ params }: ProfileProps) {
               </div>
               <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                 <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">System Design</span>
-                <span className="text-3xl font-bold text-[var(--fg)]">{stats.sysDesignSolved} <span className="text-lg text-[var(--muted)]">/ {getAllProblems().length}</span></span>
+                <span className="text-3xl font-bold text-[var(--fg)]">{stats.sysDesignSolved} <span className="text-lg text-[var(--muted)]">/ {allHldProblems.length}</span></span>
               </div>
               <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                 <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">Machine Coding</span>
-                <span className="text-3xl font-bold text-[var(--fg)]">{stats.mcSolved} <span className="text-lg text-[var(--muted)]">/ {getAllMachineCodingProblems().length}</span></span>
+                <span className="text-3xl font-bold text-[var(--fg)]">{stats.mcSolved} <span className="text-lg text-[var(--muted)]">/ {allMcProblems.length}</span></span>
               </div>
             </div>
           </div>
@@ -128,6 +186,74 @@ export default async function ProfilePage({ params }: ProfileProps) {
                 <ProfileHeatmap progressMap={flatProgress} />
               </div>
             </div>
+          </div>
+
+          {/* Recently Solved Section */}
+          <div className="flex flex-col gap-5 w-full bg-[color-mix(in_srgb,var(--line),transparent_70%)] rounded-2xl p-6 sm:p-10 border border-[var(--line)]">
+            <h2 className="text-xl sm:text-2xl font-bold flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center shadow-sm">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+              </div>
+              Recent
+            </h2>
+            {lastTenSolved.length === 0 ? (
+              <div className="mt-2 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl p-6 text-center text-sm text-[var(--muted)]">
+                No problems solved yet.
+              </div>
+            ) : (
+              <ul className="mt-2 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl divide-y divide-[var(--line)] overflow-hidden">
+                {lastTenSolved.map((item) => {
+                  const solvedDate = item.completedAt
+                    ? new Date(item.completedAt).toLocaleDateString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                      timeZone: "UTC",
+                    })
+                    : null;
+
+                  return (
+                    <li key={item.key}>
+                      <Link
+                        prefetch={false}
+                        href={item.href}
+                        className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-5 py-3.5 hover:bg-[color-mix(in_srgb,var(--primary),transparent_94%)] transition-colors"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="shrink-0 text-[var(--primary)]"
+                            aria-hidden="true"
+                          >
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                          </svg>
+                          <span className="font-medium text-[var(--fg)] group-hover:text-[var(--primary)] transition-colors truncate">
+                            {item.title}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0 pl-7 sm:pl-0">
+                          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--line),transparent_40%)] text-[var(--muted)] border border-[var(--line)]">
+                            {item.typeLabel}
+                          </span>
+                          {solvedDate && (
+                            <span className="text-xs text-[var(--muted)] tabular-nums min-w-[82px] text-right">
+                              {solvedDate}
+                            </span>
+                          )}
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </div>
       </div>

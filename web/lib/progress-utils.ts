@@ -59,24 +59,21 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
 
   const seenIds = new Set<string>();
 
-  const processCategory = (progressMap: any) => {
+  const processCategory = (progressMap: any, countXp: boolean) => {
     let solvedCount = 0;
     Object.entries(progressMap).forEach(([id, val]: [string, any]) => {
       if (isProgressCompleted(val) && !seenIds.has(id)) {
         seenIds.add(id);
         solvedCount++;
-        const wTime = getWeightedTimeSpent(val);
+        if (!countXp) return;
+
+        const wTime = getCappedWeightedTimeSpent(val);
         const completedAt = getProgressTimestamp(val);
-        
-        let xpGained = 0;
-        if (wTime > 0) {
-          xpGained = Math.round((wTime / 60) * 10);
-        } else {
-          xpGained = 15; // Baseline for legacy completions without tracked time
-        }
-        
+
+        const xpGained = wTime > 0 ? Math.max(15, Math.round((wTime / 60) * 10)) : 15;
+
         totalXp += xpGained;
-        
+
         // Add to weekly XP if completed in the last 7 days
         if (completedAt && (Date.now() - completedAt) < SEVEN_DAYS_MS) {
           weeklyXp += xpGained;
@@ -86,10 +83,10 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
     return solvedCount;
   };
 
-  const sysDesignSolved = processCategory(hldProgress);
-  const mcSolved = processCategory(mcProgress);
-  const coreSolved = processCategory(coreProgress);
-  const patternsSolved = processCategory(mcPatternsProgress);
+  const sysDesignSolved = processCategory(hldProgress, true);
+  const mcSolved = processCategory(mcProgress, true);
+  const coreSolved = processCategory(coreProgress, false);
+  const patternsSolved = processCategory(mcPatternsProgress, false);
 
   const totalSolved = sysDesignSolved + mcSolved + coreSolved + patternsSolved;
   const tierInfo = calculateUserTier({ totalSolved, sysDesignSolved, mcSolved });
@@ -281,6 +278,29 @@ export function getEarliestProgressTimestamp(rawProgress: Record<string, any> = 
 export function getProgressTimeSpent(val: ProgressValue): number {
   if (typeof val === "object" && val !== null && typeof val.timeSpentSeconds === "number") {
     return val.timeSpentSeconds;
+  }
+  return 0;
+}
+
+/**
+ * Maximum active reading time (seconds) counted toward XP for a single problem
+ * so leaving an article tab open does not disproportionately inflate XP.
+ */
+export const MAX_XP_TIME_SECONDS = 1800; // 30 minutes
+
+/**
+ * Extract weighted time spent in seconds capped at MAX_XP_TIME_SECONDS raw seconds.
+ */
+export function getCappedWeightedTimeSpent(val: ProgressValue): number {
+  if (typeof val === "object" && val !== null) {
+    const w = val.weightApplied ?? 1.0;
+    if (typeof val.timeSpentSeconds === "number" && val.timeSpentSeconds > 0) {
+      const cappedSeconds = Math.min(val.timeSpentSeconds, MAX_XP_TIME_SECONDS);
+      return Math.round(cappedSeconds * w);
+    }
+    if (typeof val.weightedTimeSpentSeconds === "number" && val.weightedTimeSpentSeconds > 0) {
+      return Math.round(Math.min(val.weightedTimeSpentSeconds, MAX_XP_TIME_SECONDS * w));
+    }
   }
   return 0;
 }

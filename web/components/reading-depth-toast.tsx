@@ -71,9 +71,11 @@ export function ReadingDepthToastContainer() {
           <span className="font-bold text-sm text-[var(--fg)] tracking-tight">
             {activeToast.label}
           </span>
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
-            +{activeToast.xp} XP
-          </span>
+          {activeToast.xp > 0 && (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
+              +{activeToast.xp} XP
+            </span>
+          )}
         </div>
         <div className="text-xs text-[var(--muted)] mt-0.5 flex items-center gap-1.5">
           <span>{activeToast.description}</span>
@@ -83,7 +85,7 @@ export function ReadingDepthToastContainer() {
               <span className="font-mono text-[11px] text-[var(--fg)] opacity-90">{formattedTime}</span>
             </>
           )}
-          {activeToast.weightApplied && activeToast.weightApplied > 1 && (
+          {activeToast.xp > 0 && activeToast.weightApplied && activeToast.weightApplied > 1 && (
             <>
               <span>•</span>
               <span className="text-[10px] font-semibold text-amber-400">

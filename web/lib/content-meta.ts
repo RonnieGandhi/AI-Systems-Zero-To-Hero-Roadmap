@@ -89,10 +89,11 @@ export function enrichContentItems<T extends { slug: string; order?: number }>(
   // Sort items by order first
   const sorted = [...items].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
-  const startDate = new Date("2026-03-31T09:00:00Z").getTime();
+  const startDate = new Date("2026-11-01T09:00:00Z").getTime();
+  const maxMs = new Date("2026-12-20T18:00:00Z").getTime();
   let currentMs = startDate;
 
-  // Choose standard increment parameters per content type to fit in March 31 - May 23 range
+  // Choose standard increment parameters per content type to fit in Nov 1 - Dec 20 range
   let minIncrementHours = 6;
   let maxIncrementHours = 18;
 
@@ -104,7 +105,7 @@ export function enrichContentItems<T extends { slug: string; order?: number }>(
     maxIncrementHours = 36;
   } else {
     minIncrementHours = 6;
-    maxIncrementHours = 11.5;
+    maxIncrementHours = 9.8;
   }
 
   const enriched = sorted.map((item, index) => {
@@ -113,9 +114,8 @@ export function enrichContentItems<T extends { slug: string; order?: number }>(
     const incrementHours = minIncrementHours + rand * (maxIncrementHours - minIncrementHours);
     currentMs += incrementHours * 60 * 60 * 1000;
 
-    const maxMs = new Date("2026-05-23T23:59:59Z").getTime();
     if (currentMs >= maxMs) {
-      currentMs = maxMs - (103 - index) * 60 * 60 * 1000;
+      currentMs = maxMs - (sorted.length - index) * 60 * 60 * 1000;
     }
 
     const dateObj = new Date(currentMs);

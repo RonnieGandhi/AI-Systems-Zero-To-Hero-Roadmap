@@ -198,7 +198,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         badge: depthInfo.badge,
         label: depthInfo.label,
         description: depthInfo.description,
-        xp: depthInfo.xp,
+        xp: prob.type === "core-concept" || prob.type === "design-pattern" ? 0 : depthInfo.xp,
         timeSpentSeconds: totalTimeSpent,
         variant: metric.variant,
         weightApplied: metric.weightApplied,

@@ -222,7 +222,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
         badge: depthInfo.badge,
         label: depthInfo.label,
         description: depthInfo.description,
-        xp: depthInfo.xp,
+        xp: storageKeyPrefix === "machine-coding-problems" ? depthInfo.xp : 0,
         timeSpentSeconds: prevTime,
         variant: metric.variant,
         weightApplied: metric.weightApplied,

@@ -161,7 +161,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
         badge: depthInfo.badge,
         label: depthInfo.label,
         description: depthInfo.description,
-        xp: depthInfo.xp,
+        xp: 0,
         timeSpentSeconds: prevTime,
         variant: metric.variant,
         weightApplied: metric.weightApplied,

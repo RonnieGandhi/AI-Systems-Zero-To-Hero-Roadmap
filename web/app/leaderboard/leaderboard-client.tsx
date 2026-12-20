@@ -99,9 +99,9 @@ export function LeaderboardClient({ allTimeUsers, weeklyUsers }: LeaderboardClie
           <div className="bg-[var(--bg-panel)] border border-[var(--primary)]/30 rounded-xl p-4 text-sm text-[var(--text-secondary)] animate-in fade-in slide-in-from-top-2">
             <p className="mb-2"><strong className="text-[var(--fg)]">Experience Points (XP)</strong> reward high-quality learning, not just rushing through content.</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li><strong>Time & Depth:</strong> You earn ~10 XP for every minute of active, focused reading.</li>
+              <li><strong>Problems Only:</strong> XP is earned from System Design and Machine Coding problems (not core concepts or design patterns).</li>
+              <li><strong>Time & Depth:</strong> You earn ~10 XP per minute of active reading, capped at 30 minutes per problem (minimum 15 XP per solved problem).</li>
               <li><strong>Difficulty Multipliers:</strong> Medium problems give 1.5x XP. Hard/Staff problems give 2.0x XP.</li>
-              <li><strong>Consistent Study:</strong> Revisit topics and use the 'Deep Dive' toggle to maximize your gains.</li>
             </ul>
           </div>
         )}

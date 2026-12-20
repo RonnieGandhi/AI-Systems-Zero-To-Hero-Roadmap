@@ -206,11 +206,19 @@ export function EvolutionContent({ phases }: { phases: EvolutionPhase[] }) {
       {phases.map((phase) => (
         <section key={phase.phase} className="senior-evolution-phase">
           <h3>{phase.phase}</h3>
+          <div className="flex flex-wrap items-center gap-1.5 my-2">
+            <strong>Key components:</strong>
+            {phase.components.map((component, idx) => (
+              <span
+                key={`${component}-${idx}`}
+                className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs sm:text-[13px] font-medium bg-[color-mix(in_srgb,var(--line),transparent_45%)] text-[var(--fg)] border border-[var(--line)]"
+              >
+                <RichText>{component}</RichText>
+              </span>
+            ))}
+          </div>
           <p>
             <RichText>{phase.description}</RichText>
-          </p>
-          <p>
-            <strong>Key components:</strong> <RichText>{phase.components.join(" · ")}</RichText>
           </p>
           <p>
             <strong>Move to next phase when:</strong> <RichText>{phase.trigger}</RichText>

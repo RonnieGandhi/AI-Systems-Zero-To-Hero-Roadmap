@@ -21,37 +21,30 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/machine-coding/sheets/maco30",
     "/machine-coding/sheets/maco60",
     "/machine-coding/sheets/macoAll",
-    "/system-design-roadmap",
-    "/backend-engineer-roadmap",
-    "/senior-engineer-roadmap",
-    "/distributed-systems-roadmap",
-    "/software-engineering-interview-roadmap",
-    "/low-level-design-roadmap",
-    "/staff-engineer-roadmap",
-    "/database-design-roadmap",
-    "/microservices-architecture-roadmap",
-  ].map((route) => ({
-    url: `${domain}${route}`,
-    lastModified: new Date(),
-    changeFrequency: "daily" as const,
-    priority: route === "" ? 1.0 : route.endsWith("-roadmap") ? 0.9 : 0.8,
-  }));
+  ].map((route) => {
+    const isLegal = route === "/privacy" || route === "/terms";
+    return {
+      url: `${domain}${route}`,
+      lastModified: new Date(),
+      changeFrequency: isLegal ? ("yearly" as const) : ("daily" as const),
+      priority: route === "" ? 1.0 : isLegal ? 0.3 : 0.8,
+    };
+  });
 
   // HLD Problems
   const hldProblems = getAllProblems().map((problem) => ({
     url: `${domain}/system-design/problems/${problem.slug}`,
     lastModified: problem.isoDate ? new Date(problem.isoDate) : new Date(),
     changeFrequency: "monthly" as const,
-    priority: 0.7,
+    priority: 0.9,
   }));
-
 
   // Core Concepts (System Design Path)
   const coreConceptsSystemDesign = getAllCoreConcepts().map((concept) => ({
     url: `${domain}/system-design/core-concepts/${concept.slug}`,
     lastModified: concept.isoDate ? new Date(concept.isoDate) : new Date(),
     changeFrequency: "monthly" as const,
-    priority: 0.6,
+    priority: 0.9,
   }));
 
   // LLD Problems
@@ -59,7 +52,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     url: `${domain}/machine-coding/problems/${problem.slug}`,
     lastModified: problem.isoDate ? new Date(problem.isoDate) : new Date(),
     changeFrequency: "monthly" as const,
-    priority: 0.7,
+    priority: 0.9,
   }));
 
   // LLD Design Patterns
@@ -67,40 +60,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     url: `${domain}/machine-coding/design-patterns/${pattern.slug}`,
     lastModified: pattern.isoDate ? new Date(pattern.isoDate) : new Date(),
     changeFrequency: "monthly" as const,
-    priority: 0.7,
-  }));
-
-  // Company Interview Routes
-  const hldCompanies = new Set<string>();
-  for (const problem of getAllProblems()) {
-    if (problem.companies) {
-      for (const c of problem.companies) {
-        hldCompanies.add(c.toLowerCase().replace(/\s+/g, "-"));
-      }
-    }
-  }
-  
-  const lldCompanies = new Set<string>();
-  for (const problem of getAllMachineCodingProblems()) {
-    if (problem.companies) {
-      for (const c of problem.companies) {
-        lldCompanies.add(c.toLowerCase().replace(/\s+/g, "-"));
-      }
-    }
-  }
-
-  const hldCompanyRoutes = Array.from(hldCompanies).map((companySlug) => ({
-    url: `${domain}/interviews/${companySlug}-system-design`,
-    lastModified: new Date(),
-    changeFrequency: "weekly" as const,
-    priority: 0.8,
-  }));
-  
-  const lldCompanyRoutes = Array.from(lldCompanies).map((companySlug) => ({
-    url: `${domain}/interviews/${companySlug}-machine-coding`,
-    lastModified: new Date(),
-    changeFrequency: "weekly" as const,
-    priority: 0.8,
+    priority: 0.9,
   }));
 
   return [
@@ -109,7 +69,5 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ...coreConceptsSystemDesign,
     ...lldProblems,
     ...lldDesignPatterns,
-    ...hldCompanyRoutes,
-    ...lldCompanyRoutes,
   ];
 }

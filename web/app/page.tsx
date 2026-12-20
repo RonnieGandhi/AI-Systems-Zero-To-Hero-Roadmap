@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { SiteShell } from "@/components/site-shell";
 import { StructuredData } from "@/components/structured-data";
-import { getAllCoreConcepts, getAllProblems, getAllSheets } from "@/lib/content";
-import { getAllMachineCodingDesignPatterns, getAllMachineCodingProblems, getAllMachineCodingSheets } from "@/lib/machine-coding-content";
+import { getAllCoreConcepts, getAllProblems, getAllSheets, getSheetProblems } from "@/lib/content";
+import { getAllMachineCodingDesignPatterns, getAllMachineCodingProblems, getAllMachineCodingSheets, getMachineCodingSheetItems } from "@/lib/machine-coding-content";
 
 export const metadata: Metadata = {
   title: "The Design Round – System Design & Machine Coding Interview Prep",
@@ -28,6 +28,8 @@ export default function HomePage() {
   const totalMacoProblems = getAllMachineCodingProblems().length;
   const totalConcepts = getAllCoreConcepts().length;
   const totalPatterns = getAllMachineCodingDesignPatterns().length;
+  const topHldProblems = getSheetProblems("arch25").slice(0, 12);
+  const topLldProblems = getMachineCodingSheetItems("maco30").slice(0, 12);
 
   const websiteSchema = {
     "@context": "https://schema.org",
@@ -302,6 +304,30 @@ export default function HomePage() {
                   </div>
                 </Link>
               </div>
+
+              <div className="mt-2 pt-5 border-t border-[var(--line)]">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Most Asked HLD Problems
+                  </h3>
+                  <Link prefetch={false} href="/system-design/sheets/arch25" className="text-xs font-semibold text-[var(--primary)] hover:underline">
+                    View all 25 →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {topHldProblems.map((problem) => (
+                    <Link
+                      key={problem.slug}
+                      prefetch={false}
+                      href={`/system-design/problems/${problem.slug}`}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] text-sm font-medium text-[var(--fg)] hover:text-[var(--primary)] transition-colors"
+                    >
+                      <span className="truncate">{problem.title}</span>
+                      <span aria-hidden="true" className="text-[var(--muted)] shrink-0">→</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* LLD Section */}
@@ -390,6 +416,30 @@ export default function HomePage() {
                     </div>
                   </div>
                 </Link>
+              </div>
+
+              <div className="mt-2 pt-5 border-t border-[var(--line)]">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Most Asked LLD Problems
+                  </h3>
+                  <Link prefetch={false} href="/machine-coding/sheets/maco30" className="text-xs font-semibold text-[var(--primary)] hover:underline">
+                    View all 30 →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {topLldProblems.map((problem) => (
+                    <Link
+                      key={problem.slug}
+                      prefetch={false}
+                      href={`/machine-coding/problems/${problem.slug}`}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] text-sm font-medium text-[var(--fg)] hover:text-[var(--primary)] transition-colors"
+                    >
+                      <span className="truncate">{problem.title}</span>
+                      <span aria-hidden="true" className="text-[var(--muted)] shrink-0">→</span>
+                    </Link>
+                  ))}
+                </div>
               </div>
             </div>
 

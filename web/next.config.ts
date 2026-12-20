@@ -92,6 +92,56 @@ const nextConfig: NextConfig = {
         destination: "/system-design/problems/:slug",
         permanent: true,
       },
+      {
+        source: "/interviews/:slug*",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/system-design-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/backend-engineer-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/database-design-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/distributed-systems-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/low-level-design-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/microservices-architecture-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/senior-engineer-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/software-engineering-interview-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/staff-engineer-roadmap",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
     ];
   },
 };

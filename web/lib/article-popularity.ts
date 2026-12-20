@@ -30,19 +30,15 @@ export function getArticlePopularityMetrics(slug: string, readTime: number = 10,
     baseRating = 4.0; // fallback for new/unknown articles
   }
 
-  // Time-based randomness: move max 0.45 up or down
+  // Time-based randomness: move max 0.45 up or down within [3.9, 4.85]
   // Changes every 24 hours based on the current UTC day
+  const MIN_RATING = 3.9;
+  const MAX_RATING = 4.85;
   const currentDay = Math.floor(Date.now() / 86400000);
   const hRating = hashString(slug + currentDay.toString());
-  const noise = (((hRating % 100) / 100) * 0.90) - 0.45;
-
-  let finalRating = baseRating + noise;
-
-  if (finalRating >= 5) {
-    finalRating = 4.9;
-  } else {
-    finalRating = Math.max(0, finalRating);
-  }
+  const minRating = Math.min(MAX_RATING, Math.max(MIN_RATING, baseRating - 0.45));
+  const maxRating = Math.max(minRating, Math.min(MAX_RATING, baseRating + 0.45));
+  const finalRating = minRating + ((hRating % 100) / 100) * (maxRating - minRating);
 
   // 3. Views Calculation
   let baseViews = (ARTICLE_VIEWS as Record<string, number>)[slug];

@@ -580,8 +580,7 @@ Git Version Control  ·  UML Class Diagram
                               │ + log()  walk parent links                         │
                               └──────────────────────────┬─────────────────────────┘
                                                          │ owns
-
-                                       ┌─────────────────┬────────────────┐
+                                       ┌─────────────────▼────────────────┐
                                        │          ObjectDatabase          │
                                        ├──────────────────────────────────┤
                                        │ - store: Map<String, GitObject>  │
@@ -589,8 +588,7 @@ Git Version Control  ·  UML Class Diagram
                                        │ + store(obj)  get(hash)          │
                                        └─────────────────┬────────────────┘
                                                          │ stores (content-addressed)
-
-                                   ┌─────────────────────┬────────────────────┐
+                                   ┌─────────────────────▼────────────────────┐
                                    │                 abstract                 │
                                    │                GitObject                 │
                                    ├──────────────────────────────────────────┤
@@ -676,7 +674,7 @@ Git Version Control  ·  UML Class Diagram
             <li>Store the <code>Blob</code> in the Object Database (<code>odb</code>).</li>
             <li>Update the <code>index</code> (staging area) mapping the file path to the newly generated <code>Blob</code>'s hash.</li>
           </ol>
-          
+
           <h3>2. Committing Staged Files</h3>
           <ol>
             <li>Iterate over the <code>index</code> to gather all staged file paths and their associated blob hashes.</li>
@@ -769,7 +767,7 @@ function Simulator() {
   const [index, setIndex] = useState<Record<string, string>>({}); // filename -> hash
   const [branches, setBranches] = useState<Record<string, string | null>>({ main: null });
   const [head, setHead] = useState<string>("main");
-  
+
   const [filename, setFilename] = useState("hello.txt");
   const [filecontent, setFilecontent] = useState("Hello World!");
   const [commitMsg, setCommitMsg] = useState("Initial commit");
@@ -791,7 +789,7 @@ function Simulator() {
 
     const hash = generateHash("blob");
     const newBlob: SimGitObject = { hash, type: "blob", label: `Blob: ${filecontent.substring(0, 15)}...` };
-    
+
     setOdb(prev => ({ ...prev, [hash]: newBlob }));
     setIndex(prev => ({ ...prev, [filename]: hash }));
     addLog(`Staged '${filename}' (hash: ${hash}).`, "success");
@@ -809,7 +807,7 @@ function Simulator() {
     const parentHash = branches[head] || null;
     const commitHash = generateHash("commit");
     const newCommit: SimGitObject = { hash: commitHash, type: "commit", label: `Commit: ${commitMsg}` };
-    
+
     (newCommit as any).parentHash = parentHash;
     (newCommit as any).treeHash = treeHash;
 
@@ -851,10 +849,10 @@ function Simulator() {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: "24px" }}>
-        
+
         {/* Left Column: Actions */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Add Form */}
           <form onSubmit={handleAdd} style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -909,7 +907,7 @@ function Simulator() {
 
         {/* Right Column: States & History */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           <div style={{
             background: "rgba(255, 255, 255, 0.02)", border: "1px solid rgba(255, 255, 255, 0.06)", borderRadius: "12px", padding: "16px"
           }}>

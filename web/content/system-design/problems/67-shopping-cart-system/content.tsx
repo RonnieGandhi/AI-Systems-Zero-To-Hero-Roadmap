@@ -252,7 +252,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>In-Memory Key-Value Storage</h3>
             <p>
               Cart reads occur on almost every storefront page navigation, so authenticated cart data is maintained in Redis Hashes with sub-millisecond access. For a broader overview of caching tiers, review <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis Patterns</Link> and <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns</Link>. Anonymous guest carts remain on the client device until login triggers an atomic Lua script merge into the primary user key.
             </p>
@@ -280,7 +279,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Atomic Merge Workflow</h3>
             <p>Merging guest carts into existing user carts is a critical edge case. Interviewers expect an atomic transaction model rather than vulnerable read-modify-write patterns that risk race conditions.</p>
             <p>When a guest with 3 items signs in to an account that already contains 2 items, the service merges entries by taking the maximum quantity for overlapping SKUs. Executing this logic via a Redis Lua script ensures complete atomicity against concurrent login sessions.</p>
             <FlowList items={[
@@ -310,7 +308,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Checkout Price Verification</h3>
             <p>Shopping carts frequently sit untouched for days or weeks, making product price changes and inventory depletion inevitable. Clarify your stale-pricing policy before detailing batch lookup flows.</p>
             <p>The system adopts a hybrid resolution policy: capture item price at initial add time, then reconcile against current catalog rates during checkout. If the current price is lower, the customer receives the discount. If higher, the UI flags the increase and prompts confirmation before charging.</p>
             <p>On cart page load:</p>

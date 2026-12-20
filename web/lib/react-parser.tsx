@@ -34,7 +34,12 @@ function formatInlineCode(text: string, options: ParseContentOptions): ReactNode
 
     if (start > cursor) {
       const before = text.slice(cursor, start);
-      parts.push(enableLinks ? linkifyPlainText(before, options.excludeSlug, options.section) : before);
+      const rendered = enableLinks ? linkifyPlainText(before, options.excludeSlug, options.section) : before;
+      parts.push(
+        React.isValidElement(rendered) && rendered.key == null
+          ? <React.Fragment key={`text-${cursor}`}>{rendered}</React.Fragment>
+          : rendered,
+      );
     }
     parts.push(<code key={`code-${start}`}>{token}</code>);
     cursor = start + token.length;
@@ -46,9 +51,14 @@ function formatInlineCode(text: string, options: ParseContentOptions): ReactNode
 
   if (cursor < text.length) {
     const after = text.slice(cursor);
-    parts.push(enableLinks ? linkifyPlainText(after, options.excludeSlug, options.section) : after);
+    const rendered = enableLinks ? linkifyPlainText(after, options.excludeSlug, options.section) : after;
+    parts.push(
+      React.isValidElement(rendered) && rendered.key == null
+        ? <React.Fragment key={`tail-${cursor}`}>{rendered}</React.Fragment>
+        : rendered,
+    );
   }
-  return parts;
+  return parts.length === 1 ? parts[0] : <React.Fragment>{parts}</React.Fragment>;
 }
 
 export type ParseContentOptions = {

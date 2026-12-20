@@ -54,6 +54,15 @@ function main() {
       }
     }
 
+    const deepDiveCount = (content.match(/type:\s*"component-deep-dive"/g) || []).length;
+    if (deepDiveCount > 1) {
+      const stackedDeepDiveH3 =
+        /type:\s*"component-deep-dive"[\s\S]{0,120}?title:\s*"([^"]+)"[\s\S]{0,200}?content:\s*\(\s*(?:<div[^>]*>\s*)?(?:<section[^>]*>\s*)?<h3>([^<]+)<\/h3>/g;
+      for (const match of content.matchAll(stackedDeepDiveH3)) {
+        warnings.push(`${dir}: stacked h3 under component-deep-dive "${match[1]}" ("${match[2]}")`);
+      }
+    }
+
   }
 
   if (errors.length > 0) {

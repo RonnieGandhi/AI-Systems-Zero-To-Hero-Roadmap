@@ -398,7 +398,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <section>
-          <h3>Surge Pricing Formula and Smoothing Functions</h3>
           <p>The pipeline turns the supply and demand counts of a zone into a ratio, maps the ratio to a multiplier with a continuous piecewise function, and then damps the result.</p>
           <p>For each zone (H3 cell, resolution 7, about 5.16 km²), every 60 seconds, demand is the ride requests opened in the zone in the last 5 minutes. Supply is the DISTINCT drivers whose latest ping in the window says available: count drivers, not pings, because a driver pings every 4 s, so 75 pings per window.</p>
           <FormulaList items={[
@@ -428,7 +427,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <section>
-          <h3>Geospatial Indexing: Uber H3 Hexagonal Grid</h3>
           <p>H3 hexagons suit geospatial pricing because every neighbor of a cell is the same distance away. Blending with the neighbors keeps one street crossing from moving the price from 1.0x to 3.0x. See <Link prefetch={false} href="/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2" className="content-internal-link">Geospatial Indexing: Geohash, Quadtree, S2 and H3</Link> for the resolution table.</p>
           <p>Grid squares have corner neighbors that are farther away than edge neighbors. H3 hexagons have all 6 neighbors equidistant, while the 12 pentagon cells have 5.</p>
           <ul>
@@ -454,7 +452,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <section>
-          <h3>Predictive Demand Modeling and Supply Incentives</h3>
           <p>Predictive surge is a staff-level extension. It positions driver incentives ahead of demand spikes so that the live multiplier stays manageable for riders.</p>
           <p>Features are historical demand (same hour/day/week), weather, events (concert end time), real-time trend (demand increasing?), and time of day.</p>
           <p>The model is XGBoost per zone with a prediction horizon of 15-30 min. For the use case &quot;Zone X will have 3x surge in 15 min&quot;, show drivers an incentive to head there.</p>
@@ -471,7 +468,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <section>
-          <h3>Window Semantics: Sliding vs Tumbling Windows</h3>
           <p>The window type decides what a rider sees at the boundary. Counters that reset at a fixed minute mark cause sudden price drops.</p>
           <p>A tumbling window (5 min) resets counts every 5 min. At minute 4:59 surge is high. At minute 5:00 the counter resets to 0 and surge drops to 1x. Sudden drops at window boundaries create bad UX.</p>
           <p>A sliding window (5 min window, 1 min slide) covers the LAST 5 minutes at any given second. Every 1 minute Flink re-evaluates with updated counts, with no sudden resets and smooth, continuous surge updates.</p>

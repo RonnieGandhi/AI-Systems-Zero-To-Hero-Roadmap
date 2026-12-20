@@ -369,7 +369,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Product Entity Resolution</h3>
             <p>
               Product matching is the core algorithmic challenge in multi-retailer aggregation because the same product has different titles, formats and identifiers on each site. The pipeline tries an exact GTIN or UPC match first, then falls back to fuzzy matching and a human review queue.
             </p>
@@ -413,7 +412,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Multi-Source Ingestion Architecture</h3>
             <p>
               Ingestion prefers affiliate APIs first, structured bulk feeds second, and headless browser scraping last as a targeted gap filler with rate limiting and proxy rotation.
             </p>
@@ -443,7 +441,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Asynchronous Price Alert Pipeline</h3>
             <p>
               Price alerts invert the normal read path. Instead of a user asking for a price, each price change is matched against stored user thresholds, and the checks are batched so a burst of changes does not become a burst of queries.
             </p>

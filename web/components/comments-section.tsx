@@ -162,28 +162,66 @@ export function CommentsSection({ articleUrl }: CommentsSectionProps) {
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
   const [isOpen, setIsOpen] = useState(true);
 
-  useEffect(() => {
-    if (activeUrl) {
-      fetchComments();
-    }
-  }, [activeUrl]);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const fetchedUrlRef = useRef<string | null>(null);
+  const [visibleUrl, setVisibleUrl] = useState<string | null>(null);
 
-  const fetchComments = async () => {
-    setIsLoading(true);
-    try {
-      const res = await fetch(`/api/comments?url=${encodeURIComponent(activeUrl)}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          setComments(data.comments || []);
+  // Defer fetching comments until the discussion section is near the viewport
+  useEffect(() => {
+    if (!activeUrl || visibleUrl === activeUrl) return;
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      const id = window.setTimeout(() => setVisibleUrl(activeUrl), 0);
+      return () => window.clearTimeout(id);
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleUrl(activeUrl);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "300px 0px" }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [activeUrl, visibleUrl]);
+
+  useEffect(() => {
+    if (!activeUrl || visibleUrl !== activeUrl || fetchedUrlRef.current === activeUrl) return;
+    fetchedUrlRef.current = activeUrl;
+
+    let cancelled = false;
+    let completed = false;
+    (async () => {
+      setIsLoading(true);
+      try {
+        const res = await fetch(`/api/comments?url=${encodeURIComponent(activeUrl)}`);
+        if (!cancelled && res.ok) {
+          const data = await res.json();
+          if (!cancelled && data.success) {
+            setComments(data.comments || []);
+            completed = true;
+          }
+        }
+      } catch (err) {
+        console.error("Failed to fetch comments:", err);
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
         }
       }
-    } catch (err) {
-      console.error("Failed to fetch comments:", err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    })();
+
+    return () => {
+      cancelled = true;
+      if (!completed && fetchedUrlRef.current === activeUrl) {
+        fetchedUrlRef.current = null;
+      }
+    };
+  }, [activeUrl, visibleUrl]);
 
   const toggleReplies = (commentId: string) => {
     setExpandedReplies((prev) => ({
@@ -235,7 +273,7 @@ export function CommentsSection({ articleUrl }: CommentsSectionProps) {
   const getRepliesFor = (parentId: string) => replies.filter((r) => r.parent_id === parentId);
 
   return (
-    <div className="mt-8 border border-[var(--line)] rounded-xl bg-[var(--bg-panel)] shadow-sm overflow-hidden">
+    <div ref={containerRef} className="mt-8 border border-[var(--line)] rounded-xl bg-[var(--bg-panel)] shadow-sm overflow-hidden">
       <button
         type="button"
         className={`w-full p-4 sm:p-5 bg-[color-mix(in_srgb,var(--fg),transparent_98%)] text-left ${isOpen ? "border-b border-[var(--line)]" : ""}`}

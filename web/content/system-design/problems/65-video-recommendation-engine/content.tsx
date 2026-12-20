@@ -320,7 +320,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Two-Stage Retrieval and Ranking Funnel</h3>
             <p>
               The synchronous request path operates as a two-stage funnel: Stage 1 retrieves approximately 500 candidates from a FAISS
               ANN index in under 10ms, while Stage 2 runs a cross-network ranking model on that shortlist in under 40ms.
@@ -346,7 +345,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Embedding-Based Retrieval and ANN Search</h3>
             <p>
               User and video embeddings reside in a shared 256-dimensional vector space. The two-tower model trains offline so that the
               dot product of user and video embeddings correlates directly with watch probability. This mathematical alignment enables ANN search at
@@ -378,7 +376,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Near-Real-Time Feature Updates</h3>
             <p>
               Recommendations feel fresh when user features update within minutes of a watch event. The streaming path
               updates lightweight features in Redis, while the heavy two-tower retraining job runs nightly and rebuilds the FAISS index.
@@ -410,7 +407,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Post-Ranking Filters: Diversity and Quality</h3>
             <p>
               The ranking model optimizes engagement, while post-ranking filters enforce essential product constraints such as diversity,
               freshness, quality floors, and business rules so the feed does not devolve into a monoculture from a single channel.
@@ -435,7 +431,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cold Start for New Users and New Videos</h3>
             <p>
               Cold start is where many recommendation system designs stumble in interviews. Address this with a deliberate fallback ladder
               (trending content, followed by content-based heuristics, and finally collaborative filtering) that gradually hands off to full personalization as watch history accumulates.

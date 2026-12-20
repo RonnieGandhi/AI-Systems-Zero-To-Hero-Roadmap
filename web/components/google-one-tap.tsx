@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { mergeProgressMaps } from "@/lib/progress-utils";
 
 declare global {
@@ -26,9 +26,12 @@ export function GoogleOneTap() {
     return null;
   });
 
+  const userId = user?.id ?? null;
+  const syncedUserIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     function initGoogleOneTap() {
-      if (user) return; // Already authenticated, do not prompt again
+      if (userId) return; // Already authenticated, do not prompt again
 
       // Clear Google One Tap cooldown cookie on localhost to make local testing smooth and bypass 24h lockout
       if (typeof window !== "undefined" && window.location.hostname === "localhost") {
@@ -87,11 +90,14 @@ export function GoogleOneTap() {
     const handleAuthChange = () => {
       const stored = localStorage.getItem("tdr_user");
       if (!stored) {
+        syncedUserIdRef.current = null;
         setUser(null);
       } else {
         try {
-          setUser(JSON.parse(stored));
+          const parsed = JSON.parse(stored);
+          setUser((prev) => (prev && JSON.stringify(prev) === JSON.stringify(parsed) ? prev : parsed));
         } catch {
+          syncedUserIdRef.current = null;
           setUser(null);
         }
       }
@@ -116,27 +122,36 @@ export function GoogleOneTap() {
     return () => {
       window.removeEventListener("tdr-auth-change", handleAuthChange);
     };
-  }, [user]);
+  }, [userId]);
 
-  // Trigger cloud sync/merge once when a user is loaded/logged-in
+  // Trigger cloud sync/merge once per logged-in user ID
   useEffect(() => {
-    if (!user) return;
-    const currentUserId = user.id;
+    if (!userId) {
+      syncedUserIdRef.current = null;
+      return;
+    }
+    if (syncedUserIdRef.current === userId) return;
+    syncedUserIdRef.current = userId;
 
-    async function pullAndMergeProgress() {
+    async function pullAndMergeProgress(currentUserId: string) {
       try {
         const res = await fetch("/api/progress", {
           headers: {},
         });
-        
+
+        if (syncedUserIdRef.current !== currentUserId) return;
+
         if (res.status === 401) {
           // Session expired or cookie deleted. Force local logout.
+          syncedUserIdRef.current = null;
           localStorage.removeItem("tdr_user");
           window.dispatchEvent(new Event("tdr-auth-change"));
           return;
         }
-        
+
         const data = await res.json();
+        if (syncedUserIdRef.current !== currentUserId) return;
+
         if (data.success && data.progress) {
           const cloudProgress = data.progress;
           const keys = [
@@ -159,6 +174,7 @@ export function GoogleOneTap() {
           const isSyncMerged = localStorage.getItem("tdr_sync_merged") === "true";
 
           let localChanged = false;
+          let cloudNeedsUpdate = false;
           const mergedProgress: Record<string, any> = {};
 
           for (const key of keys) {
@@ -175,13 +191,17 @@ export function GoogleOneTap() {
             } else {
               // Initial login transition: perform union merge of guest data
               mergedMap = { ...cloudMap };
-              
+
               if (key.endsWith("-progress")) {
                 mergedMap = mergeProgressMaps(cloudMap, localMap);
+                if (Object.entries(mergedMap).some(([id, val]) => cloudMap[id] !== val)) {
+                  cloudNeedsUpdate = true;
+                }
               } else if (key.endsWith("-starred")) {
                 for (const [itemId, value] of Object.entries(localMap)) {
-                  if (value === true) {
+                  if (value === true && cloudMap[itemId] !== true) {
                     mergedMap[itemId] = true;
+                    cloudNeedsUpdate = true;
                   }
                 }
               } else if (key.endsWith("-notes")) {
@@ -189,11 +209,13 @@ export function GoogleOneTap() {
                   const cloudNote = cloudMap[itemId] || "";
                   if (typeof localNote === "string" && localNote.length > cloudNote.length) {
                     mergedMap[itemId] = localNote;
+                    cloudNeedsUpdate = true;
                   }
                 }
               } else if (key === "tdr_study_onboarding_v1") {
-                if (!cloudMap.version) {
+                if (!cloudMap.version && Object.keys(localMap).length > 0) {
                   mergedMap = { ...localMap };
+                  cloudNeedsUpdate = true;
                 }
               }
             }
@@ -210,30 +232,34 @@ export function GoogleOneTap() {
             }
           }
 
-          // Mark that initial onboarding merge has completed for this active session
-          localStorage.setItem("tdr_sync_merged", "true");
-
           if (localChanged) {
             // Instantly notify UI observers to redraw progress circular charts and tables
             window.dispatchEvent(new Event("hld-local-state-updated"));
           }
 
-          // Push the final clean, fully merged consistent state back to Supabase
-          await fetch("/api/progress", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ progress: mergedProgress }),
-          });
+          // Only push back to Supabase when the initial guest merge actually changed cloud state
+          if (cloudNeedsUpdate) {
+            const postRes = await fetch("/api/progress", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ progress: mergedProgress }),
+            });
+            if (postRes.ok) {
+              localStorage.setItem("tdr_sync_merged", "true");
+            }
+          } else {
+            localStorage.setItem("tdr_sync_merged", "true");
+          }
         }
       } catch (err) {
         console.error("Failed to sync and merge offline-local progress with cloud:", err);
       }
     }
 
-    pullAndMergeProgress();
-  }, [user]);
+    pullAndMergeProgress(userId);
+  }, [userId]);
 
   // Headless component; UI rendering is delegated to the SiteShell top navbar/header
   return null;

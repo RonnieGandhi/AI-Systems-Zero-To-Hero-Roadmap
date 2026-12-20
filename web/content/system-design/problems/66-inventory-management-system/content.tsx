@@ -317,7 +317,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Two-Phase Reservation Lifecycle</h3>
             <p>The two-phase reservation flow forms the architectural backbone for consistency, ensuring that checkout reservations never result in overselling.</p>
             <p>Normal catalog traffic relies on cached PostgreSQL sellable counts, whereas flash sale traffic shifts to Redis atomic decrements and reconciles back to the durable database ledger asynchronously after the event.</p>
           </section>
@@ -337,7 +336,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Flash Sale Concurrency: Redis Counter</h3>
             <p>When interviewers probe spike traffic, explain that PostgreSQL row locks collapse under concurrent transactions. We offload atomic decrements to Redis and reconcile back to the database later.</p>
             <p><strong>Problem</strong>: a flash sale of 1,000 units attracts 500K users hitting &quot;Buy&quot; simultaneously. In PostgreSQL, <code>SELECT ... FOR UPDATE</code> takes a row-level lock, leaving 500K waiting and causing timeout/crash.</p>
             <p><strong>Solution</strong>: use Redis as the fast path for stock decrements. Pre-sale setup is:</p>
@@ -357,7 +355,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Multi-Warehouse Stock Allocation Strategies</h3>
             <p>Multi-warehouse allocation is a common interview probe. Clarify whether you optimize for shipping costs, delivery speed, or regional inventory balance. Amazon&apos;s hybrid scoring model demonstrates a strong senior design approach.</p>
             <p>A user orders SKU-123, which is available in 3 warehouses:</p>
             <ContentTable

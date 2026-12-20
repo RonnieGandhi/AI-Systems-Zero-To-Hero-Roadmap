@@ -334,7 +334,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Lifecycle State Transitions</h3>
             <p>Every saga progression maps directly to a validated transition in the state machine. State transitions represent append-only facts, and invalid state jumps are rejected at the API gateway rather than patched silently in the database.</p>
           </section>
           <section>
@@ -353,7 +352,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Distributed Saga Orchestration</h3>
             <p>The saga pattern is the central architecture topic for distributed order workflows. Walk through each sequential forward step and its corresponding compensating transaction before detailing service boundaries. For a detailed breakdown of 2PC vs Saga, review <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> and <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Saga and Outbox</Link>.</p>
             <p>Step 1 records the initial order entity, Step 2 reserves inventory in the <Link prefetch={false} href="/system-design/problems/66-inventory-management-system" className="content-internal-link">Inventory Management System</Link>, Step 3 captures payment, and Step 4 confirms the order. If any step fails, compensating transactions execute in reverse order to release holds and restore consistency.</p>
             <p>Placing an order involves multiple services, so use the SAGA pattern rather than 2PC.</p>
@@ -384,7 +382,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Multi-Warehouse Fulfillment</h3>
             <p>Multi-warehouse orders represent a common real-world operational requirement. Explain how parent order states derive dynamically from child shipment states, ensuring partial shipments and cancellations compose cleanly.</p>
             <p>An order with 3 items sourced from different warehouses is automatically split:</p>
             <ul>
@@ -412,7 +409,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Client-Generated Idempotency Keys</h3>
             <p>Network timeouts during checkout are guaranteed at massive scale, so interviewers expect client-generated idempotency tokens rather than relying solely on server-side deduplication.</p>
             <p><strong>Problem</strong>: the user clicks &quot;Place Order&quot; and the network times out, then clicks again. Without idempotency, two identical orders are created and charged twice.</p>
             <p>The client generates <code>idempotency_key</code> (UUID) on checkout page load, and both clicks send the same <code>idempotency_key</code>. The server then:</p>

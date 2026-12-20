@@ -810,7 +810,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Statistical Confidence Ranking</h3>
             <p>
               Naive upvote subtraction creates severe ranking distortions by favoring controversial high traffic answers over high confidence consensus answers. The Wilson score confidence interval solves this problem by modeling ratings as a Bernoulli trial and calculating the statistical lower bound of positive feedback.
             </p>
@@ -846,7 +845,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Hybrid Fan-Out Architecture</h3>
             <p>
               The design balances feed freshness and database write amplification across standard users and high follower creators.
             </p>
@@ -878,7 +876,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Semantic Question Deduplication</h3>
             <p>
               The deduplication pipeline detects duplicate and semantically overlapping questions at submission time to concentrate discussion into authoritative knowledge hubs.
             </p>

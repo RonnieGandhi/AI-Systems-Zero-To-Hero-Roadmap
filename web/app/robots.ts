@@ -12,6 +12,16 @@ export default function robots(): MetadataRoute.Robots {
           "DuckDuckBot",
         ],
         allow: "/",
+        disallow: "/api/",
+      },
+      {
+        // Block Meta AI / indexing crawlers; leave facebookexternalhit allowed so WhatsApp/IG/FB link previews keep working
+        userAgent: [
+          "meta-webindexer",
+          "meta-externalagent",
+          "FacebookBot",
+        ],
+        disallow: "/",
       },
       {
         userAgent: [
@@ -23,14 +33,15 @@ export default function robots(): MetadataRoute.Robots {
           "PerplexityBot",
           "OMGilibot",
           "YouBot",
-          "FacebookBot",
           "Applebot-Extended",
         ],
         allow: "/",
+        disallow: "/api/",
       },
       {
         userAgent: "*",
         allow: "/",
+        disallow: "/api/",
         crawlDelay: 10,
       },
     ],

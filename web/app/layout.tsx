@@ -80,7 +80,13 @@ export default function RootLayout({
               
               window.addEventListener('pageshow', function (event) {
                 if (event.persisted) {
-                  window.location.reload();
+                  try {
+                    let theme = window.localStorage.getItem('hld-theme') || 'dark';
+                    document.documentElement.setAttribute('data-theme', theme);
+                  } catch (e) {}
+                  window.dispatchEvent(new Event('hld-local-state-updated'));
+                  window.dispatchEvent(new Event('tdr-auth-change'));
+                  window.dispatchEvent(new Event('tdr-study-onboarding-change'));
                 }
               });
             `,

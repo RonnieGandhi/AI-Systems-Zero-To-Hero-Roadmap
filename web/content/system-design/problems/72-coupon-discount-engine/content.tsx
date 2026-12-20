@@ -394,7 +394,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Coupon Rule Engine and Eligibility Flow</h3>
             <p>
               Coupons need flexible eligibility rules evaluated against the live cart. Because validation runs on every cart update, the engine reads cached rule JSON, checks the validity window, reads the usage counters without changing them, and then evaluates line-item constraints.
             </p>
@@ -444,7 +443,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Coupon Stacking and Exclusivity Policies</h3>
             <p>
               Stacking policies balance promotional appeal against margin protection. The engine uses stack groups and an exclusivity flag to decide whether several discounts may combine on one order.
             </p>
@@ -472,7 +470,6 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Atomic Usage Counters and Race Conditions</h3>
             <p>
               During a flash promotion hundreds of shoppers try to take the last few redemption slots at the same moment. A Redis Lua script runs as one atomic step, so the counter checks, the increments and the rollback cannot interleave. PostgreSQL then confirms each winner with a conditional update.
             </p>
@@ -513,7 +510,6 @@ return 1                                                  -- reserved
       content: (
         <div className="stack-md">
           <section>
-            <h3>Auto-Apply Promotion Evaluation</h3>
             <p>
               Auto-apply promotions run when the cart page loads, so shoppers do not need to enter a code. The engine picks the best combination of site-wide, category and order-tier offers without slowing the page.
             </p>

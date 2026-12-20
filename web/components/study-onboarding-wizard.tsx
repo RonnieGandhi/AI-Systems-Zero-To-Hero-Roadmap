@@ -46,7 +46,7 @@ export function StudyOnboardingWizard() {
         path.startsWith("/system-design/") ||
         path.startsWith("/sheets/");
       if (isRelevant) {
-        timer = window.setTimeout(() => setOpen(true), 600);
+        timer = window.setTimeout(() => setOpen(true), 20000);
       }
     }
 
@@ -250,7 +250,7 @@ export function StudyOnboardingWizard() {
                 </p>
               </>
             )}
-            
+
             <button
               type="button"
               className="text-xs text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"

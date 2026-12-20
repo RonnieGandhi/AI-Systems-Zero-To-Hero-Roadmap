@@ -55,11 +55,6 @@ export default function HomePage() {
     "@type": "WebSite",
     "url": "https://thedesignround.com",
     "name": "The Design Round",
-    "potentialAction": {
-      "@type": "SearchAction",
-      "target": "https://thedesignround.com/search?q={search_term_string}",
-      "query-input": "required name=search_term_string"
-    }
   };
 
   return (

@@ -2,8 +2,23 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { SiteShell } from "@/components/site-shell";
 import { StructuredData } from "@/components/structured-data";
-import { getAllCoreConcepts, getAllProblems, getAllSheets, getSheetProblems } from "@/lib/content";
+import { getAllCoreConcepts, getAllProblems, getAllSheets } from "@/lib/content";
 import { getAllMachineCodingDesignPatterns, getAllMachineCodingProblems, getAllMachineCodingSheets, getMachineCodingSheetItems } from "@/lib/machine-coding-content";
+
+const TOP_HLD_SEO_SLUGS = [
+  "01-url-shortener",
+  "02-api-rate-limiter",
+  "07-real-time-chat",
+  "15-video-streaming-platform",
+  "19-ride-hailing-uber",
+  "06-news-feed-system",
+  "08-twitter-timeline",
+  "09-instagram",
+  "25-dropbox-google-drive",
+  "82-google-docs-collaborative-editing",
+  "108-llm-chat-application-chatgpt",
+  "27-distributed-cache",
+] as const;
 
 export const metadata: Metadata = {
   title: "The Design Round – System Design & Machine Coding Interview Prep",
@@ -24,11 +39,15 @@ export const metadata: Metadata = {
 export default function HomePage() {
   const hldSheets = getAllSheets();
   const macoSheets = getAllMachineCodingSheets();
-  const totalHldProblems = getAllProblems().length;
+  const allHldProblems = getAllProblems();
+  const hldBySlug = new Map(allHldProblems.map((p) => [p.slug, p]));
+  const totalHldProblems = allHldProblems.length;
   const totalMacoProblems = getAllMachineCodingProblems().length;
   const totalConcepts = getAllCoreConcepts().length;
   const totalPatterns = getAllMachineCodingDesignPatterns().length;
-  const topHldProblems = getSheetProblems("arch25").slice(0, 12);
+  const topHldProblems = TOP_HLD_SEO_SLUGS.map((slug) => hldBySlug.get(slug)).filter(
+    (p): p is NonNullable<typeof p> => Boolean(p)
+  );
   const topLldProblems = getMachineCodingSheetItems("maco30").slice(0, 12);
 
   const websiteSchema = {
@@ -310,8 +329,8 @@ export default function HomePage() {
                   <h3 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">
                     Most Asked HLD Problems
                   </h3>
-                  <Link prefetch={false} href="/system-design/sheets/arch25" className="text-xs font-semibold text-[var(--primary)] hover:underline">
-                    View all 25 →
+                  <Link prefetch={false} href="/system-design/sheets/archAll" className="text-xs font-semibold text-[var(--primary)] hover:underline">
+                    View all {totalHldProblems} →
                   </Link>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">

@@ -24,6 +24,7 @@
     "seed:supabase": "tsx scripts/seed-supabase.ts",
     "generate:bots": "tsx scripts/generate-bots.ts",
     "advance:week": "tsx scripts/advance-week.ts",
+    "indexnow": "tsx scripts/submit-indexnow.ts",
     "validate:pattern-tabs": "tsx scripts/validate-pattern-tabs.ts",
     "validate:metadata-sync": "tsx scripts/validate-metadata-sync.ts",
     "check:article": "tsx scripts/check-article.ts",

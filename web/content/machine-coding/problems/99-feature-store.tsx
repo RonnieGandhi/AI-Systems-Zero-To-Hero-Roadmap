@@ -478,7 +478,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The store keeps a registry of feature definitions plus two serving paths: an online store holding only the latest value per entity for low-latency reads, and an offline store keeping a sorted time series per feature for point-in-time correct training joins. Field and method names mirror the code blueprint.</p>
+          <p>The store keeps a registry of feature definitions plus two serving paths: an online store holding only the latest value per entity for low-latency reads, and an offline store keeping a sorted time series per feature for point-in-time correct training joins.</p>
           <AsciiDiagram diagram={`
 Feature Store (ML)  ·  UML Class Diagram
 ========================================================================================================================
@@ -491,7 +491,7 @@ Feature Store (ML)  ·  UML Class Diagram
   │ - offlineStore: Map<String, Map<String, NavigableMap<Long, Object>>> │
   ├──────────────────────────────────────────────────────────────────────┤
   │ + registerFeature(def)                                               │
-  │ + ingestFeature(entityId, name, value, ts)  «AHA dual-write»         │
+  │ + ingestFeature(entityId, name, value, ts)  «dual-write»             │
   │ + getOnlineFeatures(entityId, names)  «latest»                       │
   │ + getHistoricalFeatures(entityId, names, asOf)  «floor»              │
   └──────────────────────────────┬───────────────────────────────────────┘
@@ -507,7 +507,7 @@ Feature Store (ML)  ·  UML Class Diagram
   │ - description: String  │            └────────────────────┘
   └────────────────────────┘
 
-  AHA: ONE ingest dual-writes - online keeps only the newest value (O(1) serving), offline appends into a sorted time series.
+  Key idea: ONE ingest dual-writes - online keeps only the newest value (O(1) serving), offline appends into a sorted time series.
   Historical join uses floorEntry(asOf): greatest timestamp <= cutoff, so training NEVER sees a value recorded after the label time.
   Online = low-latency point lookups; Offline = bulk point-in-time correct training joins. Same feature, two read shapes.
 

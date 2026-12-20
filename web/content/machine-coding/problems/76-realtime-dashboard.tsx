@@ -686,7 +686,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service maps each metric to its subscribing sessions, serves a cached snapshot on connect, and throttles per-session pushes through a background flush loop. Field and method names mirror the code blueprint.</p>
+          <p>The service maps each metric to its subscribing sessions, serves a cached snapshot on connect, and throttles per-session pushes through a background flush loop.</p>
           <AsciiDiagram diagram={`
 Real-time Dashboard  ·  UML Class Diagram
 ================================================================================================================
@@ -702,8 +702,8 @@ Real-time Dashboard  ·  UML Class Diagram
                   ├────────────────────────────────────────────────────────────┤
                   │ + subscribeClient(sid, metric)  «replay snapshot»          │
                   │ + unsubscribeClient(sid, metric)  «drop fan-out ref»       │
-                  │ + ingestMetric(metric, value)  «AHA coalesce throttle»     │
-                  │ - flushThrottledUpdates()  «AHA periodic drain»            │
+                  │ + ingestMetric(metric, value)  «coalesce throttle»         │
+                  │ - flushThrottledUpdates()  «periodic drain»                │
                   │ + disconnectSession(sid)  «cleanup refs»                   │
                   └──────────────────────────────┬─────────────────────────────┘
                                                  │
@@ -741,7 +741,7 @@ Real-time Dashboard  ·  UML Class Diagram
 
   metricSubscriptions: metric ──▶ Set<DashboardSession> (fan-out)   ·   session coalesces to ONE pendingUpdate/metric
 
-  AHA: throttle by COALESCING, not dropping -- a too-soon update overwrites the pending value so only the LATEST
+  Key idea: throttle by COALESCING, not dropping -- a too-soon update overwrites the pending value so only the LATEST
   survives; a periodic flush delivers it once the window elapses (bounded rate, always converges to truth). The
   materialized cache replays the latest value on subscribe, so a joining client renders a correct baseline instantly.
 

@@ -1014,7 +1014,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service holds the directed balance graph and fans out to the expense record, the pluggable split strategy resolved through a factory, and the abstract split hierarchy. Concrete strategies validate and compute shares, while the split subclasses carry per-user amounts. Every field and method mirrors the code blueprint.</p>
+          <p>The service holds the directed balance graph and fans out to the expense record, the pluggable split strategy resolved through a factory, and the abstract split hierarchy. Concrete strategies validate and compute shares, while the split subclasses carry per-user amounts.</p>
           <AsciiDiagram diagram={`
 Splitwise  ·  UML Class Diagram
 ============================================================================================
@@ -1064,7 +1064,7 @@ Splitwise  ·  UML Class Diagram
   │ + getStrategy(type): Strategy           │    │ - email: String  │
   └─────────────────────────────────────────┘    └──────────────────┘
 
-  AHA: settleUp() nets every pairwise debt into one balance per person,
+  Key idea: settleUp() nets every pairwise debt into one balance per person,
   then greedily pays the largest debtor to the largest creditor (heaps),
   giving <= N-1 transfers, each recorded back into the sheet; shares floor to cents and dump the remainder on split[0].
 

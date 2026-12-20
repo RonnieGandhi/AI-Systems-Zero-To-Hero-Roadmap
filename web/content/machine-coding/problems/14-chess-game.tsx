@@ -782,7 +782,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The game owns the board, the move history stack, and the turn color. The board holds an eight by eight grid of pieces and can test whether a king is attacked. Each piece subclass carries its own movement rule, and each move knows how to apply and reverse itself. Every field and method mirrors the code blueprint.</p>
+          <p>The game owns the board, the move history stack, and the turn color. The board holds an eight by eight grid of pieces and can test whether a king is attacked. Each piece subclass carries its own movement rule, and each move knows how to apply and reverse itself.</p>
           <AsciiDiagram diagram={`
 Chess Game  ·  UML Class Diagram
 ==================================================================================================
@@ -845,7 +845,7 @@ Chess Game  ·  UML Class Diagram
                                                              │ BLACK  │
                                                              └────────┘
 
-  AHA: a move is legal in 2 layers  piece geometry (clear path) AND it must not leave
+  Key idea: a move is legal in 2 layers  piece geometry (clear path) AND it must not leave
   your own king in check. Enforced by make-test-unmake: apply the move, test
   isKingInCheck, undo if exposed. Check detection reuses the same per-piece isValidMove.
 

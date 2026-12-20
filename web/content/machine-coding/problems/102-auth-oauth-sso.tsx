@@ -1114,7 +1114,7 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
                                           │ - rbacPolicy: Map<String, Set<String>>  jwtSigningSecret: String  │
                                           ├───────────────────────────────────────────────────────────────────┤
                                           │ + issueAuthorizationCode(clientId, userId, ...)                   │
-                                          │ + exchangeCode(code, clientId, secret, uri, verifier)  «AHA PKCE» │
+                                          │ + exchangeCode(code, clientId, secret, uri, verifier)  «PKCE»     │
                                           │ + refreshTokens(refreshToken)  «rotate + revokeFamily»            │
                                           │ + checkAccess(accessToken, dept, clearance)  «RBAC/ABAC»          │
                                           │ - revokeFamilyTree(rootToken)  - sign(signingInput)               │
@@ -1141,7 +1141,7 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
                                                                                   │ - isUsed, isRevoked: boolean               │
                                                                                   └────────────────────────────────────────────┘
 
-  AHA: the authorization code is useless to an interceptor. Exchange REQUIRES the PKCE verifier that never left the real client, and the code is deleted on first use.
+  Key idea: the authorization code is useless to an interceptor. Exchange REQUIRES the PKCE verifier that never left the real client, and the code is deleted on first use.
   Access checks verify the JWT HMAC signature and expiry first, then RBAC roles and ABAC attributes are read from the user record for the token subject.
   Refresh rotation records parentToken. Reuse of an already rotated token is a theft signal, so revokeFamilyTree walks the lineage and kills ALL descendants.
 

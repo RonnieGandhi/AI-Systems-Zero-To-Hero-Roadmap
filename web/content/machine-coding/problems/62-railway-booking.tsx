@@ -910,7 +910,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The booking system is the coordinator, keyed by train and travel date. For each segment it holds a quota inventory, a pool of free seats, and a waitlist queue, all guarded by a per-segment lock. A PNR records the passengers, assigned seats, status, and the quota it was booked under. Field and method names mirror the code blueprint.</p>
+          <p>The booking system is the coordinator, keyed by train and travel date. For each segment it holds a quota inventory, a pool of free seats, and a waitlist queue, all guarded by a per-segment lock. A PNR records the passengers, assigned seats, status, and the quota it was booked under.</p>
           <AsciiDiagram diagram={`
 Railway Booking System  ·  UML Class Diagram
 ================================================================================================================
@@ -924,8 +924,8 @@ Railway Booking System  ·  UML Class Diagram
   │ - waitlistQueues: Map<train, Map<date, List<PNR>>>            │
   │ - activeBookings: Map<String, PNR>                            │
   ├───────────────────────────────────────────────────────────────┤
-  │ + bookTicket(..)  «AHA quota fallback»                        │
-  │ + cancelTicket(..)  «AHA promote + refund»                    │
+  │ + bookTicket(..)  «quota fallback»                            │
+  │ + cancelTicket(..)  «promote + refund»                        │
   │ - processWaitlistPromotions(train, date)                      │
   └─────────────────┬─────────────────────────────────────────────┘
                     │
@@ -946,7 +946,7 @@ Railway Booking System  ·  UML Class Diagram
   PNR ── holds ──▶ Passenger[]  +  Seat[]   ·   booked under one QuotaType
   GENERAL pool is the overflow buffer when a preferred quota is exhausted
 
-  AHA: a request tries its PREFERRED quota, then falls back to the shared GENERAL pool, else it WAITLISTS.
+  Key idea: a request tries its PREFERRED quota, then falls back to the shared GENERAL pool, else it WAITLISTS.
   Promotion is event-driven: a CANCELLATION restores seats+quota, then the waitlist is walked in order and
   the first PNRs that FIT are confirmed. Refund is a step function of hours-to-departure (slabs), not a formula.
 

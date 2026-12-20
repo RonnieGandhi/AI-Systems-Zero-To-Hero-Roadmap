@@ -830,7 +830,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The order manager coordinates an order through a state machine, writing to an audit service, publishing events, and triggering compensations on terminal failures. Field and method names mirror the code blueprint.</p>
+          <p>The order manager coordinates an order through a state machine, writing to an audit service, publishing events, and triggering compensations on terminal failures.</p>
           <AsciiDiagram diagram={`
 Order Manager  ·  UML Class Diagram
 ========================================================================================================================
@@ -845,7 +845,7 @@ Order Manager  ·  UML Class Diagram
                                                                     │ - compensationService: CompensationService                   │
                                                                     │ - pendingCompensations: List<String>                         │
                                                                     ├──────────────────────────────────────────────────────────────┤
-                                                                    │ + transitionTo(orderId, next, actor)  «AHA guard + fan-out»  │
+                                                                    │ + transitionTo(orderId, next, actor)  «guard + fan-out»      │
                                                                     │ + registerOrder(order)  getOrder(id)                         │
                                                                     └───────────────────────────────┬──────────────────────────────┘
                                                                                                     │
@@ -855,7 +855,7 @@ Order Manager  ·  UML Class Diagram
   ┌─────────────────────────────────────────────────────────┐    ┌───────────────────────────────────────┐    ┌──────────────────────────────┐    ┌──────────────────────────────────────────────┐
   │                    OrderStateMachine                    │    │             AuditService              │    │         «interface»          │    │             CompensationService              │
   ├─────────────────────────────────────────────────────────┤    ├───────────────────────────────────────┤    │     OrderEventPublisher      │    ├──────────────────────────────────────────────┤
-  │ - validTransitions: Map<OrderStatus, Set<OrderStatus>>  │    │ - logs: List<AuditLogEntry>           │    ├──────────────────────────────┤    │ + triggerPaymentRefund(id, amt)  «AHA Saga»  │
+  │ - validTransitions: Map<OrderStatus, Set<OrderStatus>>  │    │ - logs: List<AuditLogEntry>           │    ├──────────────────────────────┤    │ + triggerPaymentRefund(id, amt)  «Saga»      │
   ├─────────────────────────────────────────────────────────┤    ├───────────────────────────────────────┤    │ + publish(event)  «fan-out»  │    │ + triggerInventoryRestoration(id, items)     │
   │ + isValidTransition(from, to)  «table lookup»           │    │ + logTransition(id, from, to, actor)  │    └──────────────────────────────┘    └──────────────────────────────────────────────┘
   └─────────────────────────────────────────────────────────┘    └───────────────────────────────────────┘
@@ -874,7 +874,7 @@ Order Manager  ·  UML Class Diagram
                                                    │ + setStatus(status)       │
                                                    └───────────────────────────┘
 
-  AHA: correctness is DATA. transitionTo() looks up validTransitions[current] and rejects anything not in the set. The whole
+  Key idea: correctness is DATA. transitionTo() looks up validTransitions[current] and rejects anything not in the set. The whole
   method is serialized, so status is COMMITTED first, then audit appended, then event published (observers never see a lie).
   Terminal states (CANCELLED/REFUNDED) fire a SAGA: each forward step has a matching compensating action (refund, plus restock only if not shipped).
 

@@ -684,7 +684,7 @@ Meeting Scheduler  ·  UML Class Diagram
                                                                                                  │ + overlaps(other): bool  │
                                                                                                  └──────────────────────────┘
 
-  AHA: TimeSlot carries the overlap test  a.start < b.end && b.start < a.end,
+  Key idea: TimeSlot carries the overlap test  a.start < b.end && b.start < a.end,
   so Room.book() does a check-then-insert atomically under its own lock;
   different rooms book in parallel, one room never double-books.
 

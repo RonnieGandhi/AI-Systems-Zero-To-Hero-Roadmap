@@ -922,7 +922,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The breaker holds the current state behind a reference and delegates every decision to it. Each state is a class implementing the same interface, and the closed state owns the sliding window that decides when to trip. Config holds the tunable thresholds. Field and method names mirror the code blueprint.</p>
+          <p>The breaker holds the current state behind a reference and delegates every decision to it. Each state is a class implementing the same interface, and the closed state owns the sliding window that decides when to trip. Config holds the tunable thresholds.</p>
           <AsciiDiagram diagram={`
 Circuit Breaker  ·  UML Class Diagram
 ========================================================================================================
@@ -934,7 +934,7 @@ Circuit Breaker  ·  UML Class Diagram
        │ - lock: ReentrantLock                                      │
        │ - state: CircuitBreakerState                               │
        ├────────────────────────────────────────────────────────────┤
-       │ + execute(supplier, fallback): T  «AHA delegate to state»  │
+       │ + execute(supplier, fallback): T  «delegate to state»      │
        │ + changeState(newState): void                              │
        │ + getStateName(): StateName                                │
        └──────────────────────────────┬─────────────────────────────┘
@@ -978,7 +978,7 @@ Circuit Breaker  ·  UML Class Diagram
   State cycle:  CLOSED ──(failure rate ≥ threshold)──▶ OPEN ──(cooldown elapsed)──▶ HALF_OPEN
                 HALF_OPEN ──(N probe successes)──▶ CLOSED   |   HALF_OPEN ──(any failure)──▶ OPEN
 
-  AHA: each state is its own class answering tryAdmit/recordSuccess/recordFailure; the breaker
+  Key idea: each state is its own class answering tryAdmit/recordSuccess/recordFailure; the breaker
   holds NO branching and trips on a sliding-window failure RATE, not a raw consecutive count.
 
   Legend:   ◆── owns    ──▶ delegates/tuned    △── implements interface

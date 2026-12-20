@@ -1074,7 +1074,7 @@ Crypto Wallet  ·  UML Class Diagram
   │ - ledger: BlockchainLedger                                            │───────▶│ - addressKeys: Map<String, PublicKey>                  │
   ├───────────────────────────────────────────────────────────────────────┤        │ - lock: ReentrantReadWriteLock                         │
   │ + generateNewAddress(): String                                        │        ├────────────────────────────────────────────────────────┤
-  │ + getBalance(): double                                                │        │ + submitTransaction(tx): boolean  «AHA atomic verify»  │
+  │ + getBalance(): double                                                │        │ + submitTransaction(tx): boolean  «atomic verify»      │
   │ + createTransaction(to, amt, fee): Transaction  «coin select + sign»  │        │ + getBalance(addr): double                             │
   └───────────────────────────────────┬───────────────────────────────────┘        └──┬─────────────────────────┬───────────────────────────┘
                                       │                                               │                         │
@@ -1102,7 +1102,7 @@ Crypto Wallet  ·  UML Class Diagram
   │ - signature: byte[]  │    └─────────────────────────────┘
   └──────────────────────┘
 
-  AHA: submitTransaction checks every input is STILL in the UTXO pool, verifies signatures,
+  Key idea: submitTransaction checks every input is STILL in the UTXO pool, verifies signatures,
   then removes spent UTXOs + adds new ones under one write lock -> re-submitting = double-spend rejected.
   Balance = SUM of UTXOs you own; spends consume whole outputs and return 'change' to yourself.
 

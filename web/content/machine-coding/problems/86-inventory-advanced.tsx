@@ -791,7 +791,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The inventory manager coordinates many warehouses, each holding per-SKU atomic counters, and runs a two-phase allocation that returns a result split into per-warehouse segments while notifying alert listeners. Field and method names mirror the code blueprint.</p>
+          <p>The inventory manager coordinates many warehouses, each holding per-SKU atomic counters, and runs a two-phase allocation that returns a result split into per-warehouse segments while notifying alert listeners.</p>
           <AsciiDiagram diagram={`
 Inventory Management (Advanced)  ·  UML Class Diagram
 ============================================================================================================================
@@ -804,7 +804,7 @@ Inventory Management (Advanced)  ·  UML Class Diagram
                                   │ - listeners: List<StockAlertListener>                         │
                                   │ - globalOverbookingBufferPercent: double                      │
                                   ├───────────────────────────────────────────────────────────────┤
-                                  │ + allocate(sku, qty, destination)  «AHA 2-phase + proximity»  │
+                                  │ + allocate(sku, qty, destination)  «2-phase + proximity»      │
                                   │ + getGlobalStock(sku)  checkAlerts(sku)                       │
                                   └───────────────────────────────┬───────────────────────────────┘
                                                                   │
@@ -830,11 +830,11 @@ Inventory Management (Advanced)  ·  UML Class Diagram
   │ - physicalQty: AtomicInteger                   │
   │ - reservedQty, damagedQty: AtomicInteger       │
   ├────────────────────────────────────────────────┤
-  │ + reserve(qty, buffer)  «AHA CAS + overbook»   │
+  │ + reserve(qty, buffer)  «CAS + overbook»       │
   │ + getEffectiveAvailable(buffer)  release/ship  │
   └────────────────────────────────────────────────┘
 
-  AHA: allocate() = distributed 2-PHASE COMMIT. Sort operational hubs by distance, greedily reserve nearest-first, RECORD each
+  Key idea: allocate() = distributed 2-PHASE COMMIT. Sort operational hubs by distance, greedily reserve nearest-first, RECORD each
   locked segment. If any remainder is left after all hubs -> RELEASE every reservation and fail (all-or-nothing). Effective
   available = physical - reserved - damaged + floor(physical * buffer%). reserve() uses a CAS loop so no two orders grab the last unit.
 

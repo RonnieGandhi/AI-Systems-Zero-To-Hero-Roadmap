@@ -1295,7 +1295,7 @@ Text Editor with Undo and Redo  ·  UML Class Diagram
 │ + describe(): String             │    └──────────────────────────────────┘    │ + describe(): String             │
 └──────────────────────────────────┘                                            └──────────────────────────────────┘
 
-  AHA: every edit is stored as its own inverse. InsertCommand undoes by deleting the same
+  Key idea: every edit is stored as its own inverse. InsertCommand undoes by deleting the same
   text, DeleteCommand undoes by re-inserting the text it captured when it executed, and each
   command keeps a CursorMemento of the caret from before the edit. History therefore holds
   only what changed, never a copy of the whole document.

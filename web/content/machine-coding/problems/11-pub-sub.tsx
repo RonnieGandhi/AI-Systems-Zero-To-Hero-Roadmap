@@ -543,7 +543,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The broker owns the topic registry and the consumer groups. A topic fans out into partitions, each partition is an append-only log of messages with monotonic offsets, and every consumer group tracks its own read position per partition. Every field and method mirrors the code blueprint.</p>
+          <p>The broker owns the topic registry and the consumer groups. A topic fans out into partitions, each partition is an append-only log of messages with monotonic offsets, and every consumer group tracks its own read position per partition.</p>
           <AsciiDiagram diagram={`
 Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
 ================================================================================================
@@ -598,7 +598,7 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
         │ - offset: long     │
         └────────────────────┘
 
-  AHA: a Partition is an append-only log with monotonic offsets; the broker never
+  Key idea: a Partition is an append-only log with monotonic offsets; the broker never
   deletes on read. Each ConsumerGroup stores its own next-offset per partition, so
   many readers share one log. poll() does not move the offset, commit() does  =>  at-least-once.
 

@@ -972,7 +972,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The database owns named tables, each table holds its schema, rows, and indexes under a read-write lock, and a transaction captures per-table snapshots so it can roll back. Columns are typed value objects. Field and method names mirror the code blueprint.</p>
+          <p>The database owns named tables, each table holds its schema, rows, and indexes under a read-write lock, and a transaction captures per-table snapshots so it can roll back. Columns are typed value objects.</p>
           <AsciiDiagram diagram={`
 In-Memory SQL Database  ·  UML Class Diagram
 ========================================================================================================
@@ -1002,7 +1002,7 @@ In-Memory SQL Database  ·  UML Class Diagram
   │ - primaryKeyColumn: String                           │
   ├──────────────────────────────────────────────────────┤
   │ + insert(row): void  «PK uniqueness»                 │
-  │ + select(proj, where, order, limit)  «AHA pipeline»  │
+  │ + select(proj, where, order, limit)  «pipeline»      │
   │ + delete(predicate): void                            │
   │ + getRawRows()/restoreRows(backup)                   │
   └───────────────────────────┬──────────────────────────┘
@@ -1020,7 +1020,7 @@ In-Memory SQL Database  ·  UML Class Diagram
 
   ·· Transaction snapshots every Table's rows on begin(); rollback() restores them (Memento)
 
-  AHA: SELECT = filter(WHERE) -> sort(ORDER BY) -> limit -> project, each a plain function;
+  Key idea: SELECT = filter(WHERE) -> sort(ORDER BY) -> limit -> project, each a plain function;
   hash indexes turn equality lookups + PK uniqueness checks into O(1) probes.
 
   Legend:   ◆── owns    ──▶ owns/guarded    ▼ schema

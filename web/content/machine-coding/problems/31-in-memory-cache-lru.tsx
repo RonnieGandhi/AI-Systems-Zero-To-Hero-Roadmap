@@ -588,7 +588,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The cache owns the key-value store, a stats counter, and a pluggable eviction strategy. The strategy is notified on every access, put, and remove so it can maintain its own ordering, and it alone decides which key to evict. Field and method names mirror the code blueprint.</p>
+          <p>The cache owns the key-value store, a stats counter, and a pluggable eviction strategy. The strategy is notified on every access, put, and remove so it can maintain its own ordering, and it alone decides which key to evict.</p>
           <AsciiDiagram diagram={`
 In-Memory Cache (LRU/LFU)  ·  UML Class Diagram
 ========================================================================================================
@@ -617,7 +617,7 @@ In-Memory Cache (LRU/LFU)  ·  UML Class Diagram
   │ + onAccess(key): void             │      │ - expiryTime: long      │      ├───────────────────────────────────────┤
   │ + onPut(key): void                │      ├─────────────────────────┤      │ + recordHit/Miss/Eviction()           │
   │ + onRemove(key): void             │      │ + isExpired(): boolean  │      └───────────────────────────────────────┘
-  │ + evict(): K  «AHA picks victim»  │      └─────────────────────────┘
+  │ + evict(): K  «picks victim»      │      └─────────────────────────┘
   └──────────────△────────────────────┘
                  ┊
       implements ┊

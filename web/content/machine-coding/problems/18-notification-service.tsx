@@ -906,7 +906,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service is the hub: it buffers notifications in a priority queue, throttles them through a token-bucket limiter, picks a channel through a routing strategy, and resolves the concrete sender through a factory. Each sender is an adapter that wraps one vendor SDK client. Message content is built up through a decorator chain, and every channel, strategy, and notification type sits behind an interface. Every field and method mirrors the code blueprint.</p>
+          <p>The service is the hub: it buffers notifications in a priority queue, throttles them through a token-bucket limiter, picks a channel through a routing strategy, and resolves the concrete sender through a factory. Each sender is an adapter that wraps one vendor SDK client. Message content is built up through a decorator chain, and every channel, strategy, and notification type sits behind an interface.</p>
           <AsciiDiagram diagram={`
 Notification Service  ·  UML Class Diagram
 ============================================================================================================
@@ -936,7 +936,7 @@ Notification Service  ·  UML Class Diagram
   │ - refillRateMs, lastRefillTime: long  │          │ + route(n): ChannelType  │          ├────────────────────────────────────────────────────┤
   ├───────────────────────────────────────┤          └───────────△──────────────┘          │ + getChannel(type): NotificationChannel            │
   │ + tryAcquire(): boolean  «sync»       │                      ┊                         └──────────────────────────┬─────────────────────────┘
-  │ - refill(): void  «AHA lazy clock»    │                      ┊                                                    │
+  │ - refill(): void  «lazy clock»        │                      ┊                                                    │
   └───────────────────────────────────────┘                      ┊ implements                                         │
                                                       ┌──────────┴────────────────┐                                   │
                                                       ┊                           ┊                                   │
@@ -1006,7 +1006,7 @@ Notification Service  ·  UML Class Diagram
                                                                └───────────────────────────────┘
 
 
-  AHA: token bucket refills lazily from the clock on each acquire (no timer thread).
+  Key idea: token bucket refills lazily from the clock on each acquire (no timer thread).
   Empty bucket -> message is re-queued, never dropped: rate-safe AND lossless.
 
   Legend:   ◆── owns    ──▶ uses/creates    △── implements/extends    ·· wraps (decorator)

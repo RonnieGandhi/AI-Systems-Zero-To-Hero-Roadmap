@@ -490,7 +490,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service moderates each comment, stamps it with a server-assigned sequence, archives it for replay, and keeps a bounded catch-up buffer for new joiners. Field and method names mirror the code blueprint.</p>
+          <p>The service moderates each comment, stamps it with a server-assigned sequence, archives it for replay, and keeps a bounded catch-up buffer for new joiners.</p>
           <AsciiDiagram diagram={`
 Live Comments System  ·  UML Class Diagram
 ================================================================================================================
@@ -505,7 +505,7 @@ Live Comments System  ·  UML Class Diagram
           │ - moderationBlacklist: Set<String>                            │
           │ - catchUpBufferSize: int                                      │
           ├───────────────────────────────────────────────────────────────┤
-          │ + ingestComment(author, stream, text)  «AHA moderate -> seq»  │
+          │ + ingestComment(author, stream, text)  «moderate -> seq»      │
           │ + getJoinerCatchUpSnapshot(stream)                            │
           │ + getVODReplayRange(stream, start, end)                       │
           │ - runModerationFilter(text)  broadcastComment(c)              │
@@ -525,7 +525,7 @@ Live Comments System  ·  UML Class Diagram
 
   commentsStore: full archive (VOD window)   ·   catchUpBuffers: bounded deque, evicts oldest (recent catch-up)
 
-  AHA: ordering is decided at ONE point -- the server assigns a monotonic sequenceNumber per stream, so every
+  Key idea: ordering is decided at ONE point -- the server assigns a monotonic sequenceNumber per stream, so every
   viewer renders identically despite clock drift. Moderation runs BEFORE sequencing so rejects never spend a number
   (dense, gap-free sequence). Two stores: bounded deque = O(1) catch-up in fixed memory; archive = on-demand replay.
 

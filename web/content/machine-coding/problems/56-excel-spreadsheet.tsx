@@ -1198,7 +1198,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The spreadsheet owns a map of cells, and each cell tracks two edge sets: the cells it reads from and the cells that read from it. These two directions are the backbone of both cycle detection and cascading recalculation. Field and method names mirror the code blueprint.</p>
+          <p>The spreadsheet owns a map of cells, and each cell tracks two edge sets: the cells it reads from and the cells that read from it. These two directions are the backbone of both cycle detection and cascading recalculation.</p>
           <AsciiDiagram diagram={`
 Excel / Spreadsheet Engine  ·  UML Class Diagram
 ================================================================================================================
@@ -1209,7 +1209,7 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
           │ - cells: Map<String, Cell>                          │
           │ - rwLock: ReentrantReadWriteLock                    │
           ├─────────────────────────────────────────────────────┤
-          │ + setCell(name, input)  «AHA cycle-check + recalc»  │
+          │ + setCell(name, input)  «cycle-check + recalc»      │
           │ + getCellValue(name)                                │
           │ - hasCycle(start)  - recalculate(start)             │
           │ - getTopologicalOrder(start)                        │
@@ -1231,7 +1231,7 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
   Cell ── references ──▶ Cell (dependencies: inputs, scanned for cycles)
   Cell ── propagates ──▶ Cell (dependents: consumers, drive cascading recalc)
 
-  AHA: an edit installs a TRIAL dependency set, then stack-colored DFS rejects back edges and rolls
+  Key idea: an edit installs a TRIAL dependency set, then stack-colored DFS rejects back edges and rolls
   back untouched. Recalc walks ONLY the dependents cone in reversed post-order so inputs precede
   consumers, and an error value short-circuits downstream, tainting exactly its cone and nothing else.
 

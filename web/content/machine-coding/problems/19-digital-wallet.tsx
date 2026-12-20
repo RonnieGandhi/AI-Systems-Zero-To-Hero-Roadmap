@@ -666,7 +666,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service tracks wallets, enforces idempotency, and records every transfer as a self-contained command on an append-only ledger. Each transfer is modelled as a <code>TransactionCommand</code> that knows how to both apply and reverse itself, and each wallet carries its own lock so account-level operations stay independent. Every field and method mirrors the code blueprint.</p>
+          <p>The service tracks wallets, enforces idempotency, and records every transfer as a self-contained command on an append-only ledger. Each transfer is modelled as a <code>TransactionCommand</code> that knows how to both apply and reverse itself, and each wallet carries its own lock so account-level operations stay independent.</p>
           <AsciiDiagram diagram={`
 Digital Wallet  ·  UML Class Diagram
 ====================================================================================================
@@ -706,7 +706,7 @@ Digital Wallet  ·  UML Class Diagram
                                                │ - amount: BigDecimal                     │
                                                │ - status: TransactionStatus              │
                                                ├──────────────────────────────────────────┤
-                                               │ + execute(): boolean  «AHA sorted lock»  │
+                                               │ + execute(): boolean  «sorted lock»      │
                                                │ + undo(): bool                           │
                                                └──────────────────────────────────────────┘
 
@@ -718,7 +718,7 @@ Digital Wallet  ·  UML Class Diagram
      │ FAILED / ROLLED_BACK  │
      └───────────────────────┘
 
-  AHA: both transfer directions lock wallets in the SAME id-sorted order, so a cyclic
+  Key idea: both transfer directions lock wallets in the SAME id-sorted order, so a cyclic
   wait can never form (resource ordering). undo() replays the transfer in reverse.
 
   Legend:   ◆── owns    ──▶ records    △── implements interface    ·· uses enum

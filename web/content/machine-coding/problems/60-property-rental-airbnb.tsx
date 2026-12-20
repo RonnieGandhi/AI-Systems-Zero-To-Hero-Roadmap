@@ -1141,7 +1141,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service is the coordinator: it owns listings, the bookings per listing, a per-listing lock stripe for safe reservations, and the double-blind review store. Pricing is delegated to a stateless engine, and date overlap logic lives in a small value object. Field and method names mirror the code blueprint.</p>
+          <p>The service is the coordinator: it owns listings, the bookings per listing, a per-listing lock stripe for safe reservations, and the double-blind review store. Pricing is delegated to a stateless engine, and date overlap logic lives in a small value object.</p>
           <AsciiDiagram diagram={`
 Property Rental (Airbnb)  ·  UML Class Diagram
 ================================================================================================================
@@ -1155,10 +1155,10 @@ Property Rental (Airbnb)  ·  UML Class Diagram
                                  │ - bookingsById: Map<String, Booking>                     │
                                  │ - blindReviews / activeReviews: Map<...>                 │
                                  ├──────────────────────────────────────────────────────────┤
-                                 │ + createBookingRequest(..)  «AHA overlap + stripe lock»  │
+                                 │ + createBookingRequest(..)  «overlap + stripe lock»      │
                                  │ + searchProperties(lat, lon, km, in, out, guests)        │
                                  │ + confirmBooking(..) + completeBooking(..)               │
-                                 │ + submitReview(..)  «AHA blind release»                  │
+                                 │ + submitReview(..)  «blind release»                      │
                                  │ - haversineDistance(..)                                  │
                                  └─────────────────────────────┬────────────────────────────┘
                                                                │
@@ -1188,7 +1188,7 @@ Property Rental (Airbnb)  ·  UML Class Diagram
 
   Booking ── has ──▶ DateRange.overlaps(other) = (checkIn < other.checkOut) && (other.checkIn < checkOut)
 
-  AHA: overlap is one half-open interval test, run + inserted ATOMICALLY under a PER-LISTING lock so
+  Key idea: overlap is one half-open interval test, run + inserted ATOMICALLY under a PER-LISTING lock so
   different properties book in parallel. Search pre-filters by capacity + haversine BEFORE touching locks.
   Reviews stay private until BOTH parties submit, then reveal together -> no retaliatory rating games.
 

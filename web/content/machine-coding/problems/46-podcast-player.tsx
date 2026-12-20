@@ -872,7 +872,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A podcast owns episodes. The player context holds the current state object, current episode, speed and a listen-history map. State classes define what play, pause and seek mean in each mode, while a download manager fetches episodes on a background pool. Field and method names mirror the code blueprint.</p>
+          <p>A podcast owns episodes. The player context holds the current state object, current episode, speed and a listen-history map. State classes define what play, pause and seek mean in each mode, while a download manager fetches episodes on a background pool.</p>
           <AsciiDiagram diagram={`
 Podcast Player  ·  UML Class Diagram
 ==============================================================================================================
@@ -924,7 +924,7 @@ Podcast Player  ·  UML Class Diagram
 
                   groups Episodes                             fetches Episodes
 
-  AHA: play/pause/seek are delegated to the CURRENT state object -> 'pause while idle' is a no-op by
+  Key idea: play/pause/seek are delegated to the CURRENT state object -> 'pause while idle' is a no-op by
   design, not a conditional. Every position write updates PlaybackProgress so replays resume where you left off.
 
   Legend:   ◆── owns    ──▶ delegates/plays/tracks    △── implements state

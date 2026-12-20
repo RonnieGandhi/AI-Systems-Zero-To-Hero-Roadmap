@@ -1417,7 +1417,7 @@ Restaurant Reservation  ·  UML Class Diagram
 │ NO_SHOW                                        │
 └────────────────────────────────────────────────┘
 
-AHA: Table keeps reservations sorted by start, so isFree() checks only two neighbours (O(log n)).
+Key idea: Table keeps reservations sorted by start, so isFree() checks only two neighbours (O(log n)).
 bookAll() locks every table of a reservation in id order, checks all, then inserts into all or none.
 
 Legend:   ◆ owns or holds       △ implements       ┊ dashed link to the implementer       ▼ references

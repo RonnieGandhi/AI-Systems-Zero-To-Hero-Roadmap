@@ -568,7 +568,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A concurrent leaderboard pairs a hash map from player to current score with a sorted skip-list set of composite score keys, letting the Java blueprint update in logarithmic time and read the top K in O(K). Rank and window lookups scan the set, so they are linear. The result is returned as leaderboard entries. Field and method names mirror the code blueprint.</p>
+          <p>A concurrent leaderboard pairs a hash map from player to current score with a sorted skip-list set of composite score keys, letting the Java blueprint update in logarithmic time and read the top K in O(K). Rank and window lookups scan the set, so they are linear. The result is returned as leaderboard entries.</p>
           <AsciiDiagram diagram={`
 Game Leaderboard  ·  UML Class Diagram
 ========================================================================================================================
@@ -579,7 +579,7 @@ Game Leaderboard  ·  UML Class Diagram
                                    │ - playerMap: ConcurrentHashMap<String, PlayerScore>        │
                                    │ - sortedScores: ConcurrentSkipListSet<ScoreKey>            │
                                    ├────────────────────────────────────────────────────────────┤
-                                   │ + updateScore(playerId, score)  «AHA update both indexes»  │
+                                   │ + updateScore(playerId, score)  «update both indexes»      │
                                    │ + getRank(id)  getTopK(k)  getWindow(id, n)                │
                                    └──────────────────────────────┬─────────────────────────────┘
                                                                   │
@@ -592,10 +592,10 @@ Game Leaderboard  ·  UML Class Diagram
   │ - playerId: String                │      │ - score: double  timestamp: long           │      │ - playerId: String          │
   │ - score: double  timestamp: long  │      │ - playerId: String                         │      │ - score: double  rank: int  │
   ├───────────────────────────────────┤      ├────────────────────────────────────────────┤      └─────────────────────────────┘
-  │ + setScore(score, timestamp)      │      │ + compareTo(other)  «AHA composite order»  │
+  │ + setScore(score, timestamp)      │      │ + compareTo(other)  «composite order»      │
   └───────────────────────────────────┘      └────────────────────────────────────────────┘
 
-  AHA: TWO indexes, one update. Map gives O(1) 'what is X's score'; sorted set gives rank order. updateScore() fixes BOTH:
+  Key idea: TWO indexes, one update. Map gives O(1) 'what is X's score'; sorted set gives rank order. updateScore() fixes BOTH:
        read old -> remove old key from sorted set -> insert new key -> overwrite map. Drift between them = wrong ranks.
   Composite key = score DESC, then timestamp ASC (earlier wins ties), then id. Total order => stable, reproducible ranks.
   top-K reads the front K (O(K)). Rank and window find the player by scanning (O(n)) here, and a size-augmented skip list would make rank O(log n).

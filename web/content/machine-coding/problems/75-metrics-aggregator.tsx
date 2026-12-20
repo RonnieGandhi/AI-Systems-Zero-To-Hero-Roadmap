@@ -786,7 +786,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Raw samples flow into per-minute buckets that merge upward into coarser tiers, while a stateless calculator derives percentiles from each bucket's histogram. Field and method names mirror the code blueprint.</p>
+          <p>Raw samples flow into per-minute buckets that merge upward into coarser tiers, while a stateless calculator derives percentiles from each bucket's histogram.</p>
           <AsciiDiagram diagram={`
 Metrics Aggregator  ·  UML Class Diagram
 ================================================================================================================
@@ -801,7 +801,7 @@ Metrics Aggregator  ·  UML Class Diagram
                 │ - bucketBoundaries: double[]                      │
                 ├───────────────────────────────────────────────────┤
                 │ + recordSample(name, value, tags)                 │
-                │ + runRollup1m/5m/1h(name, start)  «AHA merge up»  │
+                │ + runRollup1m/5m/1h(name, start)  «merge up»      │
                 │ + query(name, start, end, res)                    │
                 └─────────────────────────┬─────────────────────────┘
                                           │
@@ -812,17 +812,17 @@ Metrics Aggregator  ·  UML Class Diagram
   │             RollupBucket              │     │        MetricSample         │     │                      «static»                      │
   ├───────────────────────────────────────┤     ├─────────────────────────────┤     │                PercentileCalculator                │
   │ - startTimeMs, endTimeMs: long        │     │ - metricName: String        │     ├────────────────────────────────────────────────────┤
-  │ - min, max, sum: double  count: long  │     │ - value: double             │     │ + computePercentile(bucket, p)  «AHA interpolate»  │
+  │ - min, max, sum: double  count: long  │     │ - value: double             │     │ + computePercentile(bucket, p)  «interpolate»      │
   │ - bucketBoundaries: double[]          │     │ - timestampMs: long         │     └────────────────────────────────────────────────────┘
   │ - histogramCounts: long[]             │     │ - tags: Map<String,String>  │
   ├───────────────────────────────────────┤     └─────────────────────────────┘
   │ + recordValue(v)                      │
-  │ + merge(other)  «AHA additive»        │
+  │ + merge(other)  «additive»            │
   └───────────────────────────────────────┘
 
   Pyramid: raw ─1m─▶ RollupBucket ─merge─▶ 5m ─merge─▶ 1h   (each tier reuses the tier below, sample touched once)
 
-  AHA: all stats are MERGEABLE (sum/count/min/max combine; histogram bins add elementwise), so coarser tiers are
+  Key idea: all stats are MERGEABLE (sum/count/min/max combine; histogram bins add elementwise), so coarser tiers are
   built by ADDING finer buckets -- no re-scan of raw data. Fixed histogram => constant memory regardless of volume;
   percentile = find rank (count*p/100), locate crossing bin, then LINEARLY interpolate within it (approx, no raw kept).
 

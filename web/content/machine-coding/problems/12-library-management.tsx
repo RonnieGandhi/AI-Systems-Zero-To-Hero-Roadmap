@@ -809,7 +809,7 @@ Library Management System  ·  UML Class Diagram
                │ RESERVED   │
                └────────────┘
 
-  AHA: fines are computed lazily on return (daysOverdue -> strategy), not by a nightly
+  Key idea: fines are computed lazily on return (daysOverdue -> strategy), not by a nightly
   job. Returns hand the book to the FIFO reservation head (RESERVED) before AVAILABLE;
   members over the fine limit are blocked from new checkouts.
 

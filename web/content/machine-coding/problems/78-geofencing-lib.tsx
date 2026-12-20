@@ -698,7 +698,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A location update flows through the spatial index for a cheap bounding-box filter, then the ray-casting tester for exact containment, and finally a set diff that emits enter and exit events. Field and method names mirror the code blueprint.</p>
+          <p>A location update flows through the spatial index for a cheap bounding-box filter, then the ray-casting tester for exact containment, and finally a set diff that emits enter and exit events.</p>
           <AsciiDiagram diagram={`
 Geofencing Library  ·  UML Class Diagram
 ================================================================================================================
@@ -709,7 +709,7 @@ Geofencing Library  ·  UML Class Diagram
                          │ - spatialIndex: SpatialIndex                            │
                          │ - userActiveZonesMap: Map<String, Set<String>>          │
                          ├─────────────────────────────────────────────────────────┤
-                         │ + updateLocation(userId, point)  «AHA set-diff events»  │
+                         │ + updateLocation(userId, point)  «set-diff events»      │
                          └────────────────────────────┬────────────────────────────┘
                                                       │
                           ┌───────────────────────────┴────────────────────────────┬─────────────────────────────────────────────┐
@@ -719,9 +719,9 @@ Geofencing Library  ·  UML Class Diagram
   │                 SpatialIndex                  │     │                      «static»                      │     │       GeofenceEvent       │
   ├───────────────────────────────────────────────┤     │                PointInPolygonTester                │     ├───────────────────────────┤
   │ - zones: List<GeoZone>                        │     ├────────────────────────────────────────────────────┤     │ - userId, zoneId: String  │
-  ├───────────────────────────────────────────────┤     │ + contains(point, zone)  «AHA ray cast, even-odd»  │     │ - type: EventType         │
+  ├───────────────────────────────────────────────┤     │ + contains(point, zone)  «ray cast, even-odd»      │     │ - type: EventType         │
   │ + addZone(z)  removeZone(id)                  │     └────────────────────────────────────────────────────┘     │ - timestampMs: long       │
-  │ + getCandidates(point)  «AHA bbox prefilter»  │                                                                └───────────────────────────┘
+  │ + getCandidates(point)  «bbox prefilter»      │                                                                └───────────────────────────┘
   └───────────────────────────────────────────────┘
                           ◆ zones[]
                           │
@@ -748,7 +748,7 @@ Geofencing Library  ·  UML Class Diagram
 
   Pipeline:  point ─bbox O(1)─▶ candidates ─ray cast─▶ containing set ─diff vs prev─▶ ENTER / EXIT events
 
-  AHA: a cheap axis-aligned BBOX rejects most zones before any polygon math (N -> K candidates). Ray casting
+  Key idea: a cheap axis-aligned BBOX rejects most zones before any polygon math (N -> K candidates). Ray casting
   then counts edge crossings: ODD = inside, EVEN = outside (handles concave shapes). ENTER/EXIT fall out of a
   SET DIFFERENCE between the user's previous and current zone sets -- no special-casing of transitions.
 

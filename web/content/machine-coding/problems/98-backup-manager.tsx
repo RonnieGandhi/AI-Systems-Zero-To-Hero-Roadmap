@@ -688,7 +688,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The manager owns a registry and history of manifests, and a backup either copies everything (full) or just the files whose checksum drifted since the parent (incremental). Restore walks the parent chain back to the nearest full and rolls deltas forward. Field and method names mirror the code blueprint.</p>
+          <p>The manager owns a registry and history of manifests, and a backup either copies everything (full) or just the files whose checksum drifted since the parent (incremental). Restore walks the parent chain back to the nearest full and rolls deltas forward.</p>
           <AsciiDiagram diagram={`
 Backup Manager  ·  UML Class Diagram
 ========================================================================================================================
@@ -700,7 +700,7 @@ Backup Manager  ·  UML Class Diagram
              │ - backupHistory: ConcurrentLinkedQueue<BackupManifest>     │
              │ - rpoThresholdMs: long                                     │
              ├────────────────────────────────────────────────────────────┤
-             │ + performBackup(sourceId, type, activeFiles)  «AHA delta»  │
+             │ + performBackup(sourceId, type, activeFiles)  «delta»      │
              │ + resolveState(backupId)  «chain replay»                   │
              │ + applyRetention(keepCount)  «dep-safe prune»              │
              │ + getRpoStatusMs(sourceId)                                 │
@@ -721,7 +721,7 @@ Backup Manager  ·  UML Class Diagram
   │ + addFile(file)  getFiles()          │
   └──────────────────────────────────────┘
 
-  AHA: incremental copies ONLY files whose checksum drifted - size tracks churn, not total data.
+  Key idea: incremental copies ONLY files whose checksum drifted - size tracks churn, not total data.
   Restore walks parentBackupId back to the nearest FULL, then replays the chain forward (latest write wins).
   Retention marks each source's last N backups PLUS all ancestors; only manifests outside that set are pruned, so chains never break.
 

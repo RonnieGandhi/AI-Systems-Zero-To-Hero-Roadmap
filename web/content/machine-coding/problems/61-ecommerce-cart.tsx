@@ -885,7 +885,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The order service is the checkout coordinator: it guards inventory with per-product locks and leans on three collaborators, a promotion family, a jurisdiction-aware tax calculator, and a shipping estimator. A cart holds items that each freeze their price at insertion. Field and method names mirror the code blueprint.</p>
+          <p>The order service is the checkout coordinator: it guards inventory with per-product locks and leans on three collaborators, a promotion family, a jurisdiction-aware tax calculator, and a shipping estimator. A cart holds items that each freeze their price at insertion.</p>
           <AsciiDiagram diagram={`
 E-commerce Cart & Checkout  ·  UML Class Diagram
 ================================================================================================================
@@ -896,7 +896,7 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
                                         │ - inventory: Map<String, AtomicInteger>                                    │
                                         │ - productLocks: Map<String, ReentrantLock>                                 │
                                         ├────────────────────────────────────────────────────────────────────────────┤
-                                        │ + placeOrder(cart, jurisdiction, promo, ..)  «AHA sorted-lock + prop tax»  │
+                                        │ + placeOrder(cart, jurisdiction, promo, ..)  «sorted-lock + prop tax»      │
                                         │ + mergeCarts(guest, user)                                                  │
                                         │ + addInventory(id, qty)                                                    │
                                         └──────────────────────────────────────┬─────────────────────────────────────┘
@@ -925,7 +925,7 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
   Cart ── contains ──▶ CartItem (snapshotPrice frozen at add-to-cart)
   Promotion ◁── implemented by: PercentagePromo, BulkDiscountPromo (picked by promo code, priority carried)
 
-  AHA: the matching promo is applied to the subtotal. A cart-wide coupon is split per item
+  Key idea: the matching promo is applied to the subtotal. A cart-wide coupon is split per item
   PROPORTIONALLY then taxed by each item's category, so tax-free food stays untaxed beside a taxed TV.
   Multi-item checkout sorts productIds and locks in that global order -> no deadlock; re-check + deduct atomically.
 

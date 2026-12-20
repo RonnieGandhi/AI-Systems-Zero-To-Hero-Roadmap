@@ -819,7 +819,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine runs Dijkstra over a road graph whose edge weights combine base time, live traffic, and mode factors, while a monitor watches GPS drift and re-routes on sustained deviation. Field and method names mirror the code blueprint.</p>
+          <p>The engine runs Dijkstra over a road graph whose edge weights combine base time, live traffic, and mode factors, while a monitor watches GPS drift and re-routes on sustained deviation.</p>
           <AsciiDiagram diagram={`
 ETA Calculator  ·  UML Class Diagram
 ================================================================================================================
@@ -829,7 +829,7 @@ ETA Calculator  ·  UML Class Diagram
                     ├───────────────────────────────────────────────────────────────┤
                     │ - graph: RoadGraph                                            │
                     ├───────────────────────────────────────────────────────────────┤
-                    │ + calculateFastestRoute(src, dst, mode)  «AHA Dijkstra + PQ»  │
+                    │ + calculateFastestRoute(src, dst, mode)  «Dijkstra + PQ»      │
                     └───────────────────────────────┬───────────────────────────────┘
                                                     │
                           ┌─────────────────────────┴──────────────────────────┬──────────────────────────────────────────────────────┐
@@ -843,7 +843,7 @@ ETA Calculator  ·  UML Class Diagram
   ├───────────────────────────────────────────────┤     │ - allowedModes: Set<TransportMode>         │     │ - maxAllowedDeviationMeters: double                │
   │ + addNode(n)  addEdge(e)                      │     │ - liveMultiplier: double                   │     │ - deviationThresholdMs: long                       │
   │ + getOutgoingEdges(id)                        │     ├────────────────────────────────────────────┤     ├────────────────────────────────────────────────────┤
-  └───────────┬───────────────────────────────────┘     │ + getWeight(mode)  «AHA base*live*factor»  │     │ + processGPSUpdate(gps)  «AHA debounced re-route»  │
+  └───────────┬───────────────────────────────────┘     │ + getWeight(mode)  «base*live*factor»      │     │ + processGPSUpdate(gps)  «debounced re-route»      │
               │ nodes                                   └──────────────────────┬─────────────────────┘     └────────────────────────────────────────────────────┘
               ▼                                                                │
   ┌───────────────────────┐                                                    │ mode speed factor
@@ -864,7 +864,7 @@ ETA Calculator  ·  UML Class Diagram
 
   Edge weight = baseTime x liveMultiplier x mode.factor  (disallowed mode -> ∞, Dijkstra skips it)
 
-  AHA: travel times are NON-NEGATIVE -> Dijkstra is optimal; a PQ pops the min-time node, so the destination's
+  Key idea: travel times are NON-NEGATIVE -> Dijkstra is optimal; a PQ pops the min-time node, so the destination's
   first pop is final. Weights are computed LAZILY, folding traffic + mode into one relaxation (no per-mode graph).
   Mode filtering = ∞ weight. Re-routing is DEBOUNCED: drift must exceed threshold for a sustained time, not one blip.
 

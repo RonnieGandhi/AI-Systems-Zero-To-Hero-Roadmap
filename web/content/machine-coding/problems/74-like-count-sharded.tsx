@@ -521,7 +521,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service hashes each user to a shard of a per-post counter, dedupes likers in a set, and lets a scheduled rollup sum shards into a cached total. Field and method names mirror the code blueprint.</p>
+          <p>The service hashes each user to a shard of a per-post counter, dedupes likers in a set, and lets a scheduled rollup sum shards into a cached total.</p>
           <AsciiDiagram diagram={`
 Like Count System (Sharded)  ·  UML Class Diagram
 ================================================================================================================
@@ -535,10 +535,10 @@ Like Count System (Sharded)  ·  UML Class Diagram
          │ - rollupScheduler: ScheduledExecutorService        │
          │ - defaultShardCount: int                           │
          ├────────────────────────────────────────────────────┤
-         │ + likePost(user, post)  «AHA dedup + hash shard»   │
+         │ + likePost(user, post)  «dedup + hash shard»       │
          │ + unlikePost(user, post)  «same shard undo»        │
          │ + getLikeCountExact(post)  getLikeCountFast(post)  │
-         │ - rollupAllCounts()  «AHA sum shards -> cache»     │
+         │ - rollupAllCounts()  «sum shards -> cache»         │
          └──────────────────────────┬─────────────────────────┘
                                     │
                   ┌─────────────────┴──────────────────┬──────────────────────────────────┐
@@ -556,7 +556,7 @@ Like Count System (Sharded)  ·  UML Class Diagram
 
   postLikesMap: postId ──▶ Set<userId> (dedup, source of truth)   ·   shard = abs(hash(userId)) % N (deterministic)
 
-  AHA: shard is chosen DETERMINISTICALLY from userId so unlike() decrements the SAME shard like() incremented
+  Key idea: shard is chosen DETERMINISTICALLY from userId so unlike() decrements the SAME shard like() incremented
   -> total stays exact while contention spreads across shards. Set.add() returns new? -> O(1) dedup, counter is
   a pure tally. Reads split: exact = sum shards O(N); fast = cached rollup O(1), eventually consistent.
 

@@ -697,7 +697,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A raw retailer product flows through a normalizer and matcher into a canonical product, whose per-retailer prices live in an index that the best-price service queries. Field and method names mirror the code blueprint.</p>
+          <p>A raw retailer product flows through a normalizer and matcher into a canonical product, whose per-retailer prices live in an index that the best-price service queries.</p>
           <AsciiDiagram diagram={`
 Price Comparison Engine  ·  UML Class Diagram
 ========================================================================================================================
@@ -708,7 +708,7 @@ Price Comparison Engine  ·  UML Class Diagram
                                                           │ - priceIndex: PriceIndex                             │
                                                           │ - maxAgeMs: long                                     │
                                                           ├──────────────────────────────────────────────────────┤
-                                                          │ + getBestPrices(canonicalId)  «AHA fresh then sort»  │
+                                                          │ + getBestPrices(canonicalId)  «fresh then sort»      │
                                                           └───────────────────────────┬──────────────────────────┘
                                                                                       │
                            ┌──────────────────────────────────────────────────────────┴┬──────────────────────────────────────────────────────────┐
@@ -717,7 +717,7 @@ Price Comparison Engine  ·  UML Class Diagram
   ┌────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────┐
   │                   Normalizer                   │      │                      EntityMatcher                      │      │                 PriceIndex                  │
   ├────────────────────────────────────────────────┤      ├─────────────────────────────────────────────────────────┤      ├─────────────────────────────────────────────┤
-  │ + normalize(rawTitle, barcode)  «strip noise»  │      │ + match(rawProduct, catalog)  «AHA barcode -> Jaccard»  │      │ - prices: Map<String, Map<retailer, Price>> │
+  │ + normalize(rawTitle, barcode)  «strip noise»  │      │ + match(rawProduct, catalog)  «barcode -> Jaccard»      │      │ - prices: Map<String, Map<retailer, Price>> │
   └────────────────────────────────────────────────┘      │ + calculateJaccard(s1, s2)                              │      ├─────────────────────────────────────────────┤
                                                           └─────────────────────────────────────────────────────────┘      │ + addPrice(id, price)  getPrices(id)        │
                                                                                                                            └─────────────────────────────────────────────┘
@@ -734,7 +734,7 @@ Price Comparison Engine  ·  UML Class Diagram
                       └────────────────────────────────────┘      └──────────────────────────────────────┘      │ + isStale(maxAgeMs)  «TTL»           │
                                                                                                                 └──────────────────────────────────────┘
 
-  AHA: cleanest-first matching. Normalize (lowercase + strip 'unlocked/refurbished/...') turns text matching into a SET compare.
+  Key idea: cleanest-first matching. Normalize (lowercase + strip 'unlocked/refurbished/...') turns text matching into a SET compare.
   Resolve by EXACT barcode (certain, O(1) key) BEFORE fuzzy Jaccard = |A∩B| / |A∪B| above a 0.65 threshold (bounds bad merges).
   Best-price query FILTERS stale prices by TTL first, THEN sorts ascending, so a cheap-but-stale price can never win.
 

@@ -575,7 +575,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns the room inventory and reservation ledger and delegates refund maths to a pluggable cancellation strategy. Each room carries its own lock so bookings for different rooms never contend, and each reservation knows how to test its own date overlap. Every field and method mirrors the code blueprint.</p>
+          <p>The service owns the room inventory and reservation ledger and delegates refund maths to a pluggable cancellation strategy. Each room carries its own lock so bookings for different rooms never contend, and each reservation knows how to test its own date overlap.</p>
           <AsciiDiagram diagram={`
 Hotel Booking System  ·  UML Class Diagram
 ========================================================================================================
@@ -605,7 +605,7 @@ Hotel Booking System  ·  UML Class Diagram
   ├─────────────────────────────┤        │ - cost: double                                 │                            ┊
   │ + getLock(): ReentrantLock  │        │ - cancelled: boolean                           │                            ┊
   └─────────────────────────────┘        ├────────────────────────────────────────────────┤                            ┊
-                                         │ + overlaps(start, end): bool  «AHA half-open»  │                            ┊
+                                         │ + overlaps(start, end): bool  «half-open»      │                            ┊
                                          │ + cancel(): void                               │                            ┊
                                          └────────────────────────────────────────────────┘                            ┊
                                                                                                                        ┊ implements
@@ -624,7 +624,7 @@ Hotel Booking System  ·  UML Class Diagram
    │ SINGLE / DOUBLE / SUITE  │
    └──────────────────────────┘
 
-  AHA: lock lives on Room, not the service, so different rooms book in parallel.
+  Key idea: lock lives on Room, not the service, so different rooms book in parallel.
   Commit re-checks overlap under the lock to close the check-then-act race.
 
   Legend:   ◆── owns    ──▶ references    △── implements interface    ·· uses enum

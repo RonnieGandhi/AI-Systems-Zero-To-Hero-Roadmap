@@ -619,7 +619,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A task delegates its lifecycle to a <code>TaskState</code> object and notifies <code>TaskObserver</code> subscribers whenever it moves between states. A factory builds the right concrete task, and a sprint groups tasks while enforcing a story-point capacity. Every field and method mirrors the code blueprint.</p>
+          <p>A task delegates its lifecycle to a <code>TaskState</code> object and notifies <code>TaskObserver</code> subscribers whenever it moves between states. A factory builds the right concrete task, and a sprint groups tasks while enforcing a story-point capacity.</p>
           <AsciiDiagram diagram={`
 Task Planner (Jira-lite)  ·  UML Class Diagram
 ========================================================================================================
@@ -690,7 +690,7 @@ Task Planner (Jira-lite)  ·  UML Class Diagram
                                       └────────────────────────┘     │ REVIEW / DONE       │
                                                                      └─────────────────────┘
 
-  AHA: State pattern. Valid transitions live in the current state's class, not a big
+  Key idea: State pattern. Valid transitions live in the current state's class, not a big
   switch. DONE is terminal. Adding a status = new class, no edits elsewhere (OCP).
 
   Legend:   ◆── owns    ──▶ delegates/notifies    △── implements interface    ·· uses enum

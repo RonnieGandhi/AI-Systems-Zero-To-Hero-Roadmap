@@ -729,7 +729,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns the driver pool and active trips and delegates fare computation to a pricing strategy. A trip holds its driver and advances through a lifecycle while notifying rider and driver observers, and each driver carries an atomic status flag so it is claimed exactly once. Every field and method mirrors the code blueprint.</p>
+          <p>The service owns the driver pool and active trips and delegates fare computation to a pricing strategy. A trip holds its driver and advances through a lifecycle while notifying rider and driver observers, and each driver carries an atomic status flag so it is claimed exactly once.</p>
           <AsciiDiagram diagram={`
 Cab Sharing (Uber-lite)  ·  UML Class Diagram
 ============================================================================================================
@@ -757,7 +757,7 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
   │ - driver: Driver                       │        │ - status: AtomicReference<DriverStatus>              │        │ + calculateFare(start, end, demand, avail): double  │
   │ - pickup, drop: Location               │        │ - location: Location                                 │        └─────────────────────────────────────────────────────┘
   │ - fare: double                         │        ├──────────────────────────────────────────────────────┤                               △
-  │ - status: TripStatus                   │        │ + compareAndSetStatus(exp, upd): boolean  «AHA CAS»  │                               ┊
+  │ - status: TripStatus                   │        │ + compareAndSetStatus(exp, upd): boolean  «CAS»      │                               ┊
   │ - observers: List<TripObserver>        │        └──────────────────────────────────────────────────────┘                               ┊
   ├────────────────────────────────────────┤                                                                                               ┊
   │ + transitionTo(next): boolean  «sync»  │                                                                                               ┊
@@ -797,7 +797,7 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
                                                                 │ + distanceTo(other): double  │     └────────────────────────────────┘     │ COMPLETED / CANCELLED  │
                                                                 └──────────────────────────────┘                                            └────────────────────────┘
 
-  AHA: compare-and-swap collapses check-then-act into one atomic op. No lock on the
+  Key idea: compare-and-swap collapses check-then-act into one atomic op. No lock on the
   driver pool, yet a driver is claimed by exactly one trip even under a request stampede.
 
   Legend:   ◆── owns    ──▶ prices/notifies    △── implements interface    ·· uses enum

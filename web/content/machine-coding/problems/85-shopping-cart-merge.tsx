@@ -790,7 +790,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The merge service owns both guest and user carts, reconciles them under a chosen policy, validates against inventory, and returns a result bundling the merged cart with notifications. Field and method names mirror the code blueprint.</p>
+          <p>The merge service owns both guest and user carts, reconciles them under a chosen policy, validates against inventory, and returns a result bundling the merged cart with notifications.</p>
           <AsciiDiagram diagram={`
 Shopping Cart (Guest Merge)  ·  UML Class Diagram
 ========================================================================================================================
@@ -802,7 +802,7 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
                                                          │ - userCarts: Map<String, Cart>                            │
                                                          │ - inventoryService: InventoryService                      │
                                                          ├───────────────────────────────────────────────────────────┤
-                                                         │ + merge(sessionId, userId, policy)  «AHA policy + clamp»  │
+                                                         │ + merge(sessionId, userId, policy)  «policy + clamp»      │
                                                          │ + getGuestCart(sessionId)  getUserCart(userId)            │
                                                          └─────────────────────────────┬─────────────────────────────┘
                                                                                        │
@@ -830,7 +830,7 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
   │ - unitPrice: double  addedAt: long  │
   └─────────────────────────────────────┘
 
-  AHA: both carts are Map<productId, CartItem>, so merge is ONE linear pass over guest items (no cross-join). Policy resolves
+  Key idea: both carts are Map<productId, CartItem>, so merge is ONE linear pass over guest items (no cross-join). Policy resolves
   duplicates: KEEP_GUEST / KEEP_USER / SUM / max(). Then INVENTORY CLAMPS: 0 stock -> remove + notify; shortfall -> trim + notify.
   Guest session is DISCARDED after merge, so logging in twice cannot double-apply guest items (idempotent move, not copy).
 

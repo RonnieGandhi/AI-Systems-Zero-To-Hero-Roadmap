@@ -589,7 +589,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service routes each reaction into one of several per-stream counter shards, then a scheduled aggregator flushes all shards into cumulative totals and broadcasts the delta. Field and method names mirror the code blueprint.</p>
+          <p>The service routes each reaction into one of several per-stream counter shards, then a scheduled aggregator flushes all shards into cumulative totals and broadcasts the delta.</p>
           <AsciiDiagram diagram={`
 Live Reactions System  ·  UML Class Diagram
 ================================================================================================================
@@ -603,9 +603,9 @@ Live Reactions System  ·  UML Class Diagram
   │ - aggregatorScheduler: ScheduledExecutorService            │
   │ - defaultShardCount: int                                   │
   ├────────────────────────────────────────────────────────────┤
-  │ + submitReaction(user, stream, emoji)  «AHA random shard»  │
+  │ + submitReaction(user, stream, emoji)  «random shard»      │
   │ + getCumulativeStats(stream)                               │
-  │ - flushAllBuffers()  «AHA flush+reset+delta»               │
+  │ - flushAllBuffers()  «flush+reset+delta»                   │
   │ - broadcastDeltaSnapshot(stream, delta)                    │
   └─────────────┬──────────────────────────────────────────────┘
                 │
@@ -635,7 +635,7 @@ Live Reactions System  ·  UML Class Diagram
 
   StreamReactionBuffer ◆── CounterShard[]  (random routing)   ·   counts aggregate associatively: total = Σ shards
 
-  AHA: a count is ASSOCIATIVE, so sharding is safe: each reaction bumps a RANDOM shard, splitting the hot key
+  Key idea: a count is ASSOCIATIVE, so sharding is safe: each reaction bumps a RANDOM shard, splitting the hot key
   across independent atomic counters. The aggregator does flushAndGet = atomic getAndSet(0), so increments arriving
   mid-flush land in the freshly-zeroed counter (no loss, no double count). Only the per-window DELTA is broadcast.
 

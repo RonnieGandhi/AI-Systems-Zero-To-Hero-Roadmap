@@ -685,7 +685,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service tracks transactions, holds a budget per category, delegates auto-categorization to a strategy, and notifies budget observers when spending crosses a threshold. Each budget keeps its own running total under a lock. Field and method names mirror the code blueprint.</p>
+          <p>The service tracks transactions, holds a budget per category, delegates auto-categorization to a strategy, and notifies budget observers when spending crosses a threshold. Each budget keeps its own running total under a lock.</p>
           <AsciiDiagram diagram={`
 Expense Tracker  ·  UML Class Diagram
 ========================================================================================================
@@ -698,7 +698,7 @@ Expense Tracker  ·  UML Class Diagram
                                │ - observers: List<BudgetObserver>                                       │
                                │ - categorizationStrategy: CategorizationStrategy                        │
                                ├─────────────────────────────────────────────────────────────────────────┤
-                               │ + addTransaction(amount, merchant): void  «AHA categorize + threshold»  │
+                               │ + addTransaction(amount, merchant): void  «categorize + threshold»      │
                                │ + setBudget(cat, limit): void                                           │
                                │ + getCategorySummaries(): Map<Category, Double>                         │
                                └────────────────────────────────────┬────────────────────────────────────┘
@@ -727,7 +727,7 @@ Expense Tracker  ·  UML Class Diagram
                                                                      │ + categorize(merchant)             │
                                                                      └────────────────────────────────────┘
 
-  AHA: addTransaction() categorizes via the strategy, then checks an O(1) running total
+  Key idea: addTransaction() categorizes via the strategy, then checks an O(1) running total
   per Budget and alerts observers once each time the budget enters the 85% (warning) or 100% (critical) band.
 
   Legend:   ◆── owns    ──▶ tracks/enforces/alerts    △── implements interface

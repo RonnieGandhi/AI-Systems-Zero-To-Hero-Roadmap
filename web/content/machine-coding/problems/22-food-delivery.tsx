@@ -812,7 +812,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns the driver pool and order registry and delegates driver matching to a swappable strategy. Each order advances through a strict status lifecycle and notifies its observers on every change, while each driver guards its own availability flag so it can be claimed by exactly one order. Every field and method mirrors the code blueprint.</p>
+          <p>The service owns the driver pool and order registry and delegates driver matching to a swappable strategy. Each order advances through a strict status lifecycle and notifies its observers on every change, while each driver guards its own availability flag so it can be claimed by exactly one order.</p>
           <AsciiDiagram diagram={`
 Food Delivery (Zomato-lite)  ·  UML Class Diagram
 ============================================================================================================
@@ -841,7 +841,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
   │ - assignedDriver: Driver                       │        │ - isAvailable: boolean                    │                      △
   │ - observers: List<OrderObserver>               │        │ - lock: ReentrantLock                     │                      ┊
   │ - lock: ReentrantLock                          │        ├───────────────────────────────────────────┤                      ┊
-  ├────────────────────────────────────────────────┤        │ + acquire(): boolean  «AHA atomic claim»  │                      ┊
+  ├────────────────────────────────────────────────┤        │ + acquire(): boolean  «atomic claim»      │                      ┊
   │ + updateStatus(next): boolean  «forward-only»  │        │ + release(): void                         │                      ┊
   │ + confirmWith(d): boolean  «atomic»            │        └───────────────────────────────────────────┘                      ┊
   │ + cancel(): boolean                            │                                                                           ┊
@@ -882,7 +882,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
                                                                   └──────────────────────────────┘        │ DELIVERED / CANCELLED  │
                                                                                                           └────────────────────────┘
 
-  AHA: selection (strategy, lock-free) is separate from claim (atomic acquire). Two orders
+  Key idea: selection (strategy, lock-free) is separate from claim (atomic acquire). Two orders
   may pick the same driver; only the one that wins acquire() keeps it. Status advances +1 only.
 
   Legend:   ◆── owns    ──▶ matches/notifies    △── implements interface    ·· uses enum

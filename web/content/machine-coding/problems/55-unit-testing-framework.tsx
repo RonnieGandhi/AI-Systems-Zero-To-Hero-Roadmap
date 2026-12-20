@@ -706,7 +706,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The runner is the orchestrator: it scans a target class for annotated or decorated methods, instantiates a fresh test object per method for isolation, invokes the lifecycle hooks, and records a result. The assertion library throws typed errors the runner classifies as fail vs error. Field and method names mirror the code blueprint.</p>
+          <p>The runner is the orchestrator: it scans a target class for annotated or decorated methods, instantiates a fresh test object per method for isolation, invokes the lifecycle hooks, and records a result. The assertion library throws typed errors the runner classifies as fail vs error.</p>
           <AsciiDiagram diagram={`
 Unit Testing Framework  ·  UML Class Diagram
 ================================================================================================================
@@ -714,7 +714,7 @@ Unit Testing Framework  ·  UML Class Diagram
                    ┌─────────────────────────────────────────────────────────────┐
                    │                         TestRunner                          │
                    ├─────────────────────────────────────────────────────────────┤
-                   │ + run(testClass): List<TestResult>  «AHA scan + lifecycle»  │
+                   │ + run(testClass): List<TestResult>  «scan + lifecycle»      │
                    └──────────────────────────────┬──────────────────────────────┘
                                                   │
                ┌──────────────────────────────────┼────────────────────────────┐
@@ -739,7 +739,7 @@ Unit Testing Framework  ·  UML Class Diagram
                                     │ + assertThrows(ex, run)   │
                                     └───────────────────────────┘
 
-  AHA: the runner never hard-codes a test. It DISCOVERS methods by reflection/decorators, then enforces
+  Key idea: the runner never hard-codes a test. It DISCOVERS methods by reflection/decorators, then enforces
   BeforeAll -> (new instance -> Before -> Test -> After in finally) per test -> AfterAll. An escaped
   AssertionError => FAIL (wrong answer), any other throwable => ERROR (could not reach a verdict).
 

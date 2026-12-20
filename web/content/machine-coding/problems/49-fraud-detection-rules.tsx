@@ -775,7 +775,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine holds an atomic reference to the active weighted rules plus two thresholds. Each evaluation runs every rule against the transaction and context, combines weighted scores into one risk number, and emits a decision with per-rule explanations. Field and method names mirror the code blueprint.</p>
+          <p>The engine holds an atomic reference to the active weighted rules plus two thresholds. Each evaluation runs every rule against the transaction and context, combines weighted scores into one risk number, and emits a decision with per-rule explanations.</p>
           <AsciiDiagram diagram={`
 Fraud Detection Rules Engine  ·  UML Class Diagram
 ================================================================================================================
@@ -788,7 +788,7 @@ Fraud Detection Rules Engine  ·  UML Class Diagram
             │ - blockThreshold: double                                       │
             ├────────────────────────────────────────────────────────────────┤
             │ + updateRules(newRules)  «hot-swap»                            │
-            │ + evaluateTransaction(txn, ctx): Decision  «AHA weighted avg»  │
+            │ + evaluateTransaction(txn, ctx): Decision  «weighted avg»      │
             └────────────────────────────────┬───────────────────────────────┘
                                              │
             ┌────────────────────────────────┼─────────────────────────────────────────────┐
@@ -823,7 +823,7 @@ Fraud Detection Rules Engine  ·  UML Class Diagram
 
                    evaluates                                  explains via
 
-  AHA: finalScore = Σ(rawScore × weight) / Σ(weight), bounded 0..100 -> tune signals by weight, add a
+  Key idea: finalScore = Σ(rawScore × weight) / Σ(weight), bounded 0..100 -> tune signals by weight, add a
   rule = one new class. Thresholds map score -> ALLOW / CHALLENGE / BLOCK. activeRules behind an
   AtomicReference = lock-free hot-swap: in-flight evals keep their snapshot, new requests get new rules.
 

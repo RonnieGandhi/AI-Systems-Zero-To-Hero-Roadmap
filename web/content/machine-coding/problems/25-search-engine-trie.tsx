@@ -626,7 +626,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine holds two complementary indexes: a <code>Trie</code> of nodes that powers prefix autocomplete, and an inverted index of posting lists that powers keyword search. Ranking is delegated to a swappable strategy, so the same posting lists can be scored by TF-IDF or by raw frequency. Every field and method mirrors the code blueprint.</p>
+          <p>The engine holds two complementary indexes: a <code>Trie</code> of nodes that powers prefix autocomplete, and an inverted index of posting lists that powers keyword search. Ranking is delegated to a swappable strategy, so the same posting lists can be scored by TF-IDF or by raw frequency.</p>
           <AsciiDiagram diagram={`
 Search Engine with Trie  ·  UML Class Diagram
 ========================================================================================================
@@ -676,7 +676,7 @@ Search Engine with Trie  ·  UML Class Diagram
   │ - termFrequency: int  │        │ - score: double  │
   └───────────────────────┘        └──────────────────┘
 
-  AHA: cache a top-k suggestion list at EACH TrieNode on insert. Autocomplete is then
+  Key idea: cache a top-k suggestion list at EACH TrieNode on insert. Autocomplete is then
   O(prefix) walk + O(1) read. Multi-term search is OR: per-term scores are summed per document.
 
   Legend:   ◆── owns    ──▶ ranks    △── implements interface    ⟲ self-nesting (trie)

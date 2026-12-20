@@ -795,7 +795,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The client is the hub: it stores every email, owns the folder tree, feeds the weighted search index, and runs inbound filter rules. Each filter rule delegates its decision to a pluggable strategy, so routing logic is swappable without touching the client. Field and method names mirror the code blueprint.</p>
+          <p>The client is the hub: it stores every email, owns the folder tree, feeds the weighted search index, and runs inbound filter rules. Each filter rule delegates its decision to a pluggable strategy, so routing logic is swappable without touching the client.</p>
           <AsciiDiagram diagram={`
 Email Client  ·  UML Class Diagram
 ================================================================================================================
@@ -808,7 +808,7 @@ Email Client  ·  UML Class Diagram
                                                │ - searchIndex: SearchIndex                │
                                                │ - filterRules: List<FilterRule>           │
                                                ├───────────────────────────────────────────┤
-                                               │ + receiveEmail(e)  «AHA thread + route»   │
+                                               │ + receiveEmail(e)  «thread + route»       │
                                                │ + search(query)  + moveEmail(id, folder)  │
                                                │ - resolveThreading(e)                     │
                                                └─────────────────────┬─────────────────────┘
@@ -835,7 +835,7 @@ Email Client  ·  UML Class Diagram
                                                                                                                  │ + matches(email)  │
                                                                                                                  └───────────────────┘
 
-  AHA: search inverts mail into token->postings and weights SUBJECT x3 over BODY x1 so title hits rank
+  Key idea: search inverts mail into token->postings and weights SUBJECT x3 over BODY x1 so title hits rank
   first. A reply INHERITS its parent's threadId (transitively) so a deep chain collapses to one key.
   Receipt runs rules first-match-wins -> exactly one folder; unmatched falls through to INBOX.
 

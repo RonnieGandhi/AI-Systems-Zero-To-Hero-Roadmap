@@ -812,7 +812,7 @@ Hit Counter  ·  UML Class Diagram
                                 │ + nowSeconds(): long         │    │ + nowSeconds(): long         │
                                 └──────────────────────────────┘    └──────────────────────────────┘
 
-  AHA: a Bucket stores the second it owns next to its count, so a slot left over from
+  Key idea: a Bucket stores the second it owns next to its count, so a slot left over from
   an older lap of the ring is recognised as stale and reset lazily on the next hit.
   No timer thread and no sweeper are needed, and memory stays fixed at W buckets.
 

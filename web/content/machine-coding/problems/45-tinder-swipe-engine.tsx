@@ -787,7 +787,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine holds profiles, per-user swipe history, received likes, daily caps, and active matches, and notifies listeners on a mutual like. Profiles carry coordinates and an Elo score, and a geo utility computes distance. Field and method names mirror the code blueprint.</p>
+          <p>The engine holds profiles, per-user swipe history, received likes, daily caps, and active matches, and notifies listeners on a mutual like. Profiles carry coordinates and an Elo score, and a geo utility computes distance.</p>
           <AsciiDiagram diagram={`
 Tinder Swipe Engine  ·  UML Class Diagram
 ==============================================================================================================
@@ -804,7 +804,7 @@ Tinder Swipe Engine  ·  UML Class Diagram
                           │ - matchLock: ReentrantLock                                 │
                           ├────────────────────────────────────────────────────────────┤
                           │ + getCandidates(userId, maxKm): List  «geo + Elo sort»     │
-                          │ + recordSwipe(swiper, swipee, dir): boolean  «AHA mutual»  │
+                          │ + recordSwipe(swiper, swipee, dir): boolean  «mutual»      │
                           └──────────────────────────────┬─────────────────────────────┘
                                                          │
                    ┌──────────────────┬──────────────────┼──────────────────────────────────────┐
@@ -830,7 +830,7 @@ Tinder Swipe Engine  ·  UML Class Diagram
                  │ + distance(..): double  «Haversine»  │
                  └──────────────────────────────────────┘
 
-  AHA: recordSwipe records a LIKE in the swipee's 'likesReceived' set, then checks the swiper's own
+  Key idea: recordSwipe records a LIKE in the swipee's 'likesReceived' set, then checks the swiper's own
   'likesReceived' for the swipee -> O(1) reciprocity. Match id = sorted(A,B) so A:B == B:A (no duplicates).
   Match creation runs under matchLock so two simultaneous likes yield one match + one notification (Java).
 

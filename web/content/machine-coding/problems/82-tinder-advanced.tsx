@@ -709,7 +709,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The ranking service owns every user score and calls static math engines for Elo updates, inactivity decay, and candidate sorting. The Glicko batch engine sits beside them and is not called from the swipe path. Field and method names mirror the code blueprint.</p>
+          <p>The ranking service owns every user score and calls static math engines for Elo updates, inactivity decay, and candidate sorting. The Glicko batch engine sits beside them and is not called from the swipe path.</p>
           <AsciiDiagram diagram={`
 Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
 ============================================================================================================================
@@ -733,11 +733,11 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
   │ - userId: String                   │   ├─────────────────────────────────────────────────────────┤   ├───────────────────────────────────────┤   ├───────────────────────────────────────────────┤   ├────────────────────────────────────────────┤
   │ - eloRating, glickoRating: double  │   │ - DEFAULT_K, NEW_USER_K: double                         │   │ - Q, PI_SQR: double                   │   │ - DECAY_CONSTANT_C, MAX_RD: double            │   │ + rankCandidates(swiper, cands)            │
   │ - ratingDeviation: double          │   ├─────────────────────────────────────────────────────────┤   ├───────────────────────────────────────┤   ├───────────────────────────────────────────────┤   │ - calculateRankScore(..)  «explore boost»  │
-  │ - lastActiveAt: long               │   │ + updateRatings(a, b, result)  «AHA expectation error»  │   │ + updateGlicko(user, opps, outcomes)  │   │ + decayRatingDeviation(user)  «AHA widen RD»  │   └────────────────────────────────────────────┘
+  │ - lastActiveAt: long               │   │ + updateRatings(a, b, result)  «expectation error»      │   │ + updateGlicko(user, opps, outcomes)  │   │ + decayRatingDeviation(user)  «widen RD»      │   └────────────────────────────────────────────┘
   └────────────────────────────────────┘   └─────────────────────────────────────────────────────────┘   │ + g(rd)  expectedScore(..)            │   └───────────────────────────────────────────────┘
                                                                                                          └───────────────────────────────────────┘
 
-  AHA: each swipe is a 'match'. expected = 1/(1 + 10^((Rb-Ra)/400)); rating += K * (outcome - expected). Expected results
+  Key idea: each swipe is a 'match'. expected = 1/(1 + 10^((Rb-Ra)/400)); rating += K * (outcome - expected). Expected results
   barely move ratings; upsets move them a lot. Glicko adds rating DEVIATION (confidence): new users swing fast, regulars settle.
   Idle 7+ days -> RD widens by sqrt(RD^2 + c^2*days) (capped). Ranker adds exploration boost ~ RD so new profiles get surfaced.
 

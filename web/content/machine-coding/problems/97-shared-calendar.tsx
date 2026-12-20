@@ -644,7 +644,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A shared calendar service holds events and invite responses, and on a range query it expands each event's recurrence rule into concrete occurrences, filters declined invites, and checks overlaps. Field and method names mirror the code blueprint.</p>
+          <p>A shared calendar service holds events and invite responses, and on a range query it expands each event's recurrence rule into concrete occurrences, filters declined invites, and checks overlaps.</p>
           <AsciiDiagram diagram={`
 Shared Calendar  ·  UML Class Diagram
 ========================================================================================================================
@@ -656,7 +656,7 @@ Shared Calendar  ·  UML Class Diagram
                                                  │ - inviteResponses: Map<String, Map<String, ResponseStatus>>  │
                                                  ├──────────────────────────────────────────────────────────────┤
                                                  │ + createEvent(event)  respondToInvite(id, email, status)     │
-                                                 │ + getSchedule(email, start, end)  «AHA expand + filter»      │
+                                                 │ + getSchedule(email, start, end)  «expand + filter»          │
                                                  │ + hasConflict(email, start, end)  «overlap test»             │
                                                  └───────────────────────────────┬──────────────────────────────┘
                                                                                  │
@@ -670,11 +670,11 @@ Shared Calendar  ·  UML Class Diagram
   │ - attendees: Set<String>                        │      │ - until: LocalDate                                 │      │ - start, end: ZonedDateTime  │
   │ - startTime: ZonedDateTime  duration: Duration  │      │ - exceptionDates: Set<LocalDate>                   │      └──────────────────────────────┘
   │ - recurrenceRule: RecurrenceRule                │      ├────────────────────────────────────────────────────┤
-  └─────────────────────────────────────────────────┘      │ + expand(start, rangeStart, rangeEnd)  «AHA lazy»  │
+  └─────────────────────────────────────────────────┘      │ + expand(start, rangeStart, rangeEnd)  «lazy»      │
                                                            │ + addException(date)                               │
                                                            └────────────────────────────────────────────────────┘
 
-  AHA: store ONE event + a rule, not hundreds of rows. expand() steps from start, emits only occurrences inside the window.
+  Key idea: store ONE event + a rule, not hundreds of rows. expand() steps from start, emits only occurrences inside the window.
   Cancel a single occurrence by adding its date to exceptionDates, so the series is never split or rewritten.
   Overlap iff a.start < b.end AND a.end > b.start (symmetric). All instants are UTC; convert to viewer's zone only at DISPLAY.
 

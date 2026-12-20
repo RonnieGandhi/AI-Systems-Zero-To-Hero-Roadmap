@@ -743,7 +743,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The blockchain holds an ordered list of blocks behind a read-write lock. Each block links to the previous one by hash, carries its transactions, and stores the nonce that satisfied proof-of-work. Each transaction is signed. Field and method names mirror the code blueprint.</p>
+          <p>The blockchain holds an ordered list of blocks behind a read-write lock. Each block links to the previous one by hash, carries its transactions, and stores the nonce that satisfied proof-of-work. Each transaction is signed.</p>
           <AsciiDiagram diagram={`
 Basic Blockchain  ·  UML Class Diagram
 ================================================================================================================
@@ -757,7 +757,7 @@ Basic Blockchain  ·  UML Class Diagram
                       ├────────────────────────────────────────────────────────┤
                       │ + addBlock(b)  «mines then appends»                    │
                       │ + isChainValid(): boolean                              │
-                      │ + resolveFork(newChain): boolean  «AHA longest valid»  │
+                      │ + resolveFork(newChain): boolean  «longest valid»      │
                       └────────────────────────────┬───────────────────────────┘
                                                    │
                           ┌────────────────────────┴────────────────────────┐
@@ -778,7 +778,7 @@ Basic Blockchain  ·  UML Class Diagram
 
   Block ── holds ──▶ Transaction  (each block packs many signed transactions)
 
-  AHA: block.hash = SHA-256(contents + previousHash) -> edit any old block and every forward link breaks.
+  Key idea: block.hash = SHA-256(contents + previousHash) -> edit any old block and every forward link breaks.
   mineBlock brute-forces nonce until hash has N leading zeros (PoW) = expensive to rewrite history.
   resolveFork adopts the LONGEST VALID chain (equal work per block at fixed difficulty) = Nakamoto consensus.
 

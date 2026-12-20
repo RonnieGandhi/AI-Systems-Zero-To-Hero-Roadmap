@@ -871,7 +871,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The manager drives each alert through an escalation state machine, resolving the current on-call engineer from a rotation and scheduling a timeout that advances to the next tier. Field and method names mirror the code blueprint.</p>
+          <p>The manager drives each alert through an escalation state machine, resolving the current on-call engineer from a rotation and scheduling a timeout that advances to the next tier.</p>
           <AsciiDiagram diagram={`
 On-Call Pager / Escalation System  ·  UML Class Diagram
 ================================================================================================================
@@ -889,8 +889,8 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
                       │ - deduplicationWindowMs: long                          │
                       ├────────────────────────────────────────────────────────┤
                       │ + triggerAlert(svc, sig, title)  «dedup»               │
-                      │ - executeEscalationLevel(id)  «AHA timer chain»        │
-                      │ + acknowledgeAlert(id, responder)  «AHA CAS vs timer»  │
+                      │ - executeEscalationLevel(id)  «timer chain»            │
+                      │ + acknowledgeAlert(id, responder)  «CAS vs timer»      │
                       └────────────────────────────┬───────────────────────────┘
                                                    │
                            ┌───────────────────────┴───────────────────────┬───────────────────────────────────────┬───────────────────────────────────┐
@@ -918,7 +918,7 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
 
   Escalation chain: tier pages target ─timeout─▶ advance index ─re-enter─▶ next tier (self-rescheduling)
 
-  AHA: the policy runs as a TIMER CHAIN, not a blocking loop -- each tier schedules ONE timeout that re-enters
+  Key idea: the policy runs as a TIMER CHAIN, not a blocking loop -- each tier schedules ONE timeout that re-enters
   and bumps the index. Ack-vs-timeout race is settled by an ATOMIC compareAndSet(FIRING->ACKNOWLEDGED): the winner
   cancels the timer; if the timer already fired, the escalation step sees status != FIRING and bails. Exactly one wins.
 

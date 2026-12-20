@@ -570,7 +570,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service stores the social graph as two mirrored adjacency maps plus denormalized count caches, all guarded by a read-write lock. Field and method names mirror the code blueprint.</p>
+          <p>The service stores the social graph as two mirrored adjacency maps plus denormalized count caches, all guarded by a read-write lock.</p>
           <AsciiDiagram diagram={`
 Follower / Following System  ·  UML Class Diagram
 ================================================================================================================
@@ -584,10 +584,10 @@ Follower / Following System  ·  UML Class Diagram
   │ - followingCounts: Map<String, AtomicInteger>               │
   │ - rwLock: ReentrantReadWriteLock                            │
   ├─────────────────────────────────────────────────────────────┤
-  │ + follow(follower, followee)  «AHA mirror both maps»        │
+  │ + follow(follower, followee)  «mirror both maps»            │
   │ + unfollow(follower, followee)                              │
-  │ + isMutual(a, b)  getMutualFollows(u)  «AHA set intersect»  │
-  │ + getFollowerCount(u)  «AHA O(1) cache»                     │
+  │ + isMutual(a, b)  getMutualFollows(u)  «set intersect»      │
+  │ + getFollowerCount(u)  «O(1) cache»                         │
   └───────────┬─────────────────────────────────────────────────┘
               │ records edges
               ▼
@@ -601,7 +601,7 @@ Follower / Following System  ·  UML Class Diagram
 
   followingMap: userId ──▶ Set<followeeId>   ·   followersMap: userId ──▶ Set<followerId>   (same edge, both ways)
 
-  AHA: each follow is written TWICE (follower's following-set + followee's followers-set) so BOTH directions
+  Key idea: each follow is written TWICE (follower's following-set + followee's followers-set) so BOTH directions
   read in O(1) -- space-for-time. Mutuals = following ∩ followers (retainAll over a copy). Atomic counters
   are kept in sync with every edge change, so getFollowerCount is O(1) and never scans a celebrity's follower set.
 

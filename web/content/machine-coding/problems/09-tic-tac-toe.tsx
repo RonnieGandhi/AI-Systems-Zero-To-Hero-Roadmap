@@ -750,7 +750,7 @@ Tic-Tac-Toe  ·  UML Class Diagram
                         │ + checkWin(..): bool                       │
                         └────────────────────────────────────────────┘
 
-  AHA: each symbol keeps row/col/diag/anti-diag counters. A move bumps only the
+  Key idea: each symbol keeps row/col/diag/anti-diag counters. A move bumps only the
   lines it touches and wins the instant a counter hits N, so win detection is O(1),
   not an O(N^2) board sweep. The same counters power any line-based win rule.
 

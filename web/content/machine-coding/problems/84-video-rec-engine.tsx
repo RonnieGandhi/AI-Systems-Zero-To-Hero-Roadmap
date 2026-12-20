@@ -947,7 +947,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The recommendation service drives a three-stage pipeline: a candidate generator retrieves by embedding similarity, a ranking model rescores the pool, and a diversity filter trims the final list. Field and method names mirror the code blueprint.</p>
+          <p>The recommendation service drives a three-stage pipeline: a candidate generator retrieves by embedding similarity, a ranking model rescores the pool, and a diversity filter trims the final list.</p>
           <AsciiDiagram diagram={`
 Video Recommendation Engine (LLD)  ·  UML Class Diagram
 ============================================================================================================================
@@ -959,7 +959,7 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
                                                                                       │ - rankingModel: RankingModel                                     │
                                                                                       │ - userFeatureStore: Map<String, UserFeature>                     │
                                                                                       ├──────────────────────────────────────────────────────────────────┤
-                                                                                      │ + getRecommendations(userId, targetCount)  «AHA 2-stage funnel»  │
+                                                                                      │ + getRecommendations(userId, targetCount)  «2-stage funnel»      │
                                                                                       │ + recordWatchEvent(userId, video, ratio, liked)  «online shift»  │
                                                                                       └─────────────────────────────────┬────────────────────────────────┘
                                                                                                                         │
@@ -986,10 +986,10 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
                                                                         │ - embedding: double[]                 │        │ - embedding: double[]                                 │
                                                                         │ - views, likes: int  createdAt: long  │        │ - categoryPreferences: Map<..>                        │
                                                                         ├───────────────────────────────────────┤        ├───────────────────────────────────────────────────────┤
-                                                                        │ + getEngagementRate()                 │        │ + shiftEmbeddingTowards(vec, lr)  «AHA online learn»  │
+                                                                        │ + getEngagementRate()                 │        │ + shiftEmbeddingTowards(vec, lr)  «online learn»      │
                                                                         └───────────────────────────────────────┘        └───────────────────────────────────────────────────────┘
 
-  AHA: a FUNNEL keeps latency flat. Stage 1 retrieval is CHEAP (filter watched, sort by cosine sim) and keeps ~3x the target.
+  Key idea: a FUNNEL keeps latency flat. Stage 1 retrieval is CHEAP (filter watched, sort by cosine sim) and keeps ~3x the target.
   Stage 2 ranking is HEAVY but runs only on the small pool: score = 0.6*sim + 0.3*engagement + 0.1*freshness (all in [0,1]).
   Online loop: finishing a video shifts user vector a learning-rate step toward it (then renormalize). Diversity caps per cat/creator.
 

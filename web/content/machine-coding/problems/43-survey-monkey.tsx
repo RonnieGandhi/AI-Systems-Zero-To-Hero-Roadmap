@@ -898,7 +898,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A survey owns an ordered list of polymorphic questions plus a map of skip rules. Each question subclass validates its own answers and accepts a visitor for analytics. A validator walks the logical path while an aggregator computes per-type statistics. Field and method names mirror the code blueprint.</p>
+          <p>A survey owns an ordered list of polymorphic questions plus a map of skip rules. Each question subclass validates its own answers and accepts a visitor for analytics. A validator walks the logical path while an aggregator computes per-type statistics.</p>
           <AsciiDiagram diagram={`
 Survey Monkey  ·  UML Class Diagram
 ========================================================================================================
@@ -912,7 +912,7 @@ Survey Monkey  ·  UML Class Diagram
                                 ├───────────────────────────────────────────────────────┤
                                 │ + addQuestion(q)                                      │
                                 │ + addSkipRule(qId, ans, jumpTo)                       │
-                                │ + getNextQuestionId(cur, ans): String  «AHA routing»  │
+                                │ + getNextQuestionId(cur, ans): String  «routing»      │
                                 └───────────────────────────┬───────────────────────────┘
                                                             │
                     ┌───────────────────────────────────────┼──────────────────────────────────────┐
@@ -956,7 +956,7 @@ Survey Monkey  ·  UML Class Diagram
                                                             │ + visit(..)  «per-type stats»      │
                                                             └────────────────────────────────────┘
 
-  AHA: validation REPLAYS the skip-logic path server-side; any answer outside the
+  Key idea: validation REPLAYS the skip-logic path server-side; any answer outside the
   computed path (e.g. answering a skipped question) is rejected as inconsistent.
 
   Legend:   ◆── owns    ──▶ owns/maps/collects    △── extends / implements

@@ -857,7 +857,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns two maps, one from short key to paste and one from content hash to short key for deduplication, plus an atomic id generator and a background sweeper. Short keys come from a stateless Base62 encoder. Field and method names mirror the code blueprint.</p>
+          <p>The service owns two maps, one from short key to paste and one from content hash to short key for deduplication, plus an atomic id generator and a background sweeper. Short keys come from a stateless Base62 encoder.</p>
           <AsciiDiagram diagram={`
 Pastebin (LLD)  ·  UML Class Diagram
 ================================================================================================================
@@ -871,8 +871,8 @@ Pastebin (LLD)  ·  UML Class Diagram
   │ - rwLock: ReentrantReadWriteLock                        │
   │ - sweeperExecutor: ScheduledExecutorService             │
   ├─────────────────────────────────────────────────────────┤
-  │ + createPaste(content, creator, ttl, vis)  «AHA dedup»  │
-  │ + getPaste(key, requester)  «AHA lazy evict»            │
+  │ + createPaste(content, creator, ttl, vis)  «dedup»      │
+  │ + getPaste(key, requester)  «lazy evict»                │
   │ + purgeExpiredPastes()  «sweeper»                       │
   └──────────────────┬──────────────────────────────────────┘
                      │
@@ -885,14 +885,14 @@ Pastebin (LLD)  ·  UML Class Diagram
   │ - id: long                          │      ├────────────────────────────────────┤      ├────────────────────────────┤
   │ - shortKey: String                  │      │ - BASE62_CHARACTERS: String        │      │ PUBLIC, PRIVATE, UNLISTED  │
   │ - content, creatorId: String        │      ├────────────────────────────────────┤      └────────────────────────────┘
-  │ - expiryTimeMs: long  (-1 = never)  │      │ + encode(id)  «AHA no collisions»  │
+  │ - expiryTimeMs: long  (-1 = never)  │      │ + encode(id)  «no collisions»      │
   │ - visibility: Visibility            │      │ + decode(key)                      │
   │ - creationTimeMs: long              │      └────────────────────────────────────┘
   ├─────────────────────────────────────┤
   │ + isExpired(now)                    │
   └─────────────────────────────────────┘
 
-  AHA: a monotonic counter -> Base62 gives a ~7-char key that is unique BY CONSTRUCTION (no retry loop).
+  Key idea: a monotonic counter -> Base62 gives a ~7-char key that is unique BY CONSTRUCTION (no retry loop).
   SHA-256 of content maps to an existing key so identical pastes are deduped in O(1). Expiry is HYBRID:
   lazy evict on read guarantees stale data is never served; a background sweeper reclaims never-read pastes.
 

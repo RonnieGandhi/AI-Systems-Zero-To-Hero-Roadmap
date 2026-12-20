@@ -636,7 +636,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The machine delegates its behaviour to a <code>CoffeeMachineState</code> object so that selecting, paying, and brewing mean different things in each phase. Beverages are modelled with the Decorator pattern: a base coffee is wrapped by condiment decorators that each implement the same <code>Beverage</code> interface. Every field and method mirrors the code blueprint.</p>
+          <p>The machine delegates its behaviour to a <code>CoffeeMachineState</code> object so that selecting, paying, and brewing mean different things in each phase. Beverages are modelled with the Decorator pattern: a base coffee is wrapped by condiment decorators that each implement the same <code>Beverage</code> interface.</p>
           <AsciiDiagram diagram={`
 Coffee Machine  ·  UML Class Diagram
 ====================================================================================================
@@ -700,7 +700,7 @@ Coffee Machine  ·  UML Class Diagram
                                                                           └─────────────────────┘    └─────────────────────┘    └─────────────────────┘
 
 
-  AHA: Decorator chain sums itself: sugar.getCost() = +0.20 + milk.getCost() + espresso.
+  Key idea: Decorator chain sums itself: sugar.getCost() = +0.20 + milk.getCost() + espresso.
   No EspressoWithMilkAndSugar class explosion. State rejects any out-of-order action.
 
   Legend:   ◆── owns    ──▶ delegates/serves    △── implements/extends    ·· wraps (decorator)

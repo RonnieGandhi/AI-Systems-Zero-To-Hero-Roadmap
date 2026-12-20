@@ -591,7 +591,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine appends logs to a current hot segment and, when the time boundary is crossed, seals it and opens a fresh one while migrating older segments across storage tiers. A query prunes to the segments whose time range overlaps the window, hits each segment's inverted index, and keeps only events whose own timestamp is in the window. Field and method names mirror the code blueprint.</p>
+          <p>The engine appends logs to a current hot segment and, when the time boundary is crossed, seals it and opens a fresh one while migrating older segments across storage tiers. A query prunes to the segments whose time range overlaps the window, hits each segment's inverted index, and keeps only events whose own timestamp is in the window.</p>
           <AsciiDiagram diagram={`
 Log Search (ELK-style)  ·  UML Class Diagram
 ========================================================================================================================
@@ -603,7 +603,7 @@ Log Search (ELK-style)  ·  UML Class Diagram
                                            │ - currentHotSegment: IndexSegment             │
                                            │ - rotationIntervalMs: long                    │
                                            ├───────────────────────────────────────────────┤
-                                           │ + ingest(log)  «AHA rotate on boundary»       │
+                                           │ + ingest(log)  «rotate on boundary»           │
                                            │ + rotate()  seal + open new hot               │
                                            │ + manageTiers(now)  ages, drops purged        │
                                            │ + query(keyword, start, end) «prune + filter» │
@@ -624,7 +624,7 @@ Log Search (ELK-style)  ·  UML Class Diagram
   │ + getTier()  setTier(tier)                    │
   └───────────────────────────────────────────────┘
 
-  AHA: all writes hit ONE hot segment; crossing its time boundary seals it (immutable) and opens a fresh one - unbounded stream becomes bounded shards.
+  Key idea: all writes hit ONE hot segment; crossing its time boundary seals it (immutable) and opens a fresh one - unbounded stream becomes bounded shards.
   Aging is a cheap per-segment state move (hot, then warm, then cold, then purged), never a per-record op. Segment = unit of migration AND deletion.
   Query prunes segments by time-window overlap FIRST, then runs inverted-index lookup only on survivors, and merges hits.
 

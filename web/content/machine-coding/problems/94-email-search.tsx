@@ -902,7 +902,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A query planner owns the inverted index and a document store: it registers emails into the index as posting lists, then scores, filters, and optionally thread-folds matches into ranked results. Field and method names mirror the code blueprint.</p>
+          <p>A query planner owns the inverted index and a document store: it registers emails into the index as posting lists, then scores, filters, and optionally thread-folds matches into ranked results.</p>
           <AsciiDiagram diagram={`
 Email Search Engine  ·  UML Class Diagram
 ========================================================================================================================
@@ -914,7 +914,7 @@ Email Search Engine  ·  UML Class Diagram
                            │ - docStore: Map<String, EmailDocument>        │
                            ├───────────────────────────────────────────────┤
                            │ + registerDocument(doc)                       │
-                           │ + search(query)  «AHA tf-idf + boost + fold»  │
+                           │ + search(query)  «tf-idf + boost + fold»      │
                            └───────────────────────┬───────────────────────┘
                                                    │
                        ┌───────────────────────────┴────────────────────────────┐
@@ -953,7 +953,7 @@ Email Search Engine  ·  UML Class Diagram
                                                 │ + build(): SearchQuery  «validates»   │
                                                 └───────────────────────────────────────┘
 
-  AHA: INVERT the scan. Don't ask each email 'do you match?'; ask each TERM 'which docs contain you?' -> O(1) map jump.
+  Key idea: INVERT the scan. Don't ask each email 'do you match?'; ask each TERM 'which docs contain you?' -> O(1) map jump.
   Score = TF × IDF × fieldBoost. TF rewards repetition, IDF kills common words, subject hits get a 3x multiplier.
   Filters (sender/attachment) apply AFTER scoring; thread folding keeps only the TOP email per threadId so one thread can't flood.
 

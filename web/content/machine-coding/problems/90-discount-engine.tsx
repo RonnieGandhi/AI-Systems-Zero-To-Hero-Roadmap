@@ -1000,7 +1000,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine resolves a promotion type to a discount strategy, scores every eligible promotion against the order context, applies the stacking policy, then guards redemption through atomic usage counters. Field and method names mirror the code blueprint.</p>
+          <p>The engine resolves a promotion type to a discount strategy, scores every eligible promotion against the order context, applies the stacking policy, then guards redemption through atomic usage counters.</p>
           <AsciiDiagram diagram={`
 Discount Engine  ·  UML Class Diagram
 ========================================================================================================================
@@ -1011,8 +1011,8 @@ Discount Engine  ·  UML Class Diagram
                                              │ - strategies: Map<PromotionType, DiscountStrategy>                       │
                                              │ - usageGuard: UsageGuard                                                 │
                                              ├──────────────────────────────────────────────────────────────────────────┤
-                                             │ + calculateBestDiscounts(order, promos, policy)  «AHA score then stack»  │
-                                             │ + checkout(order, applied)  «AHA saga rollback»                          │
+                                             │ + calculateBestDiscounts(order, promos, policy)  «score then stack»      │
+                                             │ + checkout(order, applied)  «saga rollback»                              │
                                              └────────────────────────────────────┬─────────────────────────────────────┘
                                                                                   │
                           ┌───────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────┐
@@ -1026,7 +1026,7 @@ Discount Engine  ·  UML Class Diagram
   └───────────────────────△──────────────────────┘      │ + checkAndTrackUserLimit(userId, promoId)         │      │ - isExclusive: boolean                          │
                           ┊                             └───────────────────────────────────────────────────┘      │ - globalUsageLimit: AtomicInteger               │
                           ┊                                                                                        ├─────────────────────────────────────────────────┤
-               implements ┊                                                                                        │ + tryAcquireUsage()  «AHA CAS»  releaseUsage()  │
+               implements ┊                                                                                        │ + tryAcquireUsage()  «CAS»  releaseUsage()      │
                           ┊                                                                                        └─────────────────────────────────────────────────┘
                           ┊
                  ┌────────┴─────────────────────┬───────────────────────────┬───────────────────────┐
@@ -1045,7 +1045,7 @@ Discount Engine  ·  UML Class Diagram
 │ - shippingCost: double     │      └─────────────────────────────────────┘      │ - description: String     │
 └────────────────────────────┘                                                   └───────────────────────────┘
 
-  AHA: scoring and selection are SEPARATE. Each promotion is priced by its own strategy, THEN a policy keeps the winners.
+  Key idea: scoring and selection are SEPARATE. Each promotion is priced by its own strategy, THEN a policy keeps the winners.
   BEST_DEAL compares the best single EXCLUSIVE vs the SUM of non-exclusives and keeps the larger = true max saving.
   Redemption is atomic: tryAcquireUsage() CAS-decrements a global limit; any failure triggers a Saga rollback of every claim.
 

@@ -724,7 +724,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Every posting writes one immutable journal entry naming a debit and a credit account, guarded by an idempotency map so retries never double-post. Balances are never stored and are instead derived by replaying the append-only journal with the account's normal-balance rule. Field and method names mirror the code blueprint.</p>
+          <p>Every posting writes one immutable journal entry naming a debit and a credit account, guarded by an idempotency map so retries never double-post. Balances are never stored and are instead derived by replaying the append-only journal with the account's normal-balance rule.</p>
           <AsciiDiagram diagram={`
 Banking Ledger  ·  UML Class Diagram
 ========================================================================================================================
@@ -737,7 +737,7 @@ Banking Ledger  ·  UML Class Diagram
                   │ - processedReferenceIds: Map<String, JournalEntry>, reversedReferenceIds: Set<String>       │
                   ├─────────────────────────────────────────────────────────────────────────────────────────────┤
                   │ + createAccount(account)                                                                    │
-                  │ + postTransaction(refId, debitAcc, creditAcc, amount, desc)  «AHA idempotent double-entry»  │
+                  │ + postTransaction(refId, debitAcc, creditAcc, amount, desc)  «idempotent double-entry»      │
                   │ + getBalance(accountId, asOf)  «derived replay»                                             │
                   │ + postReversal(origRefId, newRefId)  verifyTrialBalance()                                   │
                   └──────────────────────────────────────────────┬──────────────────────────────────────────────┘
@@ -754,7 +754,7 @@ Banking Ledger  ·  UML Class Diagram
   │ - description: String                      │      └────────────────────────────┘      └────────────────────────────┘
   └────────────────────────────────────────────┘
 
-  AHA: every event is ONE immutable entry debiting one account and crediting another by the SAME amount, so conservation of money is baked into the data model.
+  Key idea: every event is ONE immutable entry debiting one account and crediting another by the SAME amount, so conservation of money is baked into the data model.
   Balances are NEVER stored; getBalance replays the append-only journal with the account's normal-balance rule (ASSET/EXPENSE up on debit; others up on credit).
   Idempotency: referenceId looked up before posting, a repeat returns the first entry. Corrections post a REVERSING entry (swap debit/credit) once per original, and never edit history. Trial balance: debit-normal balances = credit-normal balances.
 

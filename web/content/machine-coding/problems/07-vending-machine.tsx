@@ -996,7 +996,7 @@ Vending Machine  ·  UML Class Diagram
    │ - machine: VendingMachine  │     │ - machine: VendingMachine  │     │ - machine: VendingMachine  │     │ - machine: VendingMachine  │
    └────────────────────────────┘     └────────────────────────────┘     └────────────────────────────┘     └────────────────────────────┘
 
-  AHA: VendingMachine is the context and forwards every action to currentState,
+  Key idea: VendingMachine is the context and forwards every action to currentState,
   which decides the next state. returnChange() is greedy high-to-low over real coin
   stock that already includes inserted coins, and the dispense is refunded with the exact
   inserted coins and rolled back if exact change is impossible.

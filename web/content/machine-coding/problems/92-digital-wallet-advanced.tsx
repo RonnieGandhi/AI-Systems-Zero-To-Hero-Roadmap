@@ -729,7 +729,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A wallet service drives transfers over versioned wallets, writing one double-entry ledger record per move, while a fraud service places holds and a reconciler audits balances against the ledger. Field and method names mirror the code blueprint.</p>
+          <p>A wallet service drives transfers over versioned wallets, writing one double-entry ledger record per move, while a fraud service places holds and a reconciler audits balances against the ledger.</p>
           <AsciiDiagram diagram={`
 Digital Wallet (Advanced)  ·  UML Class Diagram
 ========================================================================================================================
@@ -741,7 +741,7 @@ Digital Wallet (Advanced)  ·  UML Class Diagram
                                                                │ - ledger: List<LedgerEntry>                             │
                                                                │ - MAX_OCC_RETRIES: final int                            │
                                                                ├─────────────────────────────────────────────────────────┤
-                                                               │ + transfer(fromId, toId, amount, ref)  «AHA CAS retry»  │
+                                                               │ + transfer(fromId, toId, amount, ref)  «CAS retry»      │
                                                                │ + getLedger()                                           │
                                                                └────────────────────────────┬────────────────────────────┘
                                                                                             │
@@ -755,7 +755,7 @@ Digital Wallet (Advanced)  ·  UML Class Diagram
   │ - balance, heldAmount: double                               │      │ + releaseHold(wallet, amount)                 │      └────────────────────────────────────────────────┘
   │ - version: int  status: WalletStatus                        │      └───────────────────────────────────────────────┘
   ├─────────────────────────────────────────────────────────────┤
-  │ + compareAndSwapBalance(old, new, ver)  «AHA OCC»           │
+  │ + compareAndSwapBalance(old, new, ver)  «OCC»               │
   │ + compareAndSwapHold(old, new, ver)  getAvailableBalance()  │
   └─────────────────────────────────────────────────────────────┘
                                                                                             one debit/credit record per transfer; status gates activity
@@ -770,7 +770,7 @@ Digital Wallet (Advanced)  ·  UML Class Diagram
                                              │ - amount: double  timestamp: long        │          └──────────────────────────────────┘
                                              └──────────────────────────────────────────┘
 
-  AHA: OCC over locking. Read {balance, version}, compute, then CAS commit ONLY if version unchanged; else retry (bounded).
+  Key idea: OCC over locking. Read {balance, version}, compute, then CAS commit ONLY if version unchanged; else retry (bounded).
   Lock wallets in a consistent id order to avoid the classic two-transfer deadlock, then append ONE double-entry record.
   HOLD != SPEND: availableBalance = balance - heldAmount. Transfers check available; total + ledger stay untouched until release.
 

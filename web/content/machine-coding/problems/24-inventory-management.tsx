@@ -611,7 +611,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns the product catalogue and a reservation ledger and runs a background sweeper that returns expired holds to stock. Each product splits its count into available and reserved buckets under its own lock and notifies observers when it crosses the low-stock threshold. Every field and method mirrors the code blueprint.</p>
+          <p>The service owns the product catalogue and a reservation ledger and runs a background sweeper that returns expired holds to stock. Each product splits its count into available and reserved buckets under its own lock and notifies observers when it crosses the low-stock threshold.</p>
           <AsciiDiagram diagram={`
 Inventory Management  ·  UML Class Diagram
 ========================================================================================================
@@ -641,7 +641,7 @@ Inventory Management  ·  UML Class Diagram
   │ + isExpired(): boolean   │     │ - observers: List<InventoryObserver>         │                     implements ┊
   └──────────────────────────┘     │ - lock: ReentrantLock                        │                   ┌────────────┴────────────┐
                                    ├──────────────────────────────────────────────┤                   │   RestockAlertSystem    │
-                                   │ + reserve(qty): boolean  «AHA atomic split»  │                   ├─────────────────────────┤
+                                   │ + reserve(qty): boolean  «atomic split»      │                   ├─────────────────────────┤
                                    │ + confirm(qty): void                         │                   │ + onLowStock(..): void  │
                                    │ + release(qty): void                         │                   └─────────────────────────┘
                                    │ - notifyLowStock(qty): void                  │
@@ -649,7 +649,7 @@ Inventory Management  ·  UML Class Diagram
 
                           ·· Product fires onLowStock to its InventoryObserver list
 
-  AHA: split stock into available + reserved under ONE lock. Decrement + threshold check
+  Key idea: split stock into available + reserved under ONE lock. Decrement + threshold check
   are atomic, so two buyers can't both win the last unit. TTL sweeper reclaims abandoned holds.
 
   Legend:   ◆── owns    ──▶ tracks    △── implements interface    ·· fires events

@@ -593,7 +593,7 @@ Snake & Ladder  ·  UML Class Diagram
                                           │ + roll(): int     │
                                           └───────────────────┘
 
-  AHA: a snake and a ladder are the same move, a jump to another cell, so
+  Key idea: a snake and a ladder are the same move, a jump to another cell, so
   one specialCells map (head or base -> destination) models both, and the
   win rule fires only on an EXACT landing on the final cell.
 

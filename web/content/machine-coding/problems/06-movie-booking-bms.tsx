@@ -861,7 +861,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service holds the live bookings and a pricing strategy, and it drives the two-phase reservation across shows and their seats. Each seat owns a lock and a small status state machine, while a booking owns its own state machine over the seats it holds. Every field and method mirrors the code blueprint.</p>
+          <p>The service holds the live bookings and a pricing strategy, and it drives the two-phase reservation across shows and their seats. Each seat owns a lock and a small status state machine, while a booking owns its own state machine over the seats it holds.</p>
           <AsciiDiagram diagram={`
 Movie Booking (BookMyShow)  ·  UML Class Diagram
 ====================================================================================================
@@ -919,7 +919,7 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
   └──────────────┘        └────────────┘        │ EXPIRED      │
                                                 └──────────────┘
 
-  AHA: createBooking() sorts seat ids, then locks, reserves and unlocks one
+  Key idea: createBooking() sorts seat ids, then locks, reserves and unlocks one
   seat at a time, so no thread holds two seat locks and two groups fighting for
   S5,S6 both try S5 first, and any failure rolls back every seat already held.
   Reserved seats expire by TTL, so abandoned holds self-heal.

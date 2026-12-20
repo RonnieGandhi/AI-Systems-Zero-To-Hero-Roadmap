@@ -610,7 +610,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine resolves assignments using a pluggable hash strategy, a registry of experiments, and a deduplicating exposure logger. Each experiment holds weighted variants, QA overrides, and a status. Field and method names mirror the code blueprint.</p>
+          <p>The engine resolves assignments using a pluggable hash strategy, a registry of experiments, and a deduplicating exposure logger. Each experiment holds weighted variants, QA overrides, and a status.</p>
           <AsciiDiagram diagram={`
 A/B Testing Library  ·  UML Class Diagram
 ================================================================================================================
@@ -623,7 +623,7 @@ A/B Testing Library  ·  UML Class Diagram
                                │ - experiments: Map<String, Experiment>                │
                                ├───────────────────────────────────────────────────────┤
                                │ + registerExperiment(exp)                             │
-                               │ + evaluate(userId, expId): Variant  «AHA hash % 100»  │
+                               │ + evaluate(userId, expId): Variant  «hash % 100»      │
                                └───────────────────────────┬───────────────────────────┘
                                                            │
                     ┌──────────────────────────────────────┼──────────────────────────────────────┐
@@ -651,7 +651,7 @@ A/B Testing Library  ·  UML Class Diagram
   │ - variables: Map<String, Object>  │
   └───────────────────────────────────┘
 
-  AHA: bucket = hash('userId:experimentId') % 100 -> deterministic, zero storage, same variant every time.
+  Key idea: bucket = hash('userId:experimentId') % 100 -> deterministic, zero storage, same variant every time.
   Variant weights (summing to 100) carve 0..99 into ranges; first variant whose cumulative weight > bucket wins.
   Overrides short-circuit the hash (QA pinning); exposure logged once per user+experiment.
 

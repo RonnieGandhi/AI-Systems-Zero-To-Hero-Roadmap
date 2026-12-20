@@ -610,7 +610,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns recipes, scales their ingredients, and ranks them against a pantry. Each recipe is a bag of typed ingredients, and the converter bridges weight and volume using an ingredient density table. Field and method names mirror the code blueprint.</p>
+          <p>The service owns recipes, scales their ingredients, and ranks them against a pantry. Each recipe is a bag of typed ingredients, and the converter bridges weight and volume using an ingredient density table.</p>
           <AsciiDiagram diagram={`
 Food Recipe App  ·  UML Class Diagram
 ================================================================================================================
@@ -621,7 +621,7 @@ Food Recipe App  ·  UML Class Diagram
   │ - recipes: List<Recipe>                                      │
   ├──────────────────────────────────────────────────────────────┤
   │ + scaleRecipe(recipe, servings)                              │
-  │ + findRecipesByIngredients(pantry, tags)  «AHA match score»  │
+  │ + findRecipesByIngredients(pantry, tags)  «match score»      │
   │ - getMatchScore(recipe, pantry)                              │
   └─────────────────┬────────────────────────────────────────────┘
                     │
@@ -634,7 +634,7 @@ Food Recipe App  ·  UML Class Diagram
   │ - recipeId, title: String        │      ├──────────────────────────────────────────────────────────┤      ├──────────────────────┤
   │ - baseServings: int              │      │ - densities: Map<String, Double>                         │      │ type: Weight|Volume  │
   │ - ingredients: List<Ingredient>  │      ├──────────────────────────────────────────────────────────┤      │ baseFactor: double   │
-  │ - dietaryTags: Set<DietaryTag>   │      │ + convert(ingredient, targetUnit)  «AHA density bridge»  │      └──────────────────────┘
+  │ - dietaryTags: Set<DietaryTag>   │      │ + convert(ingredient, targetUnit)  «density bridge»      │      └──────────────────────┘
   └─────────────────┬────────────────┘      └──────────────────────────────────────────────────────────┘
                     │ contains
                     ▼
@@ -649,7 +649,7 @@ Food Recipe App  ·  UML Class Diagram
   Recipe ── contains ──▶ Ingredient ── typed with ──▶ Unit
   UnitConverter ── reads ──▶ Unit.baseFactor  +  densities[name] (cross-family bridge)
 
-  AHA: same-family convert is a pure ratio via a base unit; CROSS-family needs DENSITY (weight/density
+  Key idea: same-family convert is a pure ratio via a base unit; CROSS-family needs DENSITY (weight/density
   = volume, volume*density = weight). Pantry ranking filters by dietary tags then scores by MATCHED/TOTAL
   ingredients so a small makeable recipe outranks a big one that merely shares staples.
 

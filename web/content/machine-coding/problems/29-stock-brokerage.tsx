@@ -637,7 +637,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The brokerage maps each ticker to its own order book, which holds the bid and ask priority queues under a lock and notifies trade observers on every fill. Orders enter through a place command whose undo cancels the order. Field and method names mirror the code blueprint.</p>
+          <p>The brokerage maps each ticker to its own order book, which holds the bid and ask priority queues under a lock and notifies trade observers on every fill. Orders enter through a place command whose undo cancels the order.</p>
           <AsciiDiagram diagram={`
 Stock Brokerage  ·  UML Class Diagram
 ========================================================================================================
@@ -664,7 +664,7 @@ Stock Brokerage  ·  UML Class Diagram
                  ├────────────────────────────────────────────────┤
                  │ + addOrder(order): void  «sync»                │
                  │ + cancelOrder(orderId): boolean                │
-                 │ - matchOrders(): void  «AHA price-time cross»  │
+                 │ - matchOrders(): void  «price-time cross»      │
                  └────────────────────────┬───────────────────────┘
                                           │
                   ┌───────────────────────┴────────────────────────┐
@@ -714,7 +714,7 @@ Stock Brokerage  ·  UML Class Diagram
 
   ·· PlaceOrderCommand: execute() calls placeOrder, undo() calls cancelOrder
 
-  AHA: a crossing trade executes at the RESTING order's price, so the incoming
+  Key idea: a crossing trade executes at the RESTING order's price, so the incoming
   order can only get price improvement, never a worse fill.
 
   Legend:   ◆── owns    ──▶ matches/notifies    △── implements interface

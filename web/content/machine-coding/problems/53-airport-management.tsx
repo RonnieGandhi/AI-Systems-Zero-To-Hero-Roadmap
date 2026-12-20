@@ -692,7 +692,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The assignment service manages gates and a flight-to-gate map. Each gate keeps a list of booked time intervals behind a lock and knows which aircraft types it fits. Flights carry a scheduled time, a duration and an accumulating delay. Field and method names mirror the code blueprint.</p>
+          <p>The assignment service manages gates and a flight-to-gate map. Each gate keeps a list of booked time intervals behind a lock and knows which aircraft types it fits. Flights carry a scheduled time, a duration and an accumulating delay.</p>
           <AsciiDiagram diagram={`
 Airport Management System  ·  UML Class Diagram
 ================================================================================================================
@@ -705,7 +705,7 @@ Airport Management System  ·  UML Class Diagram
                         │ - rwLock: ReentrantReadWriteLock                               │
                         ├────────────────────────────────────────────────────────────────┤
                         │ + assignGate(flight, buffer): Gate  «first compatible + free»  │
-                        │ + handleFlightDelay(flight, delay, buffer)  «AHA reassign»     │
+                        │ + handleFlightDelay(flight, delay, buffer)  «reassign»         │
                         │ + purgeFinished(now): int                                      │
                         └────────────────────────────────┬───────────────────────────────┘
                                                          │
@@ -735,7 +735,7 @@ Airport Management System  ·  UML Class Diagram
                 │ - flightNumber: String  │
                 └─────────────────────────┘
 
-  AHA: overlap iff max(startA,startB) < min(endA,endB) -> ONE comparison replaces all before/after/inside cases.
+  Key idea: overlap iff max(startA,startB) < min(endA,endB) -> ONE comparison replaces all before/after/inside cases.
   Booked window includes a turnaround buffer. On delay: shift window, try to KEEP the gate, migrate only if
   the shifted window now conflicts -> minimal reassignment, not a full reschedule.
 

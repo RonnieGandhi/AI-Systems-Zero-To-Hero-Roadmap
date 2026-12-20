@@ -602,7 +602,7 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
   │ - K1, B, AVG_DOC_LENGTH: double                    │     │ - bm25, pageRank: double  │     │ + computeNDCG(relevance, k)  «position-discounted»  │
   ├────────────────────────────────────────────────────┤     │ - ctr, recency: double    │     └─────────────────────────────────────────────────────┘
   │ + idf(term, corpus)  «document frequency»          │     └───────────────────────────┘
-  │ + compute(query, docContent, corpus)  «AHA tf sat» │
+  │ + compute(query, docContent, corpus)  «tf sat»     │
   └────────────────────────────────────────────────────┘
 
   Domain Entities:
@@ -614,7 +614,7 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
   │ - publishTimeMs: long                 │          └────────────────────────┘
   └───────────────────────────────────────┘
 
-  AHA: Stage 1 = cheap index recall (broad candidates). Stage 2 = expensive feature + model scoring on ONLY those candidates - latency stays bounded.
+  Key idea: Stage 1 = cheap index recall (broad candidates). Stage 2 = expensive feature + model scoring on ONLY those candidates - latency stays bounded.
   BM25 saturates term frequency against doc length, so keyword stuffing stops helping past a point. Model reads ONLY FeatureVector via score().
   NDCG@K discounts gains by position then normalizes by the ideal order: 1.0 = perfect ranking. Swap LinearRankingModel for a tree model freely.
 

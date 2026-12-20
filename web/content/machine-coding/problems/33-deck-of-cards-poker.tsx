@@ -731,7 +731,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The deck holds the 52 cards and deals them out, while a poker hand takes five cards and evaluates itself into a tier plus an ordered list of tie-breakers. Card and the two enums are immutable value objects. Field and method names mirror the code blueprint.</p>
+          <p>The deck holds the 52 cards and deals them out, while a poker hand takes five cards and evaluates itself into a tier plus an ordered list of tie-breakers. Card and the two enums are immutable value objects.</p>
           <AsciiDiagram diagram={`
 Deck of Cards / Poker  ·  UML Class Diagram
 ========================================================================================================
@@ -744,7 +744,7 @@ Deck of Cards / Poker  ·  UML Class Diagram
   │ + reset(): void  «sync»            │          │ - handRank: HandRank                           │
   │ + shuffle(): void  «Fisher-Yates»  │          │ - tieBreakers: List<Integer>                   │
   │ + deal(count): List<Card>          │          ├────────────────────────────────────────────────┤
-  └─────────────────────────────────┬──┘          │ - evaluate(): void  «AHA freq-table classify»  │
+  └─────────────────────────────────┬──┘          │ - evaluate(): void  «freq-table classify»      │
                                     │             │ - checkStraight(): boolean                     │
                                     │             │ + compareTo(other): int  «kickers»             │
                                     │             └─────┬─────────────────────────┬────────────────┘
@@ -773,7 +773,7 @@ Deck of Cards / Poker  ·  UML Class Diagram
 
   ·· Card uses Rank + Suit; PokerHand classifies into HandRank
 
-  AHA: every hand = (tier, sorted tie-breaker vector). Same-tier hands compare those
+  Key idea: every hand = (tier, sorted tie-breaker vector). Same-tier hands compare those
   vectors element-by-element, which is exactly how kickers resolve a tie at the table.
 
   Legend:   ◆── owns    ──▶ deals/evaluates    «enum»/«value» immutable types

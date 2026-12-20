@@ -633,7 +633,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns the story registry, the follower graph, a view log, and a background sweeper. Each story carries its own expiry timestamp and soft-delete flag. Field and method names mirror the code blueprint.</p>
+          <p>The service owns the story registry, the follower graph, a view log, and a background sweeper. Each story carries its own expiry timestamp and soft-delete flag.</p>
           <AsciiDiagram diagram={`
 Ephemeral Stories  ·  UML Class Diagram
 ================================================================================================================
@@ -647,9 +647,9 @@ Ephemeral Stories  ·  UML Class Diagram
               │ - sweeperExecutor: ScheduledExecutorService        │
               ├────────────────────────────────────────────────────┤
               │ + publishStory(creatorId, url, dur)                │
-              │ + getActiveFeed(userId)  «AHA lazy expiry filter»  │
+              │ + getActiveFeed(userId)  «lazy expiry filter»      │
               │ + recordView(userId, storyId)                      │
-              │ + purgeExpiredStories()  «AHA soft-delete sweep»   │
+              │ + purgeExpiredStories()  «soft-delete sweep»       │
               └──────────────────────────┬─────────────────────────┘
                                          │
                      ┌───────────────────┴───────────────────┐
@@ -667,7 +667,7 @@ Ephemeral Stories  ·  UML Class Diagram
 
   followMatrix: userId ──▶ Set<creatorId>  (drives feed)   ·   Story ── soft-delete flag reused by archive
 
-  AHA: expiry is checked LAZILY at read time (flag OR now > expiresAt) so feeds are always correct,
+  Key idea: expiry is checked LAZILY at read time (flag OR now > expiresAt) so feeds are always correct,
   while a background sweeper EAGERLY flips the flag to archive overdue stories. Soft delete keeps the record
   alive for the creator's private archive; feeds filter it out, archive ignores the flag -> one dataset, two views.
 

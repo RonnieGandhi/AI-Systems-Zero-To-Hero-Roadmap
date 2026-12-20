@@ -563,7 +563,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A repository owns an object database plus a staging index and branch pointers. Blob, Tree, and Commit all extend an abstract GitObject keyed by the SHA-1 of their own content, so identical content deduplicates and commits chain into a DAG through parent hashes. Field and method names mirror the code blueprint.</p>
+          <p>A repository owns an object database plus a staging index and branch pointers. Blob, Tree, and Commit all extend an abstract GitObject keyed by the SHA-1 of their own content, so identical content deduplicates and commits chain into a DAG through parent hashes.</p>
           <AsciiDiagram diagram={`
 Git Version Control  ·  UML Class Diagram
 ========================================================================================================================
@@ -576,7 +576,7 @@ Git Version Control  ·  UML Class Diagram
                               │ - branches: Map<String, String>  head: String      │
                               ├────────────────────────────────────────────────────┤
                               │ + add(path, content)  «hash blob + stage»          │
-                              │ + commit(author, message)  «AHA tree + DAG»        │
+                              │ + commit(author, message)  «tree + DAG»            │
                               │ + log()  walk parent links                         │
                               └──────────────────────────┬─────────────────────────┘
                                                          │ owns
@@ -597,7 +597,7 @@ Git Version Control  ·  UML Class Diagram
                                    │ - hash: String                           │
                                    ├──────────────────────────────────────────┤
                                    │ + type()  serialize()                    │
-                                   │ # computeHash()  «AHA SHA-1 of content»  │
+                                   │ # computeHash()  «SHA-1 of content»      │
                                    └─────────────────────△────────────────────┘
                                                          ┊
                                               extends    ┊
@@ -613,7 +613,7 @@ Git Version Control  ·  UML Class Diagram
                                                                                │ + getParentHash()               │
                                                                                └─────────────────────────────────┘
 
-  AHA: identity = content. Each object is keyed by the SHA-1 of its serialized bytes, so identical files collapse to ONE object and any corruption changes the hash.
+  Key idea: identity = content. Each object is keyed by the SHA-1 of its serialized bytes, so identical files collapse to ONE object and any corruption changes the hash.
   add() hashes a Blob and stages path to hash; commit() snapshots the index into a hashed Tree, then a Commit referencing (tree, parent).
   Commits form a DAG via parentHash. Branches are just mutable pointers to a commit hash; shared history is literally shared immutable objects.
 

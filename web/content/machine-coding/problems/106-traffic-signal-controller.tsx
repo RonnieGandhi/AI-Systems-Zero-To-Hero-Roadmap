@@ -1472,7 +1472,7 @@ Traffic Signal Controller  ·  UML Class Diagram
 │ Light     RED, YELLOW, GREEN, FLASHING_RED      + proceeds(): bool                           │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
 
-AHA: Intersection.violation() is the only place that knows two conflicting approaches must never proceed together.
+Key idea: Intersection.violation() is the only place that knows two conflicting approaches must never proceed together.
 Every picture a PhaseState wants to show passes through Intersection.show(), so a buggy state fails safe and never reaches the lamps.
 
 Legend:   ◆── owns (composition)    △┊ inheritance or implements    ▼ uses or holds    ~ package helper    + visible to collaborators

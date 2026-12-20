@@ -722,7 +722,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A deposit monitor confirms incoming transactions block by block and credits both the user and the hot wallet, while a withdrawal service spends from the hot wallet or escalates to manual audit; the wallet system sweeps excess liquidity to cold storage. Field and method names mirror the code blueprint.</p>
+          <p>A deposit monitor confirms incoming transactions block by block and credits both the user and the hot wallet, while a withdrawal service spends from the hot wallet or escalates to manual audit; the wallet system sweeps excess liquidity to cold storage.</p>
           <AsciiDiagram diagram={`
 Crypto Exchange  ·  UML Class Diagram
 ========================================================================================================================
@@ -733,7 +733,7 @@ Crypto Exchange  ·  UML Class Diagram
                               │ - hotWalletBalance, coldWalletBalance: double       │
                               │ - HOT_WALLETS_CAP: final double                     │
                               ├─────────────────────────────────────────────────────┤
-                              │ + creditHotWallet(amount)  «AHA auto-sweep»         │
+                              │ + creditHotWallet(amount)  «auto-sweep»             │
                               │ + debitHotWallet(amount)  withdrawFromCold(amount)  │
                               └──────────────────────────┬──────────────────────────┘
                                                          │
@@ -747,9 +747,9 @@ Crypto Exchange  ·  UML Class Diagram
   │ - seenTxHashes: Set<String>                 │          │ - requests: List<WithdrawalRequest>                       │
   │ - userBalances: Map<String, Double>         │          ├───────────────────────────────────────────────────────────┤
   │ - TARGET_CONFIRMATIONS: final int           │          │ + requestWithdrawal(userId, amount, addr)  «debit first»  │
-  ├─────────────────────────────────────────────┤          │ + approveManualWithdrawal(reqId): bool  «AHA»             │
+  ├─────────────────────────────────────────────┤          │ + approveManualWithdrawal(reqId): bool                    │
   │ + registerDeposit(userId, amount, txHash)   │          └───────────────────────────────────────────────────────────┘
-  │ + onNewBlockMined()  «AHA count confs»      │
+  │ + onNewBlockMined()  «count confs»          │
   └─────────────────────────────────────────────┘
                                                          deposits & withdrawals move through a shared status lifecycle
                       ┌──────────────────────────────────┴──────────┬──────────────────────────────────────────┐
@@ -765,7 +765,7 @@ Crypto Exchange  ·  UML Class Diagram
   │ + incrementConfirmations(target)      │
   └───────────────────────────────────────┘
 
-  AHA: a deposit is NOT final on arrival (reorg risk). Hold it PENDING and credit only after TARGET_CONFIRMATIONS blocks.
+  Key idea: a deposit is NOT final on arrival (reorg risk). Hold it PENDING and credit only after TARGET_CONFIRMATIONS blocks.
   Keep a tiny HOT float online; on every credit, sweep anything above the cap to the offline COLD vault (bounds theft surface).
   Withdrawals DEBIT the user first; small ones auto-pay from hot, large ones gate on manual audit + pull from cold if hot is thin.
 

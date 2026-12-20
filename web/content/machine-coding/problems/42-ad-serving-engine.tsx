@@ -909,7 +909,7 @@ Ad-Serving Engine  ·  UML Class Diagram
                                                          │ - dailyCapLimit: int                                │
                                                          ├─────────────────────────────────────────────────────┤
                                                          │ + registerCampaign(c): void                         │
-                                                         │ + serveAd(context): String  «AHA filter + auction»  │
+                                                         │ + serveAd(context): String  «filter + auction»      │
                                                          └──────────────────────────┬──────────────────────────┘
                                                                                     │
                           ┌─────────────────────────────────────────────────────────┼───────────────────────────────────────────────────────┐
@@ -949,7 +949,7 @@ Ad-Serving Engine  ·  UML Class Diagram
 
   ·· serveAd builds a UserContext (geo/device/interests) that TargetingSpecifications test
 
-  AHA: winner pays the SECOND-highest bid + $0.01 (Vickrey), making honest bidding optimal;
+  Key idea: winner pays the SECOND-highest bid + $0.01 (Vickrey), making honest bidding optimal;
   price is capped at the winner's own bid; budgets in micro-cents + CAS deduction mean an
   ad is only served after its charge succeeded.
 

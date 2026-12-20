@@ -675,7 +675,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The resolver queries a registry of package versions and walks each package&rsquo;s dependency constraints via depth-first search, emitting a flat resolved map. Versions compare by major, minor, and patch, and constraints test candidate versions. Field and method names mirror the code blueprint.</p>
+          <p>The resolver queries a registry of package versions and walks each package&rsquo;s dependency constraints via depth-first search, emitting a flat resolved map. Versions compare by major, minor, and patch, and constraints test candidate versions.</p>
           <AsciiDiagram diagram={`
 Package Manager  ·  UML Class Diagram
 ================================================================================================================
@@ -685,7 +685,7 @@ Package Manager  ·  UML Class Diagram
                                          ├────────────────────────────────────────────────────────────────────────────────┤
                                          │ - registry: Registry                                                           │
                                          ├────────────────────────────────────────────────────────────────────────────────┤
-                                         │ + resolve(root, constraint): Map<String,String>  «AHA DFS + conflict + cycle»  │
+                                         │ + resolve(root, constraint): Map<String,String>  «DFS + conflict + cycle»      │
                                          └────────────────────────────────────────┬───────────────────────────────────────┘
                                                                                   │
                            ┌──────────────────────────────────────────────────────┼────────────────────────────────────────────────────┐
@@ -711,7 +711,7 @@ Package Manager  ·  UML Class Diagram
                                                                    │ + compareTo(o): int         │
                                                                    └─────────────────────────────┘
 
-  AHA: DFS pins the highest version satisfying each constraint. A shared dep (diamond) is pinned ONCE;
+  Key idea: DFS pins the highest version satisfying each constraint. A shared dep (diamond) is pinned ONCE;
   on re-visit it must still satisfy the new constraint or it's a CONFLICT. A 'visiting' set = live DFS path:
   reaching a package already in it = back edge = CIRCULAR dependency -> abort. Output = flat lockfile map.
 

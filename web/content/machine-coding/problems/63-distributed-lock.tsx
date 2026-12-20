@@ -744,7 +744,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The manager owns a store of locks and a deadlock detector. Each lock tracks its holder, lease expiry, reentrancy, and a monotonic fencing token. The fencing validator lives at the protected resource and rejects any write carrying a token older than the last one it accepted. Field and method names mirror the code blueprint.</p>
+          <p>The manager owns a store of locks and a deadlock detector. Each lock tracks its holder, lease expiry, reentrancy, and a monotonic fencing token. The fencing validator lives at the protected resource and rejects any write carrying a token older than the last one it accepted.</p>
           <AsciiDiagram diagram={`
 Distributed Lock Manager  ·  UML Class Diagram
 ================================================================================================================
@@ -755,7 +755,7 @@ Distributed Lock Manager  ·  UML Class Diagram
   │ - lockStore: Map<String, DistributedLock>                  │
   │ - deadlockDetector: DeadlockDetector                       │
   ├────────────────────────────────────────────────────────────┤
-  │ + acquireLock(id, client, ttl)  «AHA lease + cycle guard»  │
+  │ + acquireLock(id, client, ttl)  «lease + cycle guard»      │
   │ + releaseLock(..)  + renewLock(..)                         │
   └──────────────────┬─────────────────────────────────────────┘
                      │
@@ -768,7 +768,7 @@ Distributed Lock Manager  ·  UML Class Diagram
   │ - lockId, holderClientId: String   │      │ - waitForGraph: Map<String, Set<String>>  │      ├───────────────────────────────────────────────────────────┤
   │ - leaseExpiryTime: long            │      ├───────────────────────────────────────────┤      │ - resourceTokens: Map<String, Long>                       │
   │ - reentrancyCount: int             │      │ + detectDeadlock()  «DFS cycle»           │      ├───────────────────────────────────────────────────────────┤
-  │ - fencingTokenCounter: AtomicLong  │      └───────────────────────────────────────────┘      │ + validateAndWrite(res, token, data)  «AHA reject stale»  │
+  │ - fencingTokenCounter: AtomicLong  │      └───────────────────────────────────────────┘      │ + validateAndWrite(res, token, data)  «reject stale»      │
   │ - activeFencingToken: long         │                                                         └───────────────────────────────────────────────────────────┘
   ├────────────────────────────────────┤
   │ + tryAcquire(client, ttl, now)     │
@@ -777,7 +777,7 @@ Distributed Lock Manager  ·  UML Class Diagram
 
   Lock ── issues ──▶ monotonic fencing token  ──▶  FencingTokenValidator accepts only strictly-higher tokens
 
-  AHA: a LEASE (TTL) frees a crashed holder's lock automatically. But a GC-paused holder may wake and write
+  Key idea: a LEASE (TTL) frees a crashed holder's lock automatically. But a GC-paused holder may wake and write
   with a STALE token -> the resource remembers the highest token seen and REJECTS older ones (Kleppmann fencing).
   Before a client blocks on a held lock, the wait-for edge is added and a DFS cycle check ABORTS deadlocks.
 

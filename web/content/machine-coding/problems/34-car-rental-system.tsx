@@ -785,7 +785,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns the fleet, the active reservations, and the fleet observers. Each vehicle carries its own atomic status and a pricing strategy, a reservation ties a user to a vehicle, and returning produces an invoice. Field and method names mirror the code blueprint.</p>
+          <p>The service owns the fleet, the active reservations, and the fleet observers. Each vehicle carries its own atomic status and a pricing strategy, a reservation ties a user to a vehicle, and returning produces an invoice.</p>
           <AsciiDiagram diagram={`
 Car Rental System  ·  UML Class Diagram
 ========================================================================================================
@@ -800,7 +800,7 @@ Car Rental System  ·  UML Class Diagram
                                         ├─────────────────────────────────────────────────────┤
                                         │ + reserveVehicle(user, type, days): Reservation     │
                                         │ + pickupVehicle(resId): boolean                     │
-                                        │ + returnVehicle(resId, ..): Invoice  «AHA billing»  │
+                                        │ + returnVehicle(resId, ..): Invoice  «billing»      │
                                         └──────────────────────────┬──────────────────────────┘
                                                                    │
                           ┌────────────────────────────────────────┼───────────────────────────────────┬───────────────────────────────────────────┐
@@ -840,7 +840,7 @@ Car Rental System  ·  UML Class Diagram
   │ + calculate*(..)     │        │ + calculate*(..)   │
   └──────────────────────┘        └────────────────────┘
 
-  AHA: the vehicle's status field guards each transition. reserve(), rent(), release() and completeMaintenance()
+  Key idea: the vehicle's status field guards each transition. reserve(), rent(), release() and completeMaintenance()
   are atomic compare-and-set steps, so exactly one racing thread wins any single change.
 
   Legend:   ◆── owns    ──▶ tracks/issues/alerts    △── implements interface

@@ -663,7 +663,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The store keeps the committed global map plus a per-thread stack of transactions, and it applies every mutation as a command object. Each transaction is a write layer that holds only its own changes and points to its parent, so nested begins form a chain and a rollback is just a pop. Every field and method mirrors the code blueprint.</p>
+          <p>The store keeps the committed global map plus a per-thread stack of transactions, and it applies every mutation as a command object. Each transaction is a write layer that holds only its own changes and points to its parent, so nested begins form a chain and a rollback is just a pop.</p>
           <AsciiDiagram diagram={`
 In-Memory Key-Value Store  ·  UML Class Diagram
 ================================================================================================
@@ -714,7 +714,7 @@ In-Memory Key-Value Store  ·  UML Class Diagram
                                                   │ + execute(..): void  │        └──────────────────────┘
                                                   └──────────────────────┘
 
-  AHA: begin() pushes a Transaction savepoint onto a thread-local stack; a read walks
+  Key idea: begin() pushes a Transaction savepoint onto a thread-local stack; a read walks
   deletedKeys → localBuffer → parent → globalStore (read-your-writes). commit folds a
   child's commands into its parent; rollback is just a pop, so nested undo is free.
 

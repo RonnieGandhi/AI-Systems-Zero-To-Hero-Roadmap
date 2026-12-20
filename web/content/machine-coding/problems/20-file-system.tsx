@@ -639,7 +639,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>This is the Composite pattern in its purest form: an abstract <code>FileSystemNode</code> is the shared base, a <code>File</code> is the leaf, and a <code>Directory</code> is the composite that holds more nodes. The <code>FileSystem</code> owns the root and resolves paths by walking children. Because leaves and composites share one interface, operations like size work recursively without type checks. Every field and method mirrors the code blueprint.</p>
+          <p>This is the Composite pattern in its purest form: an abstract <code>FileSystemNode</code> is the shared base, a <code>File</code> is the leaf, and a <code>Directory</code> is the composite that holds more nodes. The <code>FileSystem</code> owns the root and resolves paths by walking children. Because leaves and composites share one interface, operations like size work recursively without type checks.</p>
           <AsciiDiagram diagram={`
 File System (Unix-like)  ·  UML Class Diagram
 ====================================================================================================
@@ -650,7 +650,7 @@ File System (Unix-like)  ·  UML Class Diagram
   │ - root: Directory                                      │
   │ - globalLock: ReadWriteLock                            │
   ├────────────────────────────────────────────────────────┤
-  │ + resolvePath(path): FileSystemNode  «AHA token walk»  │
+  │ + resolvePath(path): FileSystemNode  «token walk»      │
   │ + mkdir(path, recursive): void                         │
   │ + createFile(path, content): void                      │
   └───────────────────────────┬────────────────────────────┘
@@ -683,7 +683,7 @@ File System (Unix-like)  ·  UML Class Diagram
   └──────────────────────────┘              └──────────────────────────────────────────┘
 
 
-  AHA: Composite pattern. File = leaf, Directory = composite, both are FileSystemNode.
+  Key idea: Composite pattern. File = leaf, Directory = composite, both are FileSystemNode.
   getSize() recurses with no type checks: a directory just sums getSize() of children.
 
   Legend:   ◆── owns    ──▶ resolves    △── extends abstract    ⟲ self-aggregation (tree)

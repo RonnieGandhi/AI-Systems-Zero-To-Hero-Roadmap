@@ -963,7 +963,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The manager holds a registry of coupons. Each coupon owns an applicability specification and an atomic usage counter, and the final discount for a basket of coupons is delegated to a stacking strategy. Applicability rules compose through a specification tree. Field and method names mirror the code blueprint.</p>
+          <p>The manager holds a registry of coupons. Each coupon owns an applicability specification and an atomic usage counter, and the final discount for a basket of coupons is delegated to a stacking strategy. Applicability rules compose through a specification tree.</p>
           <AsciiDiagram diagram={`
 Coupon Management System  ·  UML Class Diagram
 ========================================================================================================
@@ -974,7 +974,7 @@ Coupon Management System  ·  UML Class Diagram
   │ - couponRegistry: Map<String, Coupon>                                 │
   ├───────────────────────────────────────────────────────────────────────┤
   │ + addCoupon(c): void                                                  │
-  │ + redeemCoupons(codes, ctx, strategy): boolean  «AHA all-or-nothing»  │
+  │ + redeemCoupons(codes, ctx, strategy): boolean  «all-or-nothing»      │
   └───────────────────────────────────┬─────────────────────────────────┬─┘
                                       │ registers                       │ stacked-by
                                       ▼                                 ▼
@@ -1015,7 +1015,7 @@ Coupon Management System  ·  UML Class Diagram
                 │ + isSatisfiedBy(ctx)                │        │ + isSatisfiedBy(ctx)       │
                 └─────────────────────────────────────┘        └────────────────────────────┘
 
-  AHA: redeemCoupons() is a mini transaction: tryRedeem() each via CAS; if ANY fails,
+  Key idea: redeemCoupons() is a mini transaction: tryRedeem() each via CAS; if ANY fails,
   release() all already-taken coupons so no flash-sale coupon is ever double-spent.
 
   Legend:   ◆── owns    ──▶ tests/gated/stacked    △── implements interface

@@ -564,7 +564,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The feed service holds posts by author, the follow graph, and per-user affinities. For each request it builds scored candidates using a stateless signal extractor, sorts them, caps per author, and paginates. Field and method names mirror the code blueprint.</p>
+          <p>The feed service holds posts by author, the follow graph, and per-user affinities. For each request it builds scored candidates using a stateless signal extractor, sorts them, caps per author, and paginates.</p>
           <AsciiDiagram diagram={`
 News Feed Ranker  ·  UML Class Diagram
 ================================================================================================================
@@ -578,7 +578,7 @@ News Feed Ranker  ·  UML Class Diagram
                              │ - lock: ReentrantReadWriteLock                                             │
                              ├────────────────────────────────────────────────────────────────────────────┤
                              │ + addPost(p)  + followUser(a, b)  + setAffinity(user, author, w)           │
-                             │ + getFeed(user, page, size, cap, decay): List<Post>  «AHA score+sort+cap»  │
+                             │ + getFeed(user, page, size, cap, decay): List<Post>  «score+sort+cap»      │
                              └──────────────────────────────────────┬─────────────────────────────────────┘
                                                                     │
                         ┌───────────────────────────────────────────┼────────────────────────────────────────┐
@@ -595,7 +595,7 @@ News Feed Ranker  ·  UML Class Diagram
 
                                                                     FeedCandidate wraps a Post + transient score (ranking never mutates the Post)
 
-  AHA: score = engagement × decay × affinity (MULTIPLICATIVE) -> a post must be engaging AND recent AND
+  Key idea: score = engagement × decay × affinity (MULTIPLICATIVE) -> a post must be engaging AND recent AND
   relevant to rank. Decay = e^(-λ·ageHours) keeps the feed fresh. After sorting, a per-author cap is applied
   as a post-sort pass so the best posts still win but no single author dominates; then slice for the page.
 

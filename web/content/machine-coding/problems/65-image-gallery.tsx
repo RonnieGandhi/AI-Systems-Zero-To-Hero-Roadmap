@@ -823,7 +823,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service owns the folder tree, the image store, and an inverted tag index, all behind a read-write lock. A folder links to its subfolders and images by id, and each image carries its EXIF value object and tag set. Field and method names mirror the code blueprint.</p>
+          <p>The service owns the folder tree, the image store, and an inverted tag index, all behind a read-write lock. A folder links to its subfolders and images by id, and each image carries its EXIF value object and tag set.</p>
           <AsciiDiagram diagram={`
 Image Gallery  ·  UML Class Diagram
 ================================================================================================================
@@ -838,8 +838,8 @@ Image Gallery  ·  UML Class Diagram
                                │ - secretKey: String                              │
                                ├──────────────────────────────────────────────────┤
                                │ + uploadImage(..)  + createFolder(..)            │
-                               │ + searchImagesByTags(tags)  «AHA set intersect»  │
-                               │ + generateShareLink(album, ttl)  «AHA HMAC»      │
+                               │ + searchImagesByTags(tags)  «set intersect»      │
+                               │ + generateShareLink(album, ttl)  «HMAC»          │
                                │ + validateShareLink(..)                          │
                                └─────────────────────────┬────────────────────────┘
                                                          │
@@ -859,7 +859,7 @@ Image Gallery  ·  UML Class Diagram
   Folder ── references ──▶ subfolder ids + image ids   ·   Image ── carries ──▶ ExifMetadata
   tagIndex: tag ──▶ Set<imageId>   (multi-tag AND = set intersection)
 
-  AHA: multi-tag AND = INTERSECTION of per-tag id sets. Any empty posting list short-circuits to empty,
+  Key idea: multi-tag AND = INTERSECTION of per-tag id sets. Any empty posting list short-circuits to empty,
   and each further tag can only shrink the running set. Share links are STATELESS: sign (album:expiry)
   with HMAC+secret, validate by recomputing and comparing in CONSTANT time -> unforgeable, no server session.
 

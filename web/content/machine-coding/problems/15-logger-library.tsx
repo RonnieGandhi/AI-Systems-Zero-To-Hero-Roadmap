@@ -637,7 +637,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A logger filters by level, formats the record, and hands the finished line to a sink. That split is a Bridge, with <code>Logger</code> as the abstraction and <code>LogSink</code> as the implementor, so formatters and sinks vary independently. <code>AsyncLogManager</code> is itself a sink that buffers lines and drains them to child sinks on a background thread, and <code>NullSink</code> is the default when no sink is configured. Every field and method mirrors the code blueprint.</p>
+          <p>A logger filters by level, formats the record, and hands the finished line to a sink. That split is a Bridge, with <code>Logger</code> as the abstraction and <code>LogSink</code> as the implementor, so formatters and sinks vary independently. <code>AsyncLogManager</code> is itself a sink that buffers lines and drains them to child sinks on a background thread, and <code>NullSink</code> is the default when no sink is configured.</p>
           <AsciiDiagram diagram={`
 Logger Library  ·  UML Class Diagram
 ====================================================================================================
@@ -689,7 +689,7 @@ Logger Library  ·  UML Class Diagram
   │ - threadName: String  │
   └───────────────────────┘
 
-  AHA: a bounded queue + single consumer = back-pressure without locks. The worker
+  Key idea: a bounded queue + single consumer = back-pressure without locks. The worker
   polls with a timeout so one loop both drains steady-state and flushes on shutdown.
 
   Legend:   ──▶ uses    △── implements interface    ·· uses enum

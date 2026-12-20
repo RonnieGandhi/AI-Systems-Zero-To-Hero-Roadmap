@@ -562,7 +562,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service parses each post for tokens, resolves usernames against a registry, stores posts, and maintains an inverted hashtag index for trend queries. Field and method names mirror the code blueprint.</p>
+          <p>The service parses each post for tokens, resolves usernames against a registry, stores posts, and maintains an inverted hashtag index for trend queries.</p>
           <AsciiDiagram diagram={`
 Mentions & Tagging System  ·  UML Class Diagram
 ================================================================================================================
@@ -577,8 +577,8 @@ Mentions & Tagging System  ·  UML Class Diagram
   │ - notificationLog: ConcurrentLinkedQueue<String>             │
   │ - MENTION_PATTERN, HASHTAG_PATTERN: Pattern                  │
   ├──────────────────────────────────────────────────────────────┤
-  │ + createPost(authorId, content)  «AHA parse + set dedup»     │
-  │ + getTrendingHashtags(windowMs, topN)  «AHA inverted index»  │
+  │ + createPost(authorId, content)  «parse + set dedup»         │
+  │ + getTrendingHashtags(windowMs, topN)  «inverted index»      │
   │ - parseMentions(text)  parseHashtags(text)                   │
   │ - triggerNotification(userId, postId)                        │
   └─────────────────┬────────────────────────────────────────────┘
@@ -595,7 +595,7 @@ Mentions & Tagging System  ·  UML Class Diagram
 
   userRegistry: username ──▶ userId (resolve @mention)   ·   hashtagIndex: #tag ──▶ [postId...] (inverted index)
 
-  AHA: one regex pass extracts @tokens and #tokens; collecting resolved ids into a SET auto-dedupes repeated
+  Key idea: one regex pass extracts @tokens and #tokens; collecting resolved ids into a SET auto-dedupes repeated
   mentions -> notify once. Trending uses the INVERTED index (#tag -> postIds) so a query touches only posts under
   each tag, counts those inside the window, and keeps top-N -- reads stay cheap because writes index eagerly.
 

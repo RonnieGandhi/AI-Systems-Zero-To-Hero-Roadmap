@@ -707,7 +707,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The scorecard is the single source of truth: it aggregates every delivery, runs a pluggable projection strategy for the forecast, and fans each update out to all registered observers. Projection maths and presentation both sit behind interfaces, so new forecast models and new dashboards slot in without touching the core. Every field and method mirrors the code blueprint.</p>
+          <p>The scorecard is the single source of truth: it aggregates every delivery, runs a pluggable projection strategy for the forecast, and fans each update out to all registered observers. Projection maths and presentation both sit behind interfaces, so new forecast models and new dashboards slot in without touching the core.</p>
           <AsciiDiagram diagram={`
 Cricbuzz Scoreboard  ·  UML Class Diagram
 ========================================================================================================
@@ -760,7 +760,7 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
   │ EXTRA_WIDE / EXTRA_NO_BALL  │
   └─────────────────────────────┘
 
-  AHA: a wide/no-ball adds a run but is NOT a legal ball, so runs and ballsBowled
+  Key idea: a wide/no-ball adds a run but is NOT a legal ball, so runs and ballsBowled
   advance independently. Projection is pluggable: linear run-rate vs collapse-aware.
 
   Legend:   ◆── owns    ──▶ records/notifies    △── implements interface    ·· uses enum

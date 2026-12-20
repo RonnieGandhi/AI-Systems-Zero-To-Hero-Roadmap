@@ -527,7 +527,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Generation is a strategy, so Snowflake and UUID implement a common interface and callers stay agnostic. The Snowflake strategy reads time only through a clock provider, which keeps it deterministic under test and lets clock-skew handling live in one place. Field and method names mirror the code blueprint.</p>
+          <p>Generation is a strategy, so Snowflake and UUID implement a common interface and callers stay agnostic. The Snowflake strategy reads time only through a clock provider, which keeps it deterministic under test and lets clock-skew handling live in one place.</p>
           <AsciiDiagram diagram={`
 Distributed ID Generator  ·  UML Class Diagram
 ========================================================================================================
@@ -552,7 +552,7 @@ Distributed ID Generator  ·  UML Class Diagram
   │ - lastTimestamp, sequence: long                    │
   │ - lock: ReentrantLock                              │
   ├────────────────────────────────────────────────────┤
-  │ + nextId(): String  «AHA bit-pack + skew backoff»  │
+  │ + nextId(): String  «bit-pack + skew backoff»      │
   │ - waitNextMillis(last): long                       │
   └────────────────────────────┬───────────────────────┘
                                │ uses
@@ -574,7 +574,7 @@ Distributed ID Generator  ·  UML Class Diagram
 
   64-bit id:  [ 1 sign ][ 41 timestamp ][ 10 machineId ][ 12 sequence ]
 
-  AHA: on backward clock drift, sleep the drift and recheck; if it still exceeds the
+  Key idea: on backward clock drift, sleep the drift and recheck; if it still exceeds the
   threshold, FAIL rather than risk a duplicate id (correctness over availability).
 
   Legend:   ──▶ uses    △── implements interface

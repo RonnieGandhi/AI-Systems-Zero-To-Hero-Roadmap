@@ -858,7 +858,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The matching manager holds active pooled routes and tries to slot each new request into one. A pooled route owns an ordered list of stops and the rider requests it serves, validates capacity and detour limits on candidate insertions, and delegates fare math to a splitting strategy. Field and method names mirror the code blueprint.</p>
+          <p>The matching manager holds active pooled routes and tries to slot each new request into one. A pooled route owns an ordered list of stops and the rider requests it serves, validates capacity and detour limits on candidate insertions, and delegates fare math to a splitting strategy.</p>
           <AsciiDiagram diagram={`
 Ride Pooling Logic  ·  UML Class Diagram
 ========================================================================================================
@@ -882,7 +882,7 @@ Ride Pooling Logic  ·  UML Class Diagram
   │ - stops: List<Stop>                                      │
   │ - riderRequests: Map<String, RideRequest>                │
   ├──────────────────────────────────────────────────────────┤
-  │ + tryInsertRider(req): boolean  «AHA optimal insertion»  │
+  │ + tryInsertRider(req): boolean  «optimal insertion»      │
   │ + cancelRider(riderId): boolean                          │
   │ - isValidRoute(stops, req): boolean  «capacity+detour»   │
   │ - calculateTravelDistances(stops)                        │
@@ -920,7 +920,7 @@ Ride Pooling Logic  ·  UML Class Diagram
                                                                          │ + calculateFareSplits(..)  «per-leg split»  │
                                                                          └─────────────────────────────────────────────┘
 
-  AHA: insertion enumerates pickup<dropoff positions, keeping only those that pass BOTH
+  Key idea: insertion enumerates pickup<dropoff positions, keeping only those that pass BOTH
   capacity and per-rider detour limits, then picks the min-total-distance arrangement.
 
   Legend:   ◆── owns    ──▶ matches/serves/splits    △── implements interface

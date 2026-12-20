@@ -848,7 +848,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The remote executes commands and keeps a bounded undo history. Concrete commands wrap device actions, and a macro command is itself a command that holds a list of commands, which is the composite that lets a scene behave like a single operation. Devices notify observers on every state change. Field and method names mirror the code blueprint.</p>
+          <p>The remote executes commands and keeps a bounded undo history. Concrete commands wrap device actions, and a macro command is itself a command that holds a list of commands, which is the composite that lets a scene behave like a single operation. Devices notify observers on every state change.</p>
           <AsciiDiagram diagram={`
 Smart Home System  ·  UML Class Diagram
 ========================================================================================================
@@ -882,7 +882,7 @@ Smart Home System  ·  UML Class Diagram
   │ - commands: List<Command>            │    │ - wasOn, prevBrightness│    │ - wasLocked: boolean    │
   ├──────────────────────────────────────┤    ├────────────────────────┤    ├─────────────────────────┤
   │ + execute(): void  «forward»         │    │ + execute()/undo()     │    │ + execute()/undo()      │
-  │ + undo(): void  «AHA reverse order»  │    └────────────────────────┘    └─────────────────────────┘
+  │ + undo(): void  «reverse order»      │    └────────────────────────┘    └─────────────────────────┘
   └──────────────────────────────────────┘
 
   ·· MacroCommand composes child Commands (Composite), and children act on SmartDevices
@@ -919,7 +919,7 @@ Smart Home System  ·  UML Class Diagram
                                  │ + onDeviceStateChanged(name, state)  │
                                  └──────────────────────────────────────┘
 
-  AHA: each command snapshots prior device state on execute(), so undo() restores the exact
+  Key idea: each command snapshots prior device state on execute(), so undo() restores the exact
   'before' (e.g. previous brightness). A macro undoes its children in REVERSE order.
 
   Legend:   ◆── owns    ──▶ queues/notifies    △── implements interface

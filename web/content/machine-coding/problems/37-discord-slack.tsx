@@ -828,7 +828,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The messaging service owns the workspace registry, active sessions, presence, and read receipts. A workspace contains channels, and each channel is a pub-sub topic that fans messages out to its subscribers. A user session is itself a subscriber, which is how a logged-in user receives live messages. Field and method names mirror the code blueprint.</p>
+          <p>The messaging service owns the workspace registry, active sessions, presence, and read receipts. A workspace contains channels, and each channel is a pub-sub topic that fans messages out to its subscribers. A user session is itself a subscriber, which is how a logged-in user receives live messages.</p>
           <AsciiDiagram diagram={`
 Discord / Slack (Messaging)  ·  UML Class Diagram
 ========================================================================================================
@@ -841,7 +841,7 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
                                                              │ - presenceManager: PresenceManager                         │
                                                              │ - readReceiptTracker: ReadReceiptTracker                   │
                                                              ├────────────────────────────────────────────────────────────┤
-                                                             │ + userLogin(userId, sessionId): void  «AHA subscribe all»  │
+                                                             │ + userLogin(userId, sessionId): void  «subscribe all»      │
                                                              │ + userLogout(userId): void                                 │
                                                              │ + postMessage(ws, ch, sender, text): void                  │
                                                              └──────────────────────────────┬─────────────────────────────┘
@@ -889,7 +889,7 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
   │ + onMessage(msg): void       │
   └──────────────────────────────┘
 
-  AHA: a UserSession IS a subscriber. Login subscribes the session to every member channel;
+  Key idea: a UserSession IS a subscriber. Login subscribes the session to every member channel;
   'being subscribed' == 'being online', so fan-out needs no separate online-user lookup.
 
   Legend:   ◆── owns    ──▶ registers/delivers    △── implements interface

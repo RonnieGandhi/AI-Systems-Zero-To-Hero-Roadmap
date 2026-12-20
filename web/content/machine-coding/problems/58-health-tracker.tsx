@@ -689,7 +689,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service shards state per user: each <code>UserTracker</code> keeps its own timestamp-sorted time series and its own alert rules behind a read-write lock. Measurements flow in, duplicates are dropped, rules fire through a callback, and range queries fold a window into aggregated stats. Field and method names mirror the code blueprint.</p>
+          <p>The service shards state per user: each <code>UserTracker</code> keeps its own timestamp-sorted time series and its own alert rules behind a read-write lock. Measurements flow in, duplicates are dropped, rules fire through a callback, and range queries fold a window into aggregated stats.</p>
           <AsciiDiagram diagram={`
 Health Tracker  ·  UML Class Diagram
 ================================================================================================================
@@ -714,7 +714,7 @@ Health Tracker  ·  UML Class Diagram
              │ - timeSeries: Map<VitalType, List<Measurement>>          │
              │ - alertRules: List<AlertRule>                            │
              ├──────────────────────────────────────────────────────────┤
-             │ + recordMeasurement(m, cb)  «AHA dedup + sorted insert»  │
+             │ + recordMeasurement(m, cb)  «dedup + sorted insert»      │
              │ + getStats(type, s, e)                                   │
              └─────────────────────────────┬────────────────────────────┘
                                            │
@@ -740,7 +740,7 @@ Health Tracker  ·  UML Class Diagram
                                         │ + onThresholdBreached(rule, m)  │
                                         └─────────────────────────────────┘
 
-  AHA: late, bursty packets are inserted at their sorted position, so a range query is one filter
+  Key idea: late, bursty packets are inserted at their sorted position, so a range query is one filter
   pass over an ordered series. A (deviceId, timestamp) compound key drops retried packets (idempotent
   ingest). Thresholds are checked as each packet lands and reported through the callback.
 

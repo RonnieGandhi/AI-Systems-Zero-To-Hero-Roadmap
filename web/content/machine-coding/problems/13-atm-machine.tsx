@@ -983,7 +983,7 @@ ATM Machine  ·  UML Class Diagram
                                                   │ + dispense(amt, out, inv): bool  │
                                                   └──────────────────────────────────┘
 
-  AHA: ATMMachine delegates to the current ATMState (illegal steps are rejected).
+  Key idea: ATMMachine delegates to the current ATMState (illegal steps are rejected).
   CashDispenser runs a chain of NoteDispensers high-to-low; each takes what fits and
   passes the remainder down. If the chain stalls, searchExact looks for any exact
   combination. Debit happens first; a dispense failure credits it back.

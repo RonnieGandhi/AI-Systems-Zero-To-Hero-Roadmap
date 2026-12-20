@@ -719,7 +719,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service records check-ins into per-user and per-venue histories, runs Haversine search over venues, and delegates badge rules to a stateless engine. Field and method names mirror the code blueprint.</p>
+          <p>The service records check-ins into per-user and per-venue histories, runs Haversine search over venues, and delegates badge rules to a stateless engine.</p>
           <AsciiDiagram diagram={`
 Foursquare Check-In System  ·  UML Class Diagram
 ================================================================================================================
@@ -734,8 +734,8 @@ Foursquare Check-In System  ·  UML Class Diagram
              │ - SIXTY_DAYS_MS: long                                   │
              ├─────────────────────────────────────────────────────────┤
              │ + checkIn(user, venue, msg)                             │
-             │ + searchVenues(center, radiusKm)  «AHA Haversine sort»  │
-             │ + resolveMayor(venueId)  «AHA sliding window»           │
+             │ + searchVenues(center, radiusKm)  «Haversine sort»      │
+             │ + resolveMayor(venueId)  «sliding window»               │
              │ - calculateDistance(p1, p2)                             │
              └────────────────────────────┬────────────────────────────┘
                                           │
@@ -746,7 +746,7 @@ Foursquare Check-In System  ·  UML Class Diagram
   │               Venue                │    │                CheckIn                │    │          Badge           │    │                           «static»                           │
   ├────────────────────────────────────┤    ├───────────────────────────────────────┤    ├──────────────────────────┤    │                         BadgeEngine                          │
   │ - venueId, name, category: String  │    │ - checkInId, userId, venueId: String  │    │ - badgeId, name: String  │    ├──────────────────────────────────────────────────────────────┤
-  │ - location: Point                  │    │ - timestampMs: long                   │    │ - description: String    │    │ + evaluateBadges(history, venues)  «AHA rules over history»  │
+  │ - location: Point                  │    │ - timestampMs: long                   │    │ - description: String    │    │ + evaluateBadges(history, venues)  «rules over history»      │
   │ - tips: List<String>               │    │ - message: String                     │    └──────────────────────────┘    └──────────────────────────────────────────────────────────────┘
   │ - checkInCount: int                │    └───────────────────────────────────────┘
   └──────────────────┬─────────────────┘
@@ -762,7 +762,7 @@ Foursquare Check-In System  ·  UML Class Diagram
 
   CheckIn indexed TWICE: userHistory (badges) + venueHistory (mayor)   ·   search = Haversine great-circle distance
 
-  AHA: lat/lng are angles on a sphere -> use HAVERSINE (not Euclidean); filter by radius then sort by the same
+  Key idea: lat/lng are angles on a sphere -> use HAVERSINE (not Euclidean); filter by radius then sort by the same
   distance. Mayor = windowed mode: filter history newer than now-60d, tally per user, take max --
   the window SLIDES because the cutoff is computed at query time. Badges are PURE rules re-run over history, awarded
   via a set so re-evaluation is idempotent (no double awards).

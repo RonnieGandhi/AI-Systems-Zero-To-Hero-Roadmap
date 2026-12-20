@@ -855,7 +855,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The review manager runs each submission through a chain of spam filters, stores it, then delegates to an aggregator and a ranker, with two concrete filters implementing the shared interface. Field and method names mirror the code blueprint.</p>
+          <p>The review manager runs each submission through a chain of spam filters, stores it, then delegates to an aggregator and a ranker, with two concrete filters implementing the shared interface.</p>
           <AsciiDiagram diagram={`
 Review & Rating System  ·  UML Class Diagram
 ==========================================================================================================================
@@ -868,7 +868,7 @@ Review & Rating System  ·  UML Class Diagram
                                                                 │ - aggregator: RatingAggregator                │
                                                                 │ - ranker: ReviewRanker                        │
                                                                 ├───────────────────────────────────────────────┤
-                                                                │ + submitReview(review)  «AHA filter chain»    │
+                                                                │ + submitReview(review)  «filter chain»        │
                                                                 │ + getProductRating(id)  getSortedReviews(id)  │
                                                                 └───────────────────────┬───────────────────────┘
                                                                                         │
@@ -878,7 +878,7 @@ Review & Rating System  ·  UML Class Diagram
   ┌──────────────────────────────────────────────┐    ┌───────────────────┐    ┌────────────────────────────────────────────┐    ┌───────────────────────────────────────────┐
   │                    Review                    │    │    «interface»    │    │              RatingAggregator              │    │               ReviewRanker                │
   ├──────────────────────────────────────────────┤    │    SpamFilter     │    ├────────────────────────────────────────────┤    ├───────────────────────────────────────────┤
-  │ - reviewId, userId, productId: String        │    ├───────────────────┤    │ + aggregate(reviews)  «AHA verified 1.5x»  │    │ + sort(reviews)  «helpful, then recency»  │
+  │ - reviewId, userId, productId: String        │    ├───────────────────┤    │ + aggregate(reviews)  «verified 1.5x»      │    │ + sort(reviews)  «helpful, then recency»  │
   │ - rating: int  reviewText: String            │    │ + isSpam(review)  │    └────────────────────────────────────────────┘    └───────────────────────────────────────────┘
   │ - isVerified: boolean  status: ReviewStatus  │    └─────────△─────────┘
   │ - upvotes, downvotes: AtomicInteger          │              ┊
@@ -897,7 +897,7 @@ Review & Rating System  ·  UML Class Diagram
               └───────────────────────────────────────────────┘     │ + isSpam(r)  «cooldown»                  │
                                                                     └──────────────────────────────────────────┘
 
-  AHA: submitReview() runs an ORDERED filter chain and the FIRST filter to flag short-circuits (Jaccard text overlap > 0.8
+  Key idea: submitReview() runs an ORDERED filter chain and the FIRST filter to flag short-circuits (Jaccard text overlap > 0.8
   OR velocity cooldown). Weighted avg = (1.5*sumVerified + sumUnverified) / (1.5*cntVerified + cntUnverified) so verified buyers
   pull the score, and it degrades to simple average when none are verified. Ranking: helpful fraction, tie-break by recency, spam sinks.
 

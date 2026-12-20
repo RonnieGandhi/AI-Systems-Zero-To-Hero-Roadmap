@@ -641,7 +641,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A cross-currency transfer composes a rate service and a conversion service: the rate service mints a time-boxed quote, the conversion service applies rate and spread with banker's rounding, and the result debits and credits per-currency balances. Field and method names mirror the code blueprint.</p>
+          <p>A cross-currency transfer composes a rate service and a conversion service: the rate service mints a time-boxed quote, the conversion service applies rate and spread with banker's rounding, and the result debits and credits per-currency balances.</p>
           <AsciiDiagram diagram={`
 Multi-Currency Wallet  ·  UML Class Diagram
 ========================================================================================================================
@@ -652,7 +652,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
                                        │ - fxRateService: FXRateService                                                            │
                                        │ - conversionService: ConversionService                                                    │
                                        ├───────────────────────────────────────────────────────────────────────────────────────────┤
-                                       │ + executeTransfer(sender, receiver, sendCur, recvCur, amt)  «AHA quote->convert->settle»  │
+                                       │ + executeTransfer(sender, receiver, sendCur, recvCur, amt)  «quote->convert->settle»      │
                                        └─────────────────────────────────────────────┬─────────────────────────────────────────────┘
                                                                                      │
                            ┌─────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────┐
@@ -661,10 +661,10 @@ Multi-Currency Wallet  ·  UML Class Diagram
   ┌────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────────────┐      ┌──────────────────────────────────────────────┐
   │                 FXRateService                  │      │                  ConversionService                  │      │               CurrencyBalance                │
   ├────────────────────────────────────────────────┤      ├─────────────────────────────────────────────────────┤      ├──────────────────────────────────────────────┤
-  │ - unitsPerUsd: Map<String, BigDecimal>         │      │ + convert(sourceAmount, quote)  «AHA banker round»  │      │ - walletId: String                           │
+  │ - unitsPerUsd: Map<String, BigDecimal>         │      │ + convert(sourceAmount, quote)  «banker round»      │      │ - walletId: String                           │
   │ - spreadMarkup: double                         │      └─────────────────────────────────────────────────────┘      │ - balances: Map<CurrencyCode, BigDecimal>    │
   ├────────────────────────────────────────────────┤                                                                   ├──────────────────────────────────────────────┤
-  │ + getMidMarketRate(from, to)  «AHA USD anchor» │                                                                   │ + credit(code, amount)  debit(code, amount)  │
+  │ + getMidMarketRate(from, to)  «USD anchor»     │                                                                   │ + credit(code, amount)  debit(code, amount)  │
   │ + generateQuote(from, to, ttlMs)               │                                                                   └──────────────────────────────────────────────┘
   └────────────────────────────────────────────────┘
                                                                                      rate service mints quote, balances keyed by currency code
@@ -680,7 +680,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
                                         │ + isExpired()  «TTL guard»                 │
                                         └────────────────────────────────────────────┘
 
-  AHA: one units-per-USD rate per currency covers EVERY pair, and the reverse is the exact inverse: rate = unitsPerUsd(to) / unitsPerUsd(from).
+  Key idea: one units-per-USD rate per currency covers EVERY pair, and the reverse is the exact inverse: rate = unitsPerUsd(to) / unitsPerUsd(from).
   Quotes LOCK a rate + spread for a short TTL; convert() refuses an expired quote so users can't settle at a moved rate.
   BANKER'S ROUNDING (half-to-even) cancels bias across millions of txns. All balances quantized to 4 dp on every credit/debit.
 

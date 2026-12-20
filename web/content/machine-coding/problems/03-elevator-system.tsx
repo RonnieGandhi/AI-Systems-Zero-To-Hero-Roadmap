@@ -741,7 +741,7 @@ Elevator System  ·  UML Class Diagram
                                                                                                      │ IDLE      │
                                                                                                      └───────────┘
 
-  AHA: each cabin sweeps one direction fully (SCAN) using two sorted sets,
+  Key idea: each cabin sweeps one direction fully (SCAN) using two sorted sets,
   and the controller dispatches by a cost score so an on-the-way cabin wins
   over an idle-but-far or wrong-direction cabin.
 

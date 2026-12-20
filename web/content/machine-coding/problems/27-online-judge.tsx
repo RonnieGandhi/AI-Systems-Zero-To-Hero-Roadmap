@@ -1013,7 +1013,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The judge engine owns the problem catalogue, a map of language runners, a thread pool that evaluates submissions asynchronously, and a <code>SandboxPool</code> that lends reusable <code>Sandbox</code> objects to those workers. Each language sits behind a <code>CodeRunner</code> strategy, and results fan out to observers that update the leaderboard and user stats. Every field and method mirrors the code blueprint.</p>
+          <p>The judge engine owns the problem catalogue, a map of language runners, a thread pool that evaluates submissions asynchronously, and a <code>SandboxPool</code> that lends reusable <code>Sandbox</code> objects to those workers. Each language sits behind a <code>CodeRunner</code> strategy, and results fan out to observers that update the leaderboard and user stats.</p>
           <AsciiDiagram diagram={`
 Online Judge (LeetCode-lite)  ·  UML Class Diagram
 ========================================================================================================
@@ -1028,7 +1028,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
                                       │ - sandboxPool: SandboxPool                      │
                                       ├─────────────────────────────────────────────────┤
                                       │ + submit(submission): void  «async»             │
-                                      │ - evaluate(submission): void  «AHA first-fail»  │
+                                      │ - evaluate(submission): void  «first-fail»      │
                                       │ + addObserver(o): void                          │
                                       └────────────────────────┬────────────────────────┘
                                                                │
@@ -1093,7 +1093,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
   └───────────────────────────┘        │ MLE / RE       │
                                        └────────────────┘
 
-  AHA: verdict = FIRST failing test case (short-circuit), not an aggregate. Submit only
+  Key idea: verdict = FIRST failing test case (short-circuit), not an aggregate. Submit only
   enqueues onto a bounded pool; the SandboxPool size caps concurrent sandboxes (back-pressure).
 
   Legend:   ◆── owns    ──▶ runs/notifies    △── implements interface    ·· uses enum

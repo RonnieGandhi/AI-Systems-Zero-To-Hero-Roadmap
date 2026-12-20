@@ -611,7 +611,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The graph stores users as adjacency sets and owns the observers that fire when a connection forms. A separate service walks the graph to compute degrees of separation, and recommendations are delegated to a swappable strategy. Every field and method mirrors the code blueprint.</p>
+          <p>The graph stores users as adjacency sets and owns the observers that fire when a connection forms. A separate service walks the graph to compute degrees of separation, and recommendations are delegated to a swappable strategy.</p>
           <AsciiDiagram diagram={`
 LinkedIn (Social Graph)  ·  UML Class Diagram
 ========================================================================================================
@@ -661,12 +661,12 @@ LinkedIn (Social Graph)  ·  UML Class Diagram
   ├───────────────────────────────────────────────────────────────┤
   │ - graph: ConnectionGraph                                      │
   ├───────────────────────────────────────────────────────────────┤
-  │ + getDegree(startId, targetId): int  «AHA bidirectional BFS»  │
+  │ + getDegree(startId, targetId): int  «bidirectional BFS»      │
   │ - searchLevel(queue, self, other): int                        │
   └───────────────────────────────────────────────────────────────┘
   ·· DegreeOfSeparationService reads ConnectionGraph (traversal separate from storage)
 
-  AHA: bidirectional BFS meets in the middle: ~2·b^(d/2) vs b^d nodes. First time a new
+  Key idea: bidirectional BFS meets in the middle: ~2·b^(d/2) vs b^d nodes. First time a new
   neighbor appears in the opposite frontier's visited map = shortest path, stop immediately.
 
   Legend:   ◆── owns    ──▶ recommends/notifies    △── implements interface

@@ -1108,7 +1108,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The manager pairs a doubly linked list with a hash map from song id to node. The list gives ordered traversal and constant-time re-linking, while the map gives constant-time lookup so any operation starts at the right node without a scan. Field and method names mirror the code blueprint.</p>
+          <p>The manager pairs a doubly linked list with a hash map from song id to node. The list gives ordered traversal and constant-time re-linking, while the map gives constant-time lookup so any operation starts at the right node without a scan.</p>
           <AsciiDiagram diagram={`
 Music Playlist Manager  ·  UML Class Diagram
 ================================================================================================================
@@ -1124,8 +1124,8 @@ Music Playlist Manager  ·  UML Class Diagram
    │ - shuffleOrder: List<String>  shuffleIndex: int  │
    ├──────────────────────────────────────────────────┤
    │ + addSong(s)  + removeSong(id)                   │
-   │ + moveBefore(id, target)  «AHA O(1) relink»      │
-   │ + next()  + prev()  «AHA mode-driven»            │
+   │ + moveBefore(id, target)  «O(1) relink»          │
+   │ + next()  + prev()  «mode-driven»                │
    │ + toggleShuffle()  «Fisher-Yates»                │
    └─────────────────────────┬────────────────────────┘
                              │
@@ -1143,7 +1143,7 @@ Music Playlist Manager  ·  UML Class Diagram
   nodeMap: songId ──▶ PlaylistNode (O(1) find)   ·   DLL: node ⇄ prev/next (O(1) relink)
   PlaylistNode ── wraps ──▶ Song
 
-  AHA: MAP gives O(1) find, DLL gives O(1) relink -> drag-and-drop reorder touches only 2 neighbors.
+  Key idea: MAP gives O(1) find, DLL gives O(1) relink -> drag-and-drop reorder touches only 2 neighbors.
   Deleting the CURRENT node advances the pointer first (no dangling). Repeat/shuffle are a POLICY layer over
   one stored order: shuffle walks a Fisher-Yates permutation by index, so toggling it off restores order intact.
 

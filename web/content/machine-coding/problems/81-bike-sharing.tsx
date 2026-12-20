@@ -1133,7 +1133,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service orchestrates bikes, docks, and geofenced zones through a trip lifecycle, delegating hardware commands to a lock controller and cost to a billing engine. Field and method names mirror the code blueprint.</p>
+          <p>The service orchestrates bikes, docks, and geofenced zones through a trip lifecycle, delegating hardware commands to a lock controller and cost to a billing engine.</p>
           <AsciiDiagram diagram={`
 Bike Sharing System  ·  UML Class Diagram
 ========================================================================================================================
@@ -1147,7 +1147,7 @@ Bike Sharing System  ·  UML Class Diagram
                                                         │ - activeTrips: Map<String, Trip>               │
                                                         │ - lockController: LockController               │
                                                         ├────────────────────────────────────────────────┤
-                                                        │ + unlockBike(userId, bikeId)  «AHA CAS claim»  │
+                                                        │ + unlockBike(userId, bikeId)  «CAS claim»      │
                                                         │ + lockBike(userId, returnLocation)             │
                                                         │ + getUserHistory(userId)                       │
                                                         └────────────────────────┬───────────────────────┘
@@ -1177,10 +1177,10 @@ Bike Sharing System  ·  UML Class Diagram
                │ - fare: double  status: TripStatus  │      │ - DAILY_MAX_CAP: double                    │      │ + distanceTo(o)  «Haversine»  │
                ├─────────────────────────────────────┤      ├────────────────────────────────────────────┤      └───────────────────────────────┘
                │ + completeTrip(endLoc, fare)        │      │ + calculateFare(start, end, charged)       │
-               │ + beginEnding()  «CAS claim»        │      │    «AHA daily cap»                         │
+               │ + beginEnding()  «CAS claim»        │      │    «daily cap»                             │
                └─────────────────────────────────────┘      └────────────────────────────────────────────┘
 
-  AHA: unlockBike wins the bike with a single atomic compare-and-set (available -> in-use); no method-wide lock on the
+  Key idea: unlockBike wins the bike with a single atomic compare-and-set (available -> in-use); no method-wide lock on the
   hot path. On hardware failure the status rolls back. Dock slot claim + increment happen together so a full dock refuses a bike.
   Return is valid in a DOCK (distance threshold) OR a geofence circle (contains); otherwise flagged for surcharge, never rejected.
 

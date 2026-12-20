@@ -590,7 +590,7 @@ API Rate Limiter  ·  UML Class Diagram
   │ - refill(): void         │                                             │ - leak(): void           │
   └──────────────────────────┘                                             └──────────────────────────┘
 
-  AHA: isAllowed() routes to one RateLimiter via allow(); token bucket refills
+  Key idea: isAllowed() routes to one RateLimiter via allow(); token bucket refills
   lazily (elapsed × rate, capped) so bursts pass but the average holds. Sliding
   window log is exact but memory-heavy; leaky bucket enforces a smooth outflow.
 

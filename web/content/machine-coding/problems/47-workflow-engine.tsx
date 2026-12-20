@@ -1014,7 +1014,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The scheduler holds steps, the adjacency and in-degree maps that define the DAG, a shared execution context, and a record of completed steps for rollback. Each step is a polymorphic unit with execute and compensate methods. Field and method names mirror the code blueprint.</p>
+          <p>The scheduler holds steps, the adjacency and in-degree maps that define the DAG, a shared execution context, and a record of completed steps for rollback. Each step is a polymorphic unit with execute and compensate methods.</p>
           <AsciiDiagram diagram={`
 Workflow Engine  ·  UML Class Diagram
 ==============================================================================================================
@@ -1032,7 +1032,7 @@ Workflow Engine  ·  UML Class Diagram
                 ├───────────────────────────────────────────────────────┤
                 │ + addStep(s)  + addDependency(p, c)                   │
                 │ - validateAcyclic(): void  «Kahn»                     │
-                │ + executeWorkflow(): boolean  «AHA in-degree + saga»  │
+                │ + executeWorkflow(): boolean  «in-degree + saga»      │
                 └───────────────────────────┬───────────────────────────┘
                                             │
                     ┌───────────────────────┴───────────────────────┐
@@ -1060,7 +1060,7 @@ Workflow Engine  ·  UML Class Diagram
   │ + compensate(ctx)                           │
   └─────────────────────────────────────────────┘
 
-  AHA: a Step runs only when its in-degree hits 0 -> topological sort executed lazily & in parallel
+  Key idea: a Step runs only when its in-degree hits 0 -> topological sort executed lazily & in parallel
   (multiple steps can reach 0 at once). On failure, completedSteps is walked IN REVERSE and each
   step's compensate() undoes its side effect (Saga) -> payments refunded, inventory released.
 

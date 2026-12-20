@@ -911,7 +911,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The service accepts jobs through an API-facing method, buffers them in a blocking queue, and lets a worker pool pull work using a pluggable image processor. Field and method names mirror the code blueprint.</p>
+          <p>The service accepts jobs through an API-facing method, buffers them in a blocking queue, and lets a worker pool pull work using a pluggable image processor.</p>
           <AsciiDiagram diagram={`
 Thumbnail Service  ·  UML Class Diagram
 ================================================================================================================
@@ -925,9 +925,9 @@ Thumbnail Service  ·  UML Class Diagram
               │ - workerPool: ExecutorService                         │
               │ - retryScheduler: ScheduledExecutorService            │
               ├───────────────────────────────────────────────────────┤
-              │ + submitJob(imageId, res, cb)  «AHA idempotency key»  │
+              │ + submitJob(imageId, res, cb)  «idempotency key»      │
               │ + getJobStatus(id)                                    │
-              │ - processJob(job)  «AHA back-off retry»               │
+              │ - processJob(job)  «back-off retry»                   │
               │ - calculateIdempotencyKey(...)                        │
               └───────────────────────────┬───────────────────────────┘
                                           │
@@ -951,7 +951,7 @@ Thumbnail Service  ·  UML Class Diagram
                             │ + process(...)  «hq path»  │        │ + process(...)  «fast scale»  │
                             └────────────────────────────┘        └───────────────────────────────┘
 
-  AHA: idempotency key = hash(imageId + SORTED resolutions) -> same work collapses onto ONE job, even across
+  Key idea: idempotency key = hash(imageId + SORTED resolutions) -> same work collapses onto ONE job, even across
   concurrent callers. On transient failure the worker re-queues after 2^retries * baseline, capped by maxRetries,
   so a struggling transcoder gets geometric back-off instead of a tight retry storm.
 

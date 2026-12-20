@@ -574,7 +574,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The system keeps a presence record per user, a subscriber map for fan-out, and a sweeper that infers idle states from heartbeat timestamps. Field and method names mirror the code blueprint.</p>
+          <p>The system keeps a presence record per user, a subscriber map for fan-out, and a sweeper that infers idle states from heartbeat timestamps.</p>
           <AsciiDiagram diagram={`
 User Presence System  ·  UML Class Diagram
 ================================================================================================================
@@ -590,8 +590,8 @@ User Presence System  ·  UML Class Diagram
            ├────────────────────────────────────────────────┤
            │ + receiveHeartbeat(userId, deviceId)           │
            │ + subscribe(subId, targetId)                   │
-           │ - sweepPresenceStates()  «AHA idle -> status»  │
-           │ - triggerBroadcast(...)  «AHA edge-triggered»  │
+           │ - sweepPresenceStates()  «idle -> status»      │
+           │ - triggerBroadcast(...)  «edge-triggered»      │
            └────────────────────────┬───────────────────────┘
                                     │
                   ┌─────────────────┴─────────────────┐
@@ -608,7 +608,7 @@ User Presence System  ·  UML Class Diagram
 
   subscriberMap: targetUserId ──▶ Set<subscriberId>  (fan-out on change)   ·   UserPresence ── holds PresenceStatus
 
-  AHA: status is INFERRED from silence: now - lastHeartbeat maps to ONLINE / AWAY / OFFLINE, so a crashed client
+  Key idea: status is INFERRED from silence: now - lastHeartbeat maps to ONLINE / AWAY / OFFLINE, so a crashed client
   is handled like a graceful one. The sweeper is EDGE-TRIGGERED: it broadcasts only when status actually changes,
   keeping notifications proportional to transitions. Any live device keeps the user ONLINE (multi-device reconcile).
 

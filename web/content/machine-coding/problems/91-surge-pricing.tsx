@@ -482,7 +482,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A price estimator reads a surge cache that is kept current by a calculator; every supply and demand snapshot for a geo-zone flows through the calculator, driven by a shared rule config. Field and method names mirror the code blueprint.</p>
+          <p>A price estimator reads a surge cache that is kept current by a calculator; every supply and demand snapshot for a geo-zone flows through the calculator, driven by a shared rule config.</p>
           <AsciiDiagram diagram={`
 Surge Pricing Engine  ·  UML Class Diagram
 ========================================================================================================================
@@ -503,9 +503,9 @@ Surge Pricing Engine  ·  UML Class Diagram
   ├───────────────────────────────────────────────────────────────┤          ├─────────────────────────────────────────────────────────┤
   │ - zoneMultipliers: Map<String, Double>                        │          │ - config: SurgeRuleConfig                               │
   │ - snapshots: Map<String, SupplyDemandSnapshot>                │          ├─────────────────────────────────────────────────────────┤
-  │ - calculator: SurgeCalculator                                 │          │ + calculateMultiplier(snapshot, prev)  «AHA asym ramp»  │
+  │ - calculator: SurgeCalculator                                 │          │ + calculateMultiplier(snapshot, prev)  «asym ramp»      │
   ├───────────────────────────────────────────────────────────────┤          └─────────────────────────────────────────────────────────┘
-  │ + updateSnapshot(zoneId, drivers, requests)  «AHA recompute»  │
+  │ + updateSnapshot(zoneId, drivers, requests)  «recompute»      │
   │ + getMultiplier(zoneId)                                       │
   └───────────────────────────────────────────────────────────────┘
                                                                       snapshot + config -> multiplier; zone = spatial key
@@ -521,7 +521,7 @@ Surge Pricing Engine  ·  UML Class Diagram
   │ + getRatio()  «demand / supply»             │      └────────────────────────────────────────────┘
   └─────────────────────────────────────────────┘
 
-  AHA: ratio = pendingRequests / activeDrivers, but ZERO drivers is handled explicitly (undefined -> fixed high ratio).
+  Key idea: ratio = pendingRequests / activeDrivers, but ZERO drivers is handled explicitly (undefined -> fixed high ratio).
   Below threshold = base 1.0x; above it climb by coeff then CLAMP to max. Prices can never run away.
   ASYMMETRIC ramp: jump UP instantly (scarcity is real), step DOWN by <= maxRampDownStep per tick (no whipsaw).
 

@@ -621,7 +621,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A single dispatcher thread owns a priority queue of scheduled jobs and hands due work to a worker pool. Each job is wrapped in a ScheduledJob that carries its fire time and retry count, and observers are notified at every lifecycle transition. Field and method names mirror the code blueprint.</p>
+          <p>A single dispatcher thread owns a priority queue of scheduled jobs and hands due work to a worker pool. Each job is wrapped in a ScheduledJob that carries its fire time and retry count, and observers are notified at every lifecycle transition.</p>
           <AsciiDiagram diagram={`
 Job Scheduler  ·  UML Class Diagram
 ========================================================================================================
@@ -640,7 +640,7 @@ Job Scheduler  ·  UML Class Diagram
                         │ + schedule(job, delayMs): void                │
                         │ + cancel(jobId): void                         │
                         │ - dispatcherLoop(): void  «sleep-until-due»   │
-                        │ - executeJob(sj): void  «AHA backoff/repeat»  │
+                        │ - executeJob(sj): void  «backoff/repeat»      │
                         └───────────────────────┬───────────────────────┘
                                                 │
                        ┌────────────────────────┴─────────────────────────┐
@@ -671,7 +671,7 @@ Job Scheduler  ·  UML Class Diagram
             │ - intervalMs: long  │
             └─────────────────────┘
 
-  AHA: the dispatcher does a TIMED condition-wait until the head job's fire time;
+  Key idea: the dispatcher does a TIMED condition-wait until the head job's fire time;
   scheduling an earlier job signals the condition so it wakes early (no busy-poll).
 
   Legend:   ◆── owns    ──▶ queues/notifies    ▼ wraps

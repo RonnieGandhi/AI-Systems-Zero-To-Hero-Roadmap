@@ -877,7 +877,7 @@ Auction System  ·  UML Class Diagram
                                      │ - observers: List<BidObserver>                                     │
                                      │ - auctions: Map<String, Auction>                                   │
                                      ├────────────────────────────────────────────────────────────────────┤
-                                     │ + processBid(auctionId, bidder, amount)  «AHA proxy + anti-snipe»  │
+                                     │ + processBid(auctionId, bidder, amount)  «proxy + anti-snipe»      │
                                      │ + registerProxyBid(..)  + closeAuction(..)                         │
                                      └──────────────────────────────────┬─────────────────────────────────┘
                                                                         │
@@ -898,7 +898,7 @@ Auction System  ·  UML Class Diagram
   │ + extendEndTime(t)                                │
   └───────────────────────────────────────────────────┘
 
-  AHA: a standing proxy auto-counters +1 increment above a challenger, never revealing its max -> the
+  Key idea: a standing proxy auto-counters +1 increment above a challenger, never revealing its max -> the
   visible price tracks the SECOND-highest willingness to pay. A bid inside the closing window EXTENDS
   endTime (anti-snipe). Per-auction lock serializes that auction's updates; other auctions run in parallel.
 

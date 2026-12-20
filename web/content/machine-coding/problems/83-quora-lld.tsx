@@ -962,7 +962,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Questions and answers hang off a topic taxonomy, while the expertise and feed services read that graph to score authors and rank questions, and a detector screens for duplicates. Field and method names mirror the code blueprint.</p>
+          <p>Questions and answers hang off a topic taxonomy, while the expertise and feed services read that graph to score authors and rank questions, and a detector screens for duplicates.</p>
           <AsciiDiagram diagram={`
 Quora (LLD)  ·  UML Class Diagram
 ========================================================================================================================
@@ -999,12 +999,12 @@ Quora (LLD)  ·  UML Class Diagram
   │ - taxonomy: TopicTaxonomy                                │     │ - questions: List<Question>                      │     ├──────────────────────────────────────────┤
   │ - userAnswersByTopic: Map<..>                            │     │ - expertiseService: ExpertiseService             │     │ - SIMILARITY_THRESHOLD: double           │
   │ - DECAY_FACTOR, SMOOTHING: double                        │     ├──────────────────────────────────────────────────┤     ├──────────────────────────────────────────┤
-  ├──────────────────────────────────────────────────────────┤     │ + getPersonalizedFeed(user, topics)              │     │ + checkDuplicate(q1, q2)  «AHA Jaccard»  │
-  │ + getExpertiseScore(user, topic)  «AHA recursive decay»  │     │ - calculateFeedScore(..)  «expertise + urgency»  │     └──────────────────────────────────────────┘
+  ├──────────────────────────────────────────────────────────┤     │ + getPersonalizedFeed(user, topics)              │     │ + checkDuplicate(q1, q2)  «Jaccard»      │
+  │ + getExpertiseScore(user, topic)  «recursive decay»      │     │ - calculateFeedScore(..)  «expertise + urgency»  │     └──────────────────────────────────────────┘
   │ - aggregateStatsRecursive(..)                            │     └──────────────────────────────────────────────────┘
   └──────────────────────────────────────────────────────────┘
 
-  AHA: expertise rolls UP the topic tree: direct upvotes + (child upvotes * DECAY per hop). Final score = upvotes /
+  Key idea: expertise rolls UP the topic tree: direct upvotes + (child upvotes * DECAY per hop). Final score = upvotes /
   (answers + SMOOTHING) so one lucky answer cannot fake an expert. Duplicates caught by set Jaccard = |A∩B| / |A∪B|.
   Feed score = maxExpertise*10 + (followers*3 + views*0.2) / (hours+2)^1.2 ; fresh matching questions rise, stale ones sink.
 

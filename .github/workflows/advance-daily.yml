@@ -1,21 +1,21 @@
-name: Advance week leaderboard
+name: Daily leaderboard refresh
 
 on:
   schedule:
-    # Every Sunday at 00:00 UTC
-    - cron: "0 0 * * 0"
+    # Every day at 00:00 UTC
+    - cron: "0 0 * * *"
   workflow_dispatch:
 
 concurrency:
-  group: advance-week
+  group: advance-daily
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  advance-week:
-    name: Refresh XP and advance weekly simulation
+  advance-daily:
+    name: Refresh XP and advance daily simulation
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -35,8 +35,8 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Run advance-week script
+      - name: Run daily XP & simulation update
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: bun run advance:week
+        run: bun run advance:week -- --daily

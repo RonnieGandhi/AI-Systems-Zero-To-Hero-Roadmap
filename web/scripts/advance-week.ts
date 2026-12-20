@@ -95,8 +95,14 @@ function countTotalSolved(progress: Record<string, any>) {
   return total;
 }
 
+const isDaily = process.argv.includes('--daily');
+
 async function advanceWeek() {
-  console.log('🚀 Running Weekly Bot Progression Simulation (Sunday Update)...');
+  console.log(
+    isDaily
+      ? '🚀 Running Daily Bot Progression Simulation...'
+      : '🚀 Running Weekly Bot Progression Simulation (Sunday Update)...'
+  );
 
   // 1. Fetch all existing bot users
   let allBots: any[] = [];
@@ -121,12 +127,13 @@ async function advanceWeek() {
 
   let totalNewCompletions = 0;
   let activeBotsCount = 0;
-  const updatedBots: any[] = [];
+  const rankedBots: any[] = [];
+  const botsToUpload: any[] = [];
 
   const now = Date.now();
   const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-  // 2. Simulate 0-3 problems per day across 7 days for active bots
+  // 2. Simulate 0-3 problems per active day (today only in --daily mode, across 7 days otherwise)
   allBots.forEach((bot, botIndex) => {
     let progress = bot.progress || {
       "hld-progress": {}, "hld-starred": {}, "hld-notes": {},
@@ -136,22 +143,30 @@ async function advanceWeek() {
     };
 
     // Determine bot activity probability based on rank
-    // Top 10: active on 4-6 days/week
-    // Rank 11-40: active on 2-4 days/week
-    // Rank 41-100: active on 1-2 days/week
-    // Rank 101+: active on 0-1 days/week
-    let activeDaysTarget = 0;
-    if (botIndex < 10) activeDaysTarget = randomInt(4, 6);
-    else if (botIndex < 40) activeDaysTarget = randomInt(2, 4);
-    else if (botIndex < 100) activeDaysTarget = randomInt(1, 2);
-    else if (random() < 0.20) activeDaysTarget = 1;
+    // Weekly: Top 10: 4-6 days | 11-40: 2-4 days | 41-100: 1-2 days | 101+: 20% chance of 1 day
+    // Daily: equivalent 1/7th daily probability
+    let days: number[] = [];
+    if (isDaily) {
+      let dailyChance = 0.20 / 7;
+      if (botIndex < 10) dailyChance = 5 / 7;
+      else if (botIndex < 40) dailyChance = 3 / 7;
+      else if (botIndex < 100) dailyChance = 1.5 / 7;
+      if (random() < dailyChance) days = [6];
+    } else {
+      let activeDaysTarget = 0;
+      if (botIndex < 10) activeDaysTarget = randomInt(4, 6);
+      else if (botIndex < 40) activeDaysTarget = randomInt(2, 4);
+      else if (botIndex < 100) activeDaysTarget = randomInt(1, 2);
+      else if (random() < 0.20) activeDaysTarget = 1;
+      if (activeDaysTarget > 0) {
+        days = [0, 1, 2, 3, 4, 5, 6].sort(() => 0.5 - random()).slice(0, activeDaysTarget);
+      }
+    }
 
-    let botNewSolvedThisWeek = 0;
+    let botNewSolved = 0;
 
-    if (activeDaysTarget > 0) {
+    if (days.length > 0) {
       activeBotsCount++;
-      // Pick random active days out of the 7 days (0 to 6)
-      const days = [0, 1, 2, 3, 4, 5, 6].sort(() => 0.5 - random()).slice(0, activeDaysTarget);
 
       days.forEach(dayOffset => {
         // Daily progress: 0 to 3 problems per day
@@ -207,7 +222,7 @@ async function advanceWeek() {
               weightedTimeSpentSeconds: Math.round(timeSpent * weight)
             };
 
-            botNewSolvedThisWeek++;
+            botNewSolved++;
             totalNewCompletions++;
           }
         }
@@ -217,7 +232,7 @@ async function advanceWeek() {
     // Recalculate XP scores based on updated progress
     const { totalXp, weeklyXp } = computeXpForProgress(progress);
 
-    updatedBots.push({
+    const record = {
       id: bot.id,
       name: bot.name,
       username: bot.username,
@@ -227,11 +242,16 @@ async function advanceWeek() {
       xp_score: totalXp,
       weekly_xp_score: weeklyXp,
       created_at: bot.created_at
-    });
+    };
+
+    rankedBots.push(record);
+    if (botNewSolved > 0 || bot.xp_score !== totalXp || bot.weekly_xp_score !== weeklyXp) {
+      botsToUpload.push(record);
+    }
   });
 
-  // 3. Add 20-30 new bots each week to simulate community growth
-  const newBotsCount = randomInt(20, 30);
+  // 3. Add new bots to simulate community growth (3-4/day in --daily mode, 20-30/week otherwise)
+  const newBotsCount = isDaily ? randomInt(3, 4) : randomInt(20, 30);
   const startNewIndex = allBots.length + 1;
   console.log(`\n✨ Adding ${newBotsCount} new bot accounts to simulate community growth...`);
 
@@ -256,7 +276,7 @@ async function advanceWeek() {
     const starterSlugs = [...hldSlugs].sort(() => 0.5 - random()).slice(0, randomInt(1, 3));
     starterSlugs.forEach(id => {
       progress["hld-progress"][id] = {
-        completedAt: now - randomInt(0, 5 * ONE_DAY_MS),
+        completedAt: isDaily ? now - randomInt(0, 8 * 3600 * 1000) : now - randomInt(0, 5 * ONE_DAY_MS),
         timeSpentSeconds: randomInt(400, 1000),
         variant: "entry",
         weightApplied: 1.0,
@@ -267,7 +287,7 @@ async function advanceWeek() {
 
     const { totalXp, weeklyXp } = computeXpForProgress(progress);
 
-    updatedBots.push({
+    const newBot = {
       id: botId,
       name: fullName,
       username: username,
@@ -277,25 +297,31 @@ async function advanceWeek() {
       xp_score: totalXp,
       weekly_xp_score: weeklyXp,
       created_at: new Date().toISOString()
-    });
+    };
+    rankedBots.push(newBot);
+    botsToUpload.push(newBot);
   }
 
-  // Sort updated bots by weekly XP descending for reporting
-  updatedBots.sort((a, b) => b.weekly_xp_score - a.weekly_xp_score);
+  // Sort all bots by weekly XP descending for reporting
+  rankedBots.sort((a, b) => b.weekly_xp_score - a.weekly_xp_score);
 
-  console.log(`\n📈 Weekly Simulation Results:`);
-  console.log(`  - Active Bots This Week: ${activeBotsCount}`);
-  console.log(`  - Total Problems Solved This Week: ${totalNewCompletions}`);
+  const periodLabel = isDaily ? 'Today' : 'This Week';
+  console.log(`\n📈 ${isDaily ? 'Daily' : 'Weekly'} Simulation Results:`);
+  console.log(`  - Active Bots ${periodLabel}: ${activeBotsCount}`);
+  console.log(`  - Total Problems Solved ${periodLabel}: ${totalNewCompletions}`);
   console.log(`  - New Bots Joined: ${newBotsCount}`);
-  console.log(`  - Top Weekly Leaderboard (#1): ${updatedBots[0].name} (${updatedBots[0].weekly_xp_score} Weekly XP)`);
-  console.log(`  - Rank #5 Weekly XP: ${updatedBots[4]?.name || 'N/A'} (${updatedBots[4]?.weekly_xp_score || 0} Weekly XP)`);
-  console.log(`  - Rank #10 Weekly XP: ${updatedBots[9]?.name || 'N/A'} (${updatedBots[9]?.weekly_xp_score || 0} Weekly XP)`);
+  console.log(`  - Changed/New Bots To Upload: ${botsToUpload.length} / ${rankedBots.length}`);
+  if (rankedBots[0]) {
+    console.log(`  - Top Weekly Leaderboard (#1): ${rankedBots[0].name} (${rankedBots[0].weekly_xp_score} Weekly XP)`);
+  }
+  console.log(`  - Rank #5 Weekly XP: ${rankedBots[4]?.name || 'N/A'} (${rankedBots[4]?.weekly_xp_score || 0} Weekly XP)`);
+  console.log(`  - Rank #10 Weekly XP: ${rankedBots[9]?.name || 'N/A'} (${rankedBots[9]?.weekly_xp_score || 0} Weekly XP)`);
 
-  // 4. Batch Upload to Live Supabase DB
-  console.log(`\n🚀 Uploading updated bot progress to Supabase...`);
+  // 4. Batch Upload Only Changed/New Bots to Live Supabase DB
+  console.log(`\n🚀 Uploading ${botsToUpload.length} changed/new bot records to Supabase...`);
   let successCount = 0;
-  for (let i = 0; i < updatedBots.length; i += 50) {
-    const chunk = updatedBots.slice(i, i + 50);
+  for (let i = 0; i < botsToUpload.length; i += 50) {
+    const chunk = botsToUpload.slice(i, i + 50);
     const { error } = await supabase.from('users').upsert(chunk, { onConflict: 'id' });
     if (error) {
       console.error(`❌ Error uploading chunk ${i / 50 + 1}:`, error.message);
@@ -364,7 +390,7 @@ async function advanceWeek() {
   console.log(`  - Real Users With Changed XP: ${realUsersChanged}`);
   console.log(`  - Real Users Updated: ${realUsersUpdated}`);
 
-  console.log(`\n🎉 SUNDAY WEEKLY UPDATE COMPLETE!`);
+  console.log(isDaily ? `\n🎉 DAILY UPDATE COMPLETE!` : `\n🎉 SUNDAY WEEKLY UPDATE COMPLETE!`);
   console.log(`Successfully updated ${successCount} bot records and ${realUsersUpdated} real user XP scores in live Supabase DB!`);
 }
 

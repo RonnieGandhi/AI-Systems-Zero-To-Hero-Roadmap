@@ -827,8 +827,8 @@ Email Client  ·  UML Class Diagram
                                                                         └─────────────────────────────┘                    │ delegates
                                                                                                                            │
                                                                                                                            │
-
-                                                                                                                 ┌─────────┬─────────┐
+                                                                                                                           ▼
+                                                                                                                 ┌───────────────────┐
                                                                                                                  │    «interface»    │
                                                                                                                  │  FilterStrategy   │
                                                                                                                  ├───────────────────┤

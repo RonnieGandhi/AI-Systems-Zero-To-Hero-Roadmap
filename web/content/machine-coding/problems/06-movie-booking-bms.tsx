@@ -892,7 +892,7 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
   │ - holderId: String            │        └─────────────────────────────┘        │ - state: BookingState           │                             ┊
   │ - lock: ReentrantLock         │                                               │ - createdAt: long               │                             ┊
   ├───────────────────────────────┤                                               ├─────────────────────────────────┤                             ┊
-  │ + reserve(ttl, bookingId): bool │                                             │ + confirm(): void  «sync»       │                             ┊
+  │ + reserve(ttl, id): bool      │                                               │ + confirm(): void  «sync»       │                             ┊
   │ + book(bookingId): void       │                                               │ + cancel(reason): void  «sync»  │                             ┊
   │ + release(bookingId): void    │                                               └─────────────────────────────────┘                             ┊
   │ + getStatus(ttl): SeatStatus  │                                                                                                               ┊

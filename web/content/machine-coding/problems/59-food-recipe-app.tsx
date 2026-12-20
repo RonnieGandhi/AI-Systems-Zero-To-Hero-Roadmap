@@ -637,8 +637,8 @@ Food Recipe App  ·  UML Class Diagram
   │ - dietaryTags: Set<DietaryTag>   │      │ + convert(ingredient, targetUnit)  «AHA density bridge»  │      └──────────────────────┘
   └─────────────────┬────────────────┘      └──────────────────────────────────────────────────────────┘
                     │ contains
-
-         ┌──────────┬──────────┐
+                    ▼
+         ┌─────────────────────┐
          │     Ingredient      │
          ├─────────────────────┤
          │ - name: String      │

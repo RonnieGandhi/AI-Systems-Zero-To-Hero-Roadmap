@@ -722,8 +722,7 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
                                   │ - observers: List<ScoreObserver>                                            │
                                   │ - projectionStrategy: ProjectionStrategy                                    │
                                   │ - lock: ReadWriteLock                                                       │
-                                  │ - pending: Queue<Update>                      │
-                                  │ - nextSequence: long, draining: boolean       │
+                                  │ - pending: Queue<Update>, nextSequence: long, draining: boolean             │
                                   ├─────────────────────────────────────────────────────────────────────────────┤
                                   │ + recordBall(over, ball, bowler, batsman, runs, type, note): void  «write»  │
                                   │ + addObserver / removeObserver(o): void                                     │

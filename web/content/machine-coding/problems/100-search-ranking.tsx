@@ -582,8 +582,8 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
 │        RankingModel        │
 ├────────────────────────────┤
 │ + score(features): double  │
-└──────────────△─────────────┘
-
+└────────────────────────────┘
+               △
                │
                implements
 ┌────────────────────────────────────────────┐

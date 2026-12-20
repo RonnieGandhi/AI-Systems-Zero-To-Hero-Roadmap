@@ -943,8 +943,8 @@ Email Search Engine  ·  UML Class Diagram
                                                 │ + builder(): Builder  «only entry»    │
                                                 └───────────────────┬───────────────────┘
                                                                     │ built by (validates in build())
-
-                                                ┌───────────────────┬───────────────────┐
+                                                                    ▼
+                                                ┌───────────────────────────────────────┐
                                                 │         SearchQuery.Builder           │
                                                 ├───────────────────────────────────────┤
                                                 │ + keyword(k)  from(sender)            │

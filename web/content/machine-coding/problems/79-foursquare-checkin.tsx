@@ -752,8 +752,8 @@ Foursquare Check-In System  ·  UML Class Diagram
   └──────────────────┬─────────────────┘
                      │ located at
                      │
-
-            ┌────────┬───────┐
+                     ▼
+            ┌────────────────┐
             │     Point      │
             ├────────────────┤
             │ - lat: double  │

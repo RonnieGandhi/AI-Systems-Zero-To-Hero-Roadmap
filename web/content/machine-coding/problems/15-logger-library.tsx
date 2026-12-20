@@ -655,8 +655,8 @@ Logger Library  ·  UML Class Diagram
   │ + info/warn/error(msg): void  │
   └───────────────┬───────────────┘
                   │ delegates finished line (never null, defaults to NullSink)
-
-  ┌───────────────┬───────────────────┐
+                  ▼
+  ┌───────────────────────────────────┐
   │            «interface»            │
   │         LogSink (implementor)     │
   ├───────────────────────────────────┤
@@ -669,15 +669,15 @@ Logger Library  ·  UML Class Diagram
   │ Console  │ │  FileSink  │ │ InMemorySink │ │  NullSink          │ │          AsyncLogManager           │
   │  Sink    │ │ - lines    │ │ - lines      │ │  «null object»     │ ├────────────────────────────────────┤
   └──────────┘ └────────────┘ └──────────────┘ │  write(): no-op    │ │ - queue: BlockingQueue<String>     │
-                                                └────────────────────┘ │ - sinks: List<LogSink>             │
-                                                                       │ - executor: ExecutorService        │
-                                                                       │ - running: boolean                 │
-                                                                       ├────────────────────────────────────┤
-                                                                       │ + write(line): void                │
-                                                                       │ + addSink(sink): void              │
-                                                                       │ - processLogs(): void  «worker»    │
-                                                                       │ + shutdown(): void                 │
-                                                                       └────────────────────────────────────┘
+                                               └────────────────────┘ │ - sinks: List<LogSink>             │
+                                                                      │ - executor: ExecutorService        │
+                                                                      │ - running: boolean                 │
+                                                                      ├────────────────────────────────────┤
+                                                                      │ + write(line): void                │
+                                                                      │ + addSink(sink): void              │
+                                                                      │ - processLogs(): void  «worker»    │
+                                                                      │ + shutdown(): void                 │
+                                                                      └────────────────────────────────────┘
 
   ┌───────────────────────┐        ┌──────────────────────┐
   │      «immutable»      │        │        «enum»        │

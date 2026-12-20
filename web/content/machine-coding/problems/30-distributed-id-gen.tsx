@@ -556,8 +556,8 @@ Distributed ID Generator  ·  UML Class Diagram
   │ - waitNextMillis(last): long                       │
   └────────────────────────────┬───────────────────────┘
                                │ uses
-
-                ┌──────────────┬───────────────┐
+                               ▼
+                ┌──────────────────────────────┐
                 │         «interface»          │
                 │        ClockProvider         │
                 ├──────────────────────────────┤

@@ -747,7 +747,7 @@ Crypto Exchange  ·  UML Class Diagram
   │ - seenTxHashes: Set<String>                 │          │ - requests: List<WithdrawalRequest>                       │
   │ - userBalances: Map<String, Double>         │          ├───────────────────────────────────────────────────────────┤
   │ - TARGET_CONFIRMATIONS: final int           │          │ + requestWithdrawal(userId, amount, addr)  «debit first»  │
-  ├─────────────────────────────────────────────┤          │ + approveManualWithdrawal(reqId): bool  «AHA»  │
+  ├─────────────────────────────────────────────┤          │ + approveManualWithdrawal(reqId): bool  «AHA»             │
   │ + registerDeposit(userId, amount, txHash)   │          └───────────────────────────────────────────────────────────┘
   │ + onNewBlockMined()  «AHA count confs»      │
   └─────────────────────────────────────────────┘

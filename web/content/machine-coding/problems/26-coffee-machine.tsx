@@ -688,8 +688,8 @@ Coffee Machine  ·  UML Class Diagram
                                                                   ├────────────────────┤     ├────────────────────┤     │      BeverageDecorator       │
                                                                   │ + getCost(): 2.00  │     │ + getCost(): 2.50  │     ├──────────────────────────────┤
                                                                   └────────────────────┘     └────────────────────┘     │ # wrappedBeverage: Beverage  │
-                                                                                                                        └─────────────△────────────────┘
-                                                                                                                                         extends / wraps Beverage (stackable)
+                                                                                                                        └──────────────────────────────┘
+                                                                                                                                      △  extends / wraps Beverage (stackable)
                                                                                                                                       ┊ implements
                                                                                     ┌───────────────────────┬─────────────────────────┼
                                                                                     ┊                       ┊                         ┊

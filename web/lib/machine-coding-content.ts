@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
 import { getAllPatterns, getPattern } from "@/content/machine-coding/design-patterns/registry";
-import { getAllProblems, getProblem } from "@/content/machine-coding/problems/registry";
 import { problemsMetadata } from "@/content/machine-coding/problems/metadata";
 import { enrichContentItems } from "./content-meta";
 
@@ -56,13 +55,13 @@ const SHEET_META: Record<MachineCodingSheetKey, Omit<MachineCodingSheet, "itemId
 
 
 export const getAllMachineCodingProblems = cache((): MachineCodingItem[] => {
-  // The registry is alphabetical ("100" sorts before "11"), so sort by the numeric slug prefix to make MaCo 30 and MaCo 60 the first 30 and 60 problems.
+  // metadata.ts keys match the registry 1:1; sort by numeric prefix so MaCo 30/60 are the first 30/60 problems.
+  // Reading metadata only (instead of registry.ts) prevents pulling "use client" problem modules into listing pages.
   const numericPrefix = (slug: string) => Number.parseInt(slug, 10);
-  const ordered = [...getAllProblems()].sort((a, b) => numericPrefix(a.slug) - numericPrefix(b.slug));
-  const rawProblems = ordered.map((problem, index) => {
-    const meta = problemsMetadata[problem.slug];
-    const category = meta ? meta.category : (problem.category as any)?.toString() || "";
-    const keyFocus = meta ? meta.keyFocus : (problem.keyFocus as any)?.toString() || "";
+  const ordered = Object.entries(problemsMetadata).sort(([a], [b]) => numericPrefix(a) - numericPrefix(b));
+  const rawProblems = ordered.map(([slug, meta], index) => {
+    const category = meta.category || "";
+    const keyFocus = meta.keyFocus || "";
     
     // Generate tags based on category and keyFocus
     const tags = [category.toLowerCase().replace(/\s+/g, "-")];
@@ -86,18 +85,18 @@ export const getAllMachineCodingProblems = cache((): MachineCodingItem[] => {
     }
 
     return {
-      id: problem.slug,
-      slug: problem.slug,
-      title: meta ? meta.title : (problem.title as any)?.toString() || "",
-      summary: meta ? meta.summary : (problem.summary as any)?.toString() || "",
+      id: slug,
+      slug,
+      title: meta.title || "",
+      summary: meta.summary || "",
       category,
-      difficulty: meta ? meta.difficulty : problem.difficulty,
+      difficulty: meta.difficulty,
       keyFocus,
       sourcePath: "",
       order: index + 1,
       sheets,
       tags,
-      companies: meta ? ((meta as any).companies || []) : [],
+      companies: meta.companies || [],
     };
   });
   return enrichContentItems(rawProblems, "machine-coding-problem");
@@ -174,8 +173,8 @@ export const getMachineCodingDesignPatternBySlug = cache((slug: string): Machine
   return getAllMachineCodingDesignPatterns().find((item) => item.slug === slug);
 });
 
-export const getMachineCodingProblemMarkdown = cache((item: MachineCodingItem): string => {
-  return getProblem(item.slug)?.content ?? "";
+export const getMachineCodingProblemMarkdown = cache((_item: MachineCodingItem): string => {
+  return "";
 });
 
 export const getMachineCodingDesignPatternMarkdown = cache((item: MachineCodingItem): string => {

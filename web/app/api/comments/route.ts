@@ -107,7 +107,14 @@ export async function GET(request: Request) {
       };
     });
 
-    return NextResponse.json({ success: true, comments: formattedComments });
+    return NextResponse.json(
+      { success: true, comments: formattedComments },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        },
+      }
+    );
   } catch (err: unknown) {
     console.error("API error inside GET /api/comments:", err);
     return NextResponse.json({ success: false, message: "Server error" }, { status: 500 });

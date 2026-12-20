@@ -3,29 +3,22 @@
 import { CollapsibleCard } from "@/components/collapsible-card";
 import Link from "@/components/link";
 
+export type RelatedConceptItem = {
+  slug: string;
+  title: string;
+};
+
 type Props = {
-  slugs: readonly string[];
+  concepts: readonly RelatedConceptItem[];
   title?: string;
   icon?: string;
 };
 
 export function RelatedConceptsBlock({
-  slugs,
+  concepts,
   title = "Related Core Concepts",
   icon = "🔗",
 }: Props) {
-  // Resolve related concepts only when this block renders. Importing the registry
-  // at module scope creates a cycle: components -> registry -> articles -> components.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getConcept } = require("@/content/system-design/core-concepts/registry") as typeof import("@/content/system-design/core-concepts/registry");
-  const concepts = slugs
-    .map((slug) => {
-      const concept = getConcept(slug);
-      if (!concept) return null;
-      return { slug, title: concept.title };
-    })
-    .filter((item): item is { slug: string; title: string } => item !== null);
-
   if (concepts.length === 0) return null;
 
   return (

@@ -7,6 +7,8 @@ import {
   type SearchDocument,
 } from "@/lib/search-index";
 
+export const dynamic = "force-static";
+
 export async function GET() {
   try {
     const hldProblems: SearchDocument[] = getAllProblems().map((item) => ({
@@ -150,10 +152,17 @@ export async function GET() {
       },
     ];
 
-    return NextResponse.json({
-      success: true,
-      items: [...hldProblems, ...coreConcepts, ...lldProblems, ...designPatterns, ...sheets],
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        items: [...hldProblems, ...coreConcepts, ...lldProblems, ...designPatterns, ...sheets],
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=604800",
+        },
+      },
+    );
   } catch (err: unknown) {
     console.error("Error in global search API:", err);
     return NextResponse.json(

@@ -8,7 +8,7 @@ import { ProblemSidebar } from "@/components/problem-sidebar";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
 import { StructuredData } from "@/components/structured-data";
-import { getAllProblems, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
+import { getAllProblems, getCoreConceptBySlug, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
 import { generateSEOKeywords } from "@/lib/seo";
 type Props = {
@@ -144,7 +144,16 @@ export default async function ProblemDetailPage({ params }: Props) {
 
         <article>
           {tsxContent ? (
-            <TSXProblemContent content={tsxContent} graph={tsxGraph} />
+            <TSXProblemContent
+              content={tsxContent}
+              graph={tsxGraph}
+              relatedConcepts={(tsxContent.relatedConcepts ?? [])
+                .map((conceptSlug) => {
+                  const concept = getCoreConceptBySlug(conceptSlug);
+                  return concept ? { slug: conceptSlug, title: concept.title } : null;
+                })
+                .filter((item): item is { slug: string; title: string } => item !== null)}
+            />
           ) : (
             <ProblemRenderer markdown={getProblemMarkdown(problem)} />
           )}

@@ -1,7 +1,7 @@
 "use client";
 
 import { ContentSection } from "@/content/components/content-section";
-import { RelatedConceptsBlock } from "@/content/components/related-concepts-block";
+import { RelatedConceptsBlock, type RelatedConceptItem } from "@/content/components/related-concepts-block";
 import type { ProblemContent } from "@/content/content-types";
 import type { ProblemGraph } from "@/content/content-types";
 import { mergeWithSeniorDepth, seniorDepthToSections } from "@/content/system-design/senior-depth/render";
@@ -24,6 +24,8 @@ type Props = {
   content: ProblemContent;
   graph?: ProblemGraph;
   allowRelatedConcepts?: boolean;
+  /** Pre-resolved related concept titles from the server to keep core-concepts registry out of client bundles. */
+  relatedConcepts?: readonly RelatedConceptItem[];
   /** Controls how `#N` references resolve (defaults to system-design). */
   section?: LinkSection;
   /** Controls whether the Level Expected (Entry/Senior/Staff) toggle is shown. Defaults to true only for HLD problem articles. */
@@ -37,11 +39,13 @@ import { TableOfContents } from "./table-of-contents";
 function ProblemContentInner({
   content,
   allowRelatedConcepts,
+  relatedConcepts,
   section,
   showDepthToggle,
 }: {
   content: ProblemContent;
   allowRelatedConcepts: boolean;
+  relatedConcepts?: readonly RelatedConceptItem[];
   section: LinkSection;
   showDepthToggle?: boolean;
 }) {
@@ -94,8 +98,8 @@ function ProblemContentInner({
     sections = at === -1 ? [...sections, depthSection] : [...sections.slice(0, at + 1), depthSection, ...sections.slice(at + 1)];
   }
 
-  const relatedSlugs = allowRelatedConcepts ? (content.relatedConcepts || []) : [];
-  if (relatedSlugs.length > 0) {
+  const resolvedRelatedConcepts = allowRelatedConcepts ? (relatedConcepts ?? []) : [];
+  if (resolvedRelatedConcepts.length > 0) {
     const meta = HLD_SECTION_META["related-concepts"]!;
     const relatedSection: NormalizedSection = {
       type: "related-concepts",
@@ -125,10 +129,10 @@ function ProblemContentInner({
             <VariantBanner variant={content.variantOf} area={section === "machine-coding" ? "machine-coding" : "system-design"} />
           )}
           {sections.map((sec, i) =>
-            sec.type === "related-concepts" && relatedSlugs.length > 0 ? (
+            sec.type === "related-concepts" && resolvedRelatedConcepts.length > 0 ? (
               <RelatedConceptsBlock
                 key={`${sec.type}-${i}`}
-                slugs={relatedSlugs}
+                concepts={resolvedRelatedConcepts}
                 title={sec.title}
                 icon={sec.icon}
               />
@@ -183,6 +187,7 @@ function ProblemContentInner({
 export function TSXProblemContent({
   content,
   allowRelatedConcepts = true,
+  relatedConcepts,
   section = "system-design",
   showDepthToggle,
 }: Props) {
@@ -192,6 +197,7 @@ export function TSXProblemContent({
         <ProblemContentInner
           content={content}
           allowRelatedConcepts={allowRelatedConcepts}
+          relatedConcepts={relatedConcepts}
           section={section}
           showDepthToggle={showDepthToggle}
         />

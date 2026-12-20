@@ -135,26 +135,36 @@ export async function GET(request: Request) {
 
       const stats = computeUserStatsFromProgress(data.progress || {});
 
-      return NextResponse.json({
-        success: true,
-        user: {
-          name: data.name || data.username,
-          username: data.username,
-          image_url: data.image_url,
-          created_at: data.created_at,
-          totalSolved: stats.totalSolved,
-          sysDesignSolved: stats.sysDesignSolved,
-          mcSolved: stats.mcSolved,
-          tier: stats.tier,
-          badge: stats.badge,
+      return NextResponse.json(
+        {
+          success: true,
+          user: {
+            name: data.name || data.username,
+            username: data.username,
+            image_url: data.image_url,
+            created_at: data.created_at,
+            totalSolved: stats.totalSolved,
+            sysDesignSolved: stats.sysDesignSolved,
+            mcSolved: stats.mcSolved,
+            tier: stats.tier,
+            badge: stats.badge,
+          },
         },
-      });
+        {
+          headers: {
+            "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+          },
+        }
+      );
     }
 
     // Default: Get current logged-in user profile
     const userId = await getAuthUser();
     if (!userId) {
-      return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401, headers: { "Cache-Control": "private, no-store" } }
+      );
     }
 
     if (!supabase) {
@@ -171,7 +181,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, message: "Database error" }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, username: data.username });
+    return NextResponse.json(
+      { success: true, username: data.username },
+      {
+        headers: {
+          "Cache-Control": "private, no-store",
+        },
+      }
+    );
   } catch (err: unknown) {
     return NextResponse.json({ success: false }, { status: 500 });
   }

@@ -2,19 +2,22 @@
 
 import { useState, useEffect } from "react";
 import Link from "@/components/link";
-import { computeUserStatsFromProgress } from "@/lib/progress-utils";
 
-interface User {
+export interface LeaderboardUser {
   id: string;
   name: string;
   username: string;
   image_url: string;
-  progress: Record<string, any>;
   xp_score: number;
   weekly_xp_score: number;
+  stats: {
+    badge: string;
+    sysDesignSolved: number;
+    mcSolved: number;
+  };
 }
 
-function getAvatarUrl(user?: User | null): string {
+function getAvatarUrl(user?: LeaderboardUser | null): string {
   if (user?.image_url && user.image_url.trim().length > 0) {
     return user.image_url;
   }
@@ -23,8 +26,8 @@ function getAvatarUrl(user?: User | null): string {
 }
 
 interface LeaderboardClientProps {
-  allTimeUsers: User[];
-  weeklyUsers: User[];
+  allTimeUsers: LeaderboardUser[];
+  weeklyUsers: LeaderboardUser[];
 }
 
 export function LeaderboardClient({ allTimeUsers, weeklyUsers }: LeaderboardClientProps) {
@@ -47,7 +50,7 @@ export function LeaderboardClient({ allTimeUsers, weeklyUsers }: LeaderboardClie
 
   // Find current user's rank
   let myRank = -1;
-  let myData: User | null = null;
+  let myData: LeaderboardUser | null = null;
   if (currentUser) {
     const idx = currentList.findIndex(u => u.username === currentUser.username);
     if (idx !== -1) {
@@ -162,7 +165,7 @@ export function LeaderboardClient({ allTimeUsers, weeklyUsers }: LeaderboardClie
       <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 flex flex-col gap-3">
         {rest.map((user, i) => {
           const rank = i + 4; // Start from 4
-          const stats = computeUserStatsFromProgress(user.progress || {});
+          const stats = user.stats;
 
           return (
             <div key={user.id} className={`flex items-center gap-4 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl p-3 sm:p-4 hover:border-[var(--primary)]/50 transition-colors ${user.username === currentUser?.username ? 'ring-2 ring-[var(--primary)] border-transparent' : ''}`}>

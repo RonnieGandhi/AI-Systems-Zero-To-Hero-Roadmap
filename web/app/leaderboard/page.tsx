@@ -1,13 +1,39 @@
 import { Metadata } from "next";
 import { createClient } from "@supabase/supabase-js";
 import { SiteShell } from "@/components/site-shell";
-import { LeaderboardClient } from "./leaderboard-client";
+import { computeUserStatsFromProgress } from "@/lib/progress-utils";
+import { LeaderboardClient, type LeaderboardUser } from "./leaderboard-client";
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
-export const revalidate = 60; // Cache for 60 seconds to protect DB while staying fresh
+export const revalidate = 300; // Cache for 5 minutes to reduce ISR churn and origin transfer
+
+function toLeaderboardUser(user: {
+  id: string;
+  name: string;
+  username: string;
+  image_url: string;
+  progress: Record<string, any> | null;
+  xp_score: number;
+  weekly_xp_score: number;
+}): LeaderboardUser {
+  const stats = computeUserStatsFromProgress(user.progress || {});
+  return {
+    id: user.id,
+    name: user.name,
+    username: user.username,
+    image_url: user.image_url,
+    xp_score: user.xp_score,
+    weekly_xp_score: user.weekly_xp_score,
+    stats: {
+      badge: stats.badge,
+      sysDesignSolved: stats.sysDesignSolved,
+      mcSolved: stats.mcSolved,
+    },
+  };
+}
 
 export const metadata: Metadata = {
   title: "Leaderboard | The Design Round",
@@ -41,7 +67,10 @@ export default async function LeaderboardPage() {
 
   return (
     <SiteShell showSectionSwitcher={false}>
-      <LeaderboardClient allTimeUsers={allTimeData || []} weeklyUsers={weeklyData || []} />
+      <LeaderboardClient
+        allTimeUsers={(allTimeData || []).map(toLeaderboardUser)}
+        weeklyUsers={(weeklyData || []).map(toLeaderboardUser)}
+      />
     </SiteShell>
   );
 }

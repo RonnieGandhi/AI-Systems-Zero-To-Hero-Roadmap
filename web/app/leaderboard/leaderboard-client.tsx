@@ -178,9 +178,6 @@ export function LeaderboardClient({ allTimeUsers, weeklyUsers }: LeaderboardClie
                   <Link href={`/profile/${user.username}`} className="font-semibold text-sm sm:text-base text-[var(--fg)] truncate hover:underline hover:text-[var(--primary)]">
                     {user.name}
                   </Link>
-                  <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--line),transparent_50%)] text-[var(--text-secondary)] font-medium border border-[var(--line)]">
-                    {stats.badge}
-                  </span>
                 </div>
                 <div className="text-xs text-[var(--muted)] flex items-center gap-2 mt-0.5">
                   <span>HLD: {stats.sysDesignSolved}</span>

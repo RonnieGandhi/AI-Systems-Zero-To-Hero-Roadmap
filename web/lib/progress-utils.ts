@@ -15,33 +15,33 @@ export interface UserTierInfo {
 }
 
 /**
- * Maps solved problem metrics to ultra-strict engineering tier levels.
- * Extremely rigorous criteria ensure titles are rare and genuinely earned through massive dedication.
+ * Maps solved problem counts (System Design + Machine Coding) to study-progress tiers.
+ * Single-track gating ensures HLD-only and LLD-only learners progress fairly.
  */
 export function calculateUserTier(params: {
   totalSolved: number;
   sysDesignSolved: number;
   mcSolved?: number;
 }): UserTierInfo {
-  const { totalSolved, sysDesignSolved, mcSolved = 0 } = params;
-  const hldAndLld = sysDesignSolved + mcSolved;
+  const { sysDesignSolved, mcSolved = 0 } = params;
+  const problemsSolved = sysDesignSolved + mcSolved;
 
-  if (totalSolved >= 200 && sysDesignSolved >= 85 && mcSolved >= 60) {
-    return { tier: "Principal Architect", badge: "👑 Principal Architect", level: 6 };
+  if (problemsSolved >= 100) {
+    return { tier: "Master", badge: "👑 Master", level: 6 };
   }
-  if (totalSolved >= 120 && sysDesignSolved >= 55 && mcSolved >= 40) {
-    return { tier: "Staff Engineer", badge: "⚡️ Staff Engineer", level: 5 };
+  if (problemsSolved >= 60) {
+    return { tier: "Expert", badge: "⚡️ Expert", level: 5 };
   }
-  if (totalSolved >= 75 && sysDesignSolved >= 35 && mcSolved >= 25) {
-    return { tier: "Senior Engineer", badge: "🧠 Senior Engineer", level: 4 };
+  if (problemsSolved >= 30) {
+    return { tier: "Advanced", badge: "🧠 Advanced", level: 4 };
   }
-  if (totalSolved >= 40 && sysDesignSolved >= 15 && mcSolved >= 10) {
-    return { tier: "SDE II", badge: "🚀 SDE II", level: 3 };
+  if (problemsSolved >= 15) {
+    return { tier: "Proficient", badge: "🚀 Proficient", level: 3 };
   }
-  if (totalSolved >= 20 && hldAndLld >= 8) {
-    return { tier: "SDE I", badge: "🛠️ SDE I", level: 2 };
+  if (problemsSolved >= 5) {
+    return { tier: "Consistent", badge: "🛠️ Consistent", level: 2 };
   }
-  return { tier: "Apprentice", badge: "🌱 Apprentice", level: 1 };
+  return { tier: "Starter", badge: "🌱 Starter", level: 1 };
 }
 
 /**

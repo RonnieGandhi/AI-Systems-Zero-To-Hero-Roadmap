@@ -147,7 +147,7 @@ export function ProfileHeader({ user, tier }: ProfileHeaderProps) {
 
         <div className="mt-6 flex flex-wrap items-center justify-center md:justify-start gap-4">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)] text-sm font-bold shadow-sm border border-[color-mix(in_srgb,var(--primary),transparent_70%)]">
-            {tier || "🌱 Apprentice"}
+            {tier || "🌱 Starter"}
           </span>
 
           <span className="text-[var(--muted)] text-sm flex items-center gap-1.5 font-medium">

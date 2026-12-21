@@ -3,8 +3,11 @@ import { notFound } from "next/navigation";
 import { unstable_noStore as noStore } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import Link from "@/components/link";
-import { getAllProblems } from "@/lib/content";
-import { getAllMachineCodingProblems } from "@/lib/machine-coding-content";
+import { getAllCoreConcepts, getAllProblems } from "@/lib/content";
+import {
+  getAllMachineCodingDesignPatterns,
+  getAllMachineCodingProblems,
+} from "@/lib/machine-coding-content";
 import { ProfileHeader } from "./profile-header";
 import { ProfileHeatmap } from "./profile-heatmap";
 import { SiteShell } from "@/components/site-shell";
@@ -86,7 +89,11 @@ export default async function ProfilePage({ params }: ProfileProps) {
   });
 
   const allHldProblems = getAllProblems();
+  const allCoreConcepts = getAllCoreConcepts();
   const allMcProblems = getAllMachineCodingProblems();
+  const allMcPatterns = getAllMachineCodingDesignPatterns();
+  const problemsSolvedCount = stats.sysDesignSolved + stats.mcSolved;
+  const theoryCompletedCount = stats.coreSolved + stats.patternsSolved;
 
   type SolvedItemEntry = {
     key: string;
@@ -169,18 +176,31 @@ export default async function ProfilePage({ params }: ProfileProps) {
               </div>
               Progress Stats
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
-              <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
-                <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">Total Solved</span>
+            <div className="flex flex-col gap-4 mt-2">
+              <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)]">
+                <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-1">Total Completed</span>
                 <span className="text-4xl font-bold text-[var(--primary)]">{stats.totalSolved}</span>
+                <span className="text-xs text-[var(--muted)] mt-2 font-medium">
+                  {problemsSolvedCount} {problemsSolvedCount === 1 ? "problem" : "problems"} · {theoryCompletedCount} concepts &amp; patterns
+                </span>
               </div>
-              <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
-                <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">System Design</span>
-                <span className="text-3xl font-bold text-[var(--fg)]">{stats.sysDesignSolved} <span className="text-lg text-[var(--muted)]">/ {allHldProblems.length}</span></span>
-              </div>
-              <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
-                <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">Machine Coding</span>
-                <span className="text-3xl font-bold text-[var(--fg)]">{stats.mcSolved} <span className="text-lg text-[var(--muted)]">/ {allMcProblems.length}</span></span>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-5 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <span className="text-[var(--muted)] text-xs sm:text-sm font-medium tracking-wide uppercase mb-2 text-center">System Design</span>
+                  <span className="text-2xl sm:text-3xl font-bold text-[var(--fg)]">{stats.sysDesignSolved} <span className="text-base sm:text-lg text-[var(--muted)]">/ {allHldProblems.length}</span></span>
+                </div>
+                <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-5 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <span className="text-[var(--muted)] text-xs sm:text-sm font-medium tracking-wide uppercase mb-2 text-center">Machine Coding</span>
+                  <span className="text-2xl sm:text-3xl font-bold text-[var(--fg)]">{stats.mcSolved} <span className="text-base sm:text-lg text-[var(--muted)]">/ {allMcProblems.length}</span></span>
+                </div>
+                <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-5 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <span className="text-[var(--muted)] text-xs sm:text-sm font-medium tracking-wide uppercase mb-2 text-center">Core Concepts</span>
+                  <span className="text-2xl sm:text-3xl font-bold text-[var(--fg)]">{stats.coreSolved} <span className="text-base sm:text-lg text-[var(--muted)]">/ {allCoreConcepts.length}</span></span>
+                </div>
+                <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-5 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <span className="text-[var(--muted)] text-xs sm:text-sm font-medium tracking-wide uppercase mb-2 text-center">Design Patterns</span>
+                  <span className="text-2xl sm:text-3xl font-bold text-[var(--fg)]">{stats.patternsSolved} <span className="text-base sm:text-lg text-[var(--muted)]">/ {allMcPatterns.length}</span></span>
+                </div>
               </div>
             </div>
           </div>
@@ -193,10 +213,8 @@ export default async function ProfilePage({ params }: ProfileProps) {
               </div>
               Activity Graph
             </h2>
-            <div className="mt-2 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl p-6 overflow-x-auto w-full max-w-full">
-              <div className="min-w-max">
-                <ProfileHeatmap progressMap={flatProgress} />
-              </div>
+            <div className="mt-2 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl p-6 w-full max-w-full">
+              <ProfileHeatmap progressMap={flatProgress} />
             </div>
           </div>
 

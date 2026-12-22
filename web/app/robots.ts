@@ -15,9 +15,8 @@ export default function robots(): MetadataRoute.Robots {
         disallow: "/api/",
       },
       {
-        // Block Meta AI / indexing crawlers; leave facebookexternalhit allowed so WhatsApp/IG/FB link previews keep working
+        // Block Meta AI training / legacy crawlers; allow meta-webindexer (Meta AI search citations) and facebookexternalhit (link previews)
         userAgent: [
-          "meta-webindexer",
           "meta-externalagent",
           "FacebookBot",
         ],
@@ -34,6 +33,7 @@ export default function robots(): MetadataRoute.Robots {
           "OMGilibot",
           "YouBot",
           "Applebot-Extended",
+          "meta-webindexer",
         ],
         allow: "/",
         disallow: "/api/",

@@ -79,3 +79,6 @@ backend/*.tsbuildinfo
 content-ref/
 
 output/
+the-design-round-bd89759d054a.json
+real-user-analytics-report/*
+real-user-analytics-report.zip

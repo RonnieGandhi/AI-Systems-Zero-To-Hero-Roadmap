@@ -1,9 +1,6 @@
 name: Real-user analytics report
 
 on:
-  schedule:
-    # Every Monday at 02:00 UTC
-    - cron: "0 2 * * 1"
   workflow_dispatch:
     inputs:
       days:

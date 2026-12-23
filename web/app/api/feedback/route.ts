@@ -13,9 +13,16 @@ export async function POST(request: Request) {
     if (!feedback || typeof feedback !== "string" || !feedback.trim()) {
       return NextResponse.json({ success: false, message: "Feedback content is required" }, { status: 400 });
     }
-    if (!url || typeof url !== "string") {
-      return NextResponse.json({ success: false, message: "Page URL is required" }, { status: 400 });
+    const cleanFeedback = feedback.trim();
+    if (cleanFeedback.length > 2000) {
+      return NextResponse.json({ success: false, message: "Feedback is too long (max 2000 characters)." }, { status: 400 });
     }
+    if (!url || typeof url !== "string" || url.length > 500) {
+      return NextResponse.json({ success: false, message: "Valid page URL is required" }, { status: 400 });
+    }
+    const cleanEmail = typeof email === "string" && email.trim() ? email.trim().slice(0, 254) : null;
+    const cleanRating =
+      typeof rating === "number" && Number.isFinite(rating) && rating >= 1 && rating <= 5 ? rating : null;
 
     if (!supabase) {
       console.error("❌ Supabase is not configured.");
@@ -28,21 +35,21 @@ export async function POST(request: Request) {
     const { data, error } = await supabase
       .from("feedbacks")
       .insert({
-        feedback: feedback.trim(),
+        feedback: cleanFeedback,
         url,
-        email: email || null,
-        rating: typeof rating === 'number' ? rating : null
+        email: cleanEmail,
+        rating: cleanRating,
       })
       .select();
 
     if (error) {
       console.error("❌ Failed to insert feedback in Supabase:", error.message);
-      return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+      return NextResponse.json({ success: false, message: "Failed to record feedback." }, { status: 500 });
     }
 
     if (!data || data.length === 0) {
       console.error("❌ Supabase insert returned no data. Check RLS policies.");
-      return NextResponse.json({ success: false, message: "Insert rejected by database policies (RLS)." }, { status: 500 });
+      return NextResponse.json({ success: false, message: "Failed to record feedback." }, { status: 500 });
     }
 
     return NextResponse.json({

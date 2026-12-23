@@ -61,7 +61,7 @@ export async function GET() {
 
     if (error) {
       console.error("❌ Failed to fetch user progress from Supabase:", error.message);
-      return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+      return NextResponse.json({ success: false, message: "Failed to retrieve progress." }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -91,8 +91,11 @@ export async function POST(request: Request) {
 
     const { progress } = await request.json();
 
-    if (!progress || typeof progress !== "object") {
+    if (!progress || typeof progress !== "object" || Array.isArray(progress)) {
       return NextResponse.json({ success: false, message: "Invalid progress map payload" }, { status: 400 });
+    }
+    if (JSON.stringify(progress).length > 256 * 1024) {
+      return NextResponse.json({ success: false, message: "Progress payload too large" }, { status: 413 });
     }
 
     const { data: existingData, error: fetchError } = await supabase
@@ -103,12 +106,15 @@ export async function POST(request: Request) {
 
     if (fetchError) {
       console.error("❌ Failed to fetch existing user progress in Supabase:", fetchError.message);
-      return NextResponse.json({ success: false, message: fetchError.message }, { status: 500 });
+      return NextResponse.json({ success: false, message: "Failed to sync progress." }, { status: 500 });
     }
 
     const existingProgress = existingData?.progress || {};
     const prevStats = computeUserStatsFromProgress(existingProgress);
     const mergedProgress = { ...existingProgress, ...progress };
+    if (JSON.stringify(mergedProgress).length > 512 * 1024) {
+      return NextResponse.json({ success: false, message: "Stored progress limit exceeded" }, { status: 413 });
+    }
     const userStats = computeUserStatsFromProgress(mergedProgress);
 
     const { error } = await supabase
@@ -122,7 +128,7 @@ export async function POST(request: Request) {
 
     if (error) {
       console.error("❌ Failed to update user progress in Supabase:", error.message);
-      return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+      return NextResponse.json({ success: false, message: "Failed to sync progress." }, { status: 500 });
     }
 
     // Only revalidate the static profile when solved counts actually change (skip timer-only syncs).

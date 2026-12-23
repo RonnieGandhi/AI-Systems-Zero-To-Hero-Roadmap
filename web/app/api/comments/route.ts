@@ -134,12 +134,16 @@ export async function POST(request: Request) {
 
     const { url, content, parent_id } = await request.json();
 
-    if (!url || typeof url !== "string") {
-      return NextResponse.json({ success: false, message: "Article URL is required" }, { status: 400 });
+    if (!url || typeof url !== "string" || url.length > 500 || !url.startsWith("/")) {
+      return NextResponse.json({ success: false, message: "Valid article URL is required" }, { status: 400 });
     }
 
     if (!content || typeof content !== "string" || !content.trim()) {
       return NextResponse.json({ success: false, message: "Comment content is required" }, { status: 400 });
+    }
+    const cleanContent = content.trim();
+    if (cleanContent.length > 2000) {
+      return NextResponse.json({ success: false, message: "Comment is too long (max 2000 characters)." }, { status: 400 });
     }
 
     const { data, error } = await supabase
@@ -147,8 +151,8 @@ export async function POST(request: Request) {
       .insert({
         article_url: url,
         user_id: userId,
-        content: content.trim(),
-        parent_id: parent_id || null,
+        content: cleanContent,
+        parent_id: typeof parent_id === "string" && parent_id ? parent_id : null,
       })
       .select(`
         id,

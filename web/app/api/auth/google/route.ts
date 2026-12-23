@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { OAuth2Client } from "google-auth-library";
 import { createClient } from "@supabase/supabase-js";
-import { createHmac, createHash } from "crypto";
+import { createHmac, createHash, randomBytes } from "crypto";
 
 function signSession(userId: string): string {
   const secret = process.env.SESSION_SECRET;
@@ -48,9 +48,9 @@ export async function POST(request: Request) {
 
       const payload = ticket.getPayload();
 
-      if (!payload) {
+      if (!payload || payload.email_verified === false) {
         return NextResponse.json(
-          { success: false, message: "Failed to parse Google ID token payload." },
+          { success: false, message: "Google account email must be verified." },
           { status: 400 }
         );
       }
@@ -115,7 +115,7 @@ export async function POST(request: Request) {
               .maybeSingle();
 
             if (collisionUser) {
-              const randomSalt = Math.random().toString(36).slice(2, 6);
+              const randomSalt = randomBytes(3).toString("hex");
               candidateUsername = `${candidateUsername.slice(0, 15)}_${randomSalt}`;
             }
 
@@ -164,7 +164,6 @@ export async function POST(request: Request) {
       return response;
     } catch (verifyError: unknown) {
       console.error("Google ID token verification failed:", verifyError);
-      const errorMsg = verifyError instanceof Error ? verifyError.message : String(verifyError);
 
       // Support simulated offline development bypass
       if (credential === "mock-google-token-hld-prep" && process.env.NODE_ENV !== "production") {
@@ -191,15 +190,14 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json(
-        { success: false, message: "Invalid Google ID token.", error: errorMsg },
+        { success: false, message: "Invalid Google ID token." },
         { status: 401 }
       );
     }
   } catch (err: unknown) {
     console.error("API error inside /api/auth/google Route Handler:", err);
-    const errorMsg = err instanceof Error ? err.message : String(err);
     return NextResponse.json(
-      { success: false, message: "Server error during authentication.", error: errorMsg },
+      { success: false, message: "Server error during authentication." },
       { status: 500 }
     );
   }

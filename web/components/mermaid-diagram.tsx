@@ -14,6 +14,7 @@ async function renderChart(chart: string): Promise<string> {
   if (!mermaidInitialised) {
     mermaid.initialize({
       startOnLoad: false,
+      securityLevel: "strict",
       theme: "dark",
       flowchart: {
         nodeSpacing: 60,

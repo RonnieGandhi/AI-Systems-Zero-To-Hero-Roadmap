@@ -10,7 +10,7 @@ export function StructuredData({ data }: StructuredDataProps) {
     <Script
       id="structured-data-ld-json"
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }}
     />
   );
 }

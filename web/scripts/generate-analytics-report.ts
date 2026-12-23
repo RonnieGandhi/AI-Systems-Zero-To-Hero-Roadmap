@@ -46,6 +46,57 @@ interface DailyRow {
   gaPageViews?: number;
   gaEngagementRate?: number;
   gaAvgSessionSec?: number;
+  gscClicks?: number;
+  gscImpressions?: number;
+  gscCtrPct?: number;
+  gscPosition?: number;
+}
+
+interface GscReport {
+  enabled: boolean;
+  siteUrl?: string;
+  reason?: string;
+  totals?: {
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  };
+  daily: Array<{
+    date: string;
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  }>;
+  topQueries: Array<{
+    query: string;
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  }>;
+  topPages: Array<{
+    page: string;
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  }>;
+  countries: Array<{
+    country: string;
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  }>;
+  devices: Array<{
+    device: string;
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  }>;
 }
 
 interface Ga4Report {
@@ -154,14 +205,17 @@ function base64Url(input: Buffer | string): string {
     .replace(/=+$/g, "");
 }
 
-async function getGa4AccessToken(sa: { client_email: string; private_key: string; token_uri?: string }): Promise<string> {
+async function getGoogleAccessToken(
+  sa: { client_email: string; private_key: string; token_uri?: string },
+  scope: string
+): Promise<string> {
   const tokenUri = sa.token_uri || "https://oauth2.googleapis.com/token";
   const now = Math.floor(Date.now() / 1000);
   const header = base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const claim = base64Url(
     JSON.stringify({
       iss: sa.client_email,
-      scope: "https://www.googleapis.com/auth/analytics.readonly",
+      scope,
       aud: tokenUri,
       iat: now,
       exp: now + 3600,
@@ -182,11 +236,15 @@ async function getGa4AccessToken(sa: { client_email: string; private_key: string
     }),
   });
   if (!res.ok) {
-    throw new Error(`GA4 OAuth token exchange failed: HTTP ${res.status}`);
+    throw new Error(`Google OAuth token exchange failed: HTTP ${res.status}`);
   }
   const json = (await res.json()) as { access_token?: string };
-  if (!json.access_token) throw new Error("GA4 OAuth response missing access_token");
+  if (!json.access_token) throw new Error("Google OAuth response missing access_token");
   return json.access_token;
+}
+
+async function getGa4AccessToken(sa: { client_email: string; private_key: string; token_uri?: string }): Promise<string> {
+  return getGoogleAccessToken(sa, "https://www.googleapis.com/auth/analytics.readonly");
 }
 
 async function ga4RunReport(
@@ -361,6 +419,132 @@ async function fetchGa4Report(env: Record<string, string>, days: number): Promis
     return {
       ...empty,
       reason: `GA4 fetch failed: ${(err as Error).message}`,
+    };
+  }
+}
+
+// ── Optional Google Search Console API client (reuses GA4_SERVICE_ACCOUNT_JSON) ──
+async function gscQuery(
+  siteUrl: string,
+  accessToken: string,
+  body: Record<string, unknown>
+): Promise<any> {
+  const res = await fetch(
+    `https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    }
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`GSC query failed (${siteUrl}): HTTP ${res.status} ${text.slice(0, 200)}`);
+  }
+  return res.json();
+}
+
+async function fetchGscReport(env: Record<string, string>, days: number): Promise<GscReport> {
+  const empty: GscReport = {
+    enabled: false,
+    daily: [],
+    topQueries: [],
+    topPages: [],
+    countries: [],
+    devices: [],
+  };
+
+  const rawSa = env["GA4_SERVICE_ACCOUNT_JSON"];
+  if (!rawSa) {
+    return {
+      ...empty,
+      reason:
+        "Service account secret (GA4_SERVICE_ACCOUNT_JSON) not configured. Add it (plus enable Search Console API and grant Restricted access in GSC) to include search queries, impressions, CTR, and positions.",
+    };
+  }
+
+  try {
+    const sa = JSON.parse(rawSa);
+    const token = await getGoogleAccessToken(sa, "https://www.googleapis.com/auth/webmasters.readonly");
+    // GSC data lags ~2 days behind today
+    const endDate = toYmd(Date.now());
+    const startDate = toYmd(Date.now() - (days - 1) * DAY_MS);
+
+    const candidates = [
+      ...(env["GSC_SITE_URL"] ? [env["GSC_SITE_URL"]] : []),
+      "sc-domain:thedesignround.com",
+      "https://thedesignround.com/",
+    ].filter((v, idx, arr) => arr.indexOf(v) === idx);
+
+    let siteUrl = "";
+    let totalsRes: any = null;
+    let lastErr: Error | null = null;
+    for (const candidate of candidates) {
+      try {
+        totalsRes = await gscQuery(candidate, token, { startDate, endDate, dataState: "all" });
+        siteUrl = candidate;
+        break;
+      } catch (e) {
+        lastErr = e as Error;
+      }
+    }
+    if (!siteUrl || !totalsRes) {
+      throw lastErr || new Error("No accessible GSC property found.");
+    }
+
+    const [dailyRes, queriesRes, pagesRes, countriesRes, devicesRes] = await Promise.all([
+      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["date"], rowLimit: 500, dataState: "all" }),
+      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["query"], rowLimit: 50, dataState: "all" }),
+      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["page"], rowLimit: 50, dataState: "all" }),
+      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["country"], rowLimit: 20, dataState: "all" }),
+      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["device"], rowLimit: 5, dataState: "all" }),
+    ]);
+
+    const fmtMetrics = (r: any) => ({
+      clicks: Math.round(Number(r?.clicks || 0)),
+      impressions: Math.round(Number(r?.impressions || 0)),
+      ctrPct: Number((Number(r?.ctr || 0) * 100).toFixed(1)),
+      position: Number(Number(r?.position || 0).toFixed(1)),
+    });
+
+    const tRow = totalsRes.rows?.[0];
+    const daily = (dailyRes.rows || [])
+      .map((r: any) => ({ date: String(r.keys?.[0] || ""), ...fmtMetrics(r) }))
+      .sort((a: any, b: any) => a.date.localeCompare(b.date));
+    const topQueries = (queriesRes.rows || [])
+      .map((r: any) => ({ query: String(r.keys?.[0] || ""), ...fmtMetrics(r) }))
+      .sort((a: any, b: any) => b.clicks - a.clicks || b.impressions - a.impressions)
+      .slice(0, 25);
+    const topPages = (pagesRes.rows || [])
+      .map((r: any) => ({ page: String(r.keys?.[0] || ""), ...fmtMetrics(r) }))
+      .sort((a: any, b: any) => b.impressions - a.impressions || b.clicks - a.clicks)
+      .slice(0, 25);
+    const countries = (countriesRes.rows || [])
+      .map((r: any) => ({ country: String(r.keys?.[0] || "").toUpperCase(), ...fmtMetrics(r) }))
+      .sort((a: any, b: any) => b.impressions - a.impressions || b.clicks - a.clicks)
+      .slice(0, 15);
+    const devices = (devicesRes.rows || [])
+      .map((r: any) => ({ device: String(r.keys?.[0] || ""), ...fmtMetrics(r) }))
+      .sort((a: any, b: any) => b.clicks - a.clicks || b.impressions - a.impressions);
+
+    return {
+      enabled: true,
+      siteUrl,
+      totals: fmtMetrics(tRow),
+      daily,
+      topQueries,
+      topPages,
+      countries,
+      devices,
+    };
+  } catch (err) {
+    console.warn("⚠️ GSC fetch skipped due to error:", (err as Error).message);
+    return {
+      ...empty,
+      reason: `GSC fetch failed: ${(err as Error).message}`,
     };
   }
 }
@@ -679,6 +863,20 @@ async function main() {
     }
   }
 
+  // 5. Optional Google Search Console report (queries, impressions, CTR, positions)
+  const gsc = await fetchGscReport(env, days);
+  if (gsc.enabled) {
+    for (const s of gsc.daily) {
+      const row = dailyMap.get(s.date);
+      if (row) {
+        row.gscClicks = s.clicks;
+        row.gscImpressions = s.impressions;
+        row.gscCtrPct = s.ctrPct;
+        row.gscPosition = s.position;
+      }
+    }
+  }
+
   const dailyRows = [...dailyMap.values()];
   const topContent = [...contentCounts.values()].sort((a, b) => b.count - a.count || b.totalMin - a.totalMin);
   const topByCategory = (catLabel: string) => topContent.filter((c) => c.category === catLabel).slice(0, 15);
@@ -795,6 +993,7 @@ async function main() {
       feedback: String(f.feedback || "").slice(0, 240),
     })),
     ga4,
+    gsc,
   };
   fs.writeFileSync(path.join(outDir, "metrics.json"), JSON.stringify(metricsPayload, null, 2));
 
@@ -814,6 +1013,10 @@ async function main() {
     "ga_page_views",
     "ga_engagement_rate_pct",
     "ga_avg_session_sec",
+    "gsc_clicks",
+    "gsc_impressions",
+    "gsc_ctr_pct",
+    "gsc_position",
   ];
   const dailyCsv = [
     dailyHeaders.join(","),
@@ -833,6 +1036,10 @@ async function main() {
         r.gaPageViews ?? "",
         r.gaEngagementRate ?? "",
         r.gaAvgSessionSec ?? "",
+        r.gscClicks ?? "",
+        r.gscImpressions ?? "",
+        r.gscCtrPct ?? "",
+        r.gscPosition ?? "",
       ]
         .map(csvCell)
         .join(",")
@@ -846,6 +1053,15 @@ async function main() {
     ...topContent.map((c) => [c.category, c.title, c.href, c.count, c.totalMin].map(csvCell).join(",")),
   ].join("\n") + "\n";
   fs.writeFileSync(path.join(outDir, "top-content.csv"), topCsv);
+
+  // ── Optional Artifact: gsc-queries.csv ──
+  if (gsc.enabled && gsc.topQueries.length > 0) {
+    const gscCsv = [
+      "query,clicks,impressions,ctr_pct,position",
+      ...gsc.topQueries.map((q) => [q.query, q.clicks, q.impressions, q.ctrPct, q.position].map(csvCell).join(",")),
+    ].join("\n") + "\n";
+    fs.writeFileSync(path.join(outDir, "gsc-queries.csv"), gscCsv);
+  }
 
   // ── Artifact 4: summary.md (also appended to GITHUB_STEP_SUMMARY) ──
   const summaryLines = [
@@ -876,6 +1092,29 @@ async function main() {
           `| Page views | **${ga4.totals.pageViews}** |`,
         ].join("\n")
       : `_${ga4.reason}_`,
+    "",
+    "## Google Search Console (Organic Search)",
+    gsc.enabled && gsc.totals
+      ? [
+          `| Metric (last ${days}d) | Value |`,
+          "|---|---:|",
+          `| Clicks | **${gsc.totals.clicks}** |`,
+          `| Impressions | **${gsc.totals.impressions}** |`,
+          `| Avg CTR | ${gsc.totals.ctrPct}% |`,
+          `| Avg Position | ${gsc.totals.position} |`,
+          "",
+          ...(gsc.topQueries.length > 0
+            ? [
+                "### Top 10 Queries",
+                "| Query | Clicks | Impressions | CTR | Position |",
+                "|---|---:|---:|---:|---:|",
+                ...gsc.topQueries
+                  .slice(0, 10)
+                  .map((q) => `| ${q.query} | ${q.clicks} | ${q.impressions} | ${q.ctrPct}% | ${q.position} |`),
+              ]
+            : []),
+        ].join("\n")
+      : `_${gsc.reason}_`,
     "",
     `## Monthly Trend (Last ${days} Days)`,
     "| Month | Days | Signups | Active Solvers | Completions | HLD / LLD / Core / Pat |",
@@ -920,6 +1159,16 @@ async function main() {
         { name: "Page Views", color: "#22c55e", values: ga4.daily.map((g) => g.pageViews) },
       ])
     : `<div class="card notice"><h3>Google Analytics (Non-logged-in + Full Site)</h3><p>${escapeHtml(ga4.reason)}</p></div>`;
+  const gscChart = gsc.enabled
+    ? `<div class="grid2">
+        ${renderSvgLineChart("GSC Daily Impressions", gsc.daily.map((s) => s.date), [
+          { name: "Impressions", color: "#a78bfa", values: gsc.daily.map((s) => s.impressions) },
+        ])}
+        ${renderSvgLineChart("GSC Daily Clicks", gsc.daily.map((s) => s.date), [
+          { name: "Clicks", color: "#38bdf8", values: gsc.daily.map((s) => s.clicks) },
+        ])}
+      </div>`
+    : `<div class="card notice"><h3>Google Search Console (Queries, Impressions, CTR, Position)</h3><p>${escapeHtml(gsc.reason)}</p></div>`;
 
   const html = `<!doctype html>
 <html lang="en">
@@ -981,6 +1230,7 @@ async function main() {
   ${signupsChart}
   ${completionsChart}
   ${gaChart}
+  ${gscChart}
   <div class="grid2">
     <div class="card table-wrap">
       <h3>Monthly Rollup</h3>
@@ -1042,6 +1292,24 @@ async function main() {
       : ""
   }
 
+  ${
+    gsc.enabled
+      ? `<h2>Google Search Console Breakdown (Last ${days} Days)</h2>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Search Clicks</div><div class="val accent">${gsc.totals?.clicks ?? 0}</div></div>
+    <div class="kpi"><div class="lbl">Impressions</div><div class="val">${gsc.totals?.impressions ?? 0}</div></div>
+    <div class="kpi"><div class="lbl">Average CTR</div><div class="val">${gsc.totals?.ctrPct ?? 0}%</div></div>
+    <div class="kpi"><div class="lbl">Average Position</div><div class="val">${gsc.totals?.position ?? 0}</div></div>
+  </div>
+  <div class="grid2">
+    <div class="card table-wrap"><h3>Top Queries</h3><table><thead><tr><th>Query</th><th>Clicks</th><th>Imp.</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.topQueries.map((q) => `<tr><td>${escapeHtml(q.query)}</td><td>${q.clicks}</td><td>${q.impressions}</td><td>${q.ctrPct}%</td><td>${q.position}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card table-wrap"><h3>Top Pages (by Impressions)</h3><table><thead><tr><th>Page</th><th>Imp.</th><th>Clicks</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.topPages.map((p) => `<tr><td>${escapeHtml(p.page.replace(/^https?:\/\/[^/]+/, "") || "/")}</td><td>${p.impressions}</td><td>${p.clicks}</td><td>${p.ctrPct}%</td><td>${p.position}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card table-wrap"><h3>Countries (by Impressions)</h3><table><thead><tr><th>Country</th><th>Imp.</th><th>Clicks</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.countries.map((c) => `<tr><td>${escapeHtml(c.country)}</td><td>${c.impressions}</td><td>${c.clicks}</td><td>${c.ctrPct}%</td><td>${c.position}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card table-wrap"><h3>Devices</h3><table><thead><tr><th>Device</th><th>Clicks</th><th>Imp.</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.devices.map((d) => `<tr><td>${escapeHtml(d.device)}</td><td>${d.clicks}</td><td>${d.impressions}</td><td>${d.ctrPct}%</td><td>${d.position}</td></tr>`).join("")}</tbody></table></div>
+  </div>`
+      : ""
+  }
+
   <h2>Recent Real Completions</h2>
   <div class="card table-wrap">
     <table>
@@ -1091,6 +1359,10 @@ async function main() {
   console.log(`   - daily-trends.csv (daily time series for Sheets/Excel)`);
   console.log(`   - top-content.csv  (ranked content completions)`);
   console.log(`   - GA4 enabled:     ${ga4.enabled}${ga4.reason ? ` (${ga4.reason})` : ""}`);
+  console.log(`   - GSC enabled:     ${gsc.enabled}${gsc.siteUrl ? ` (${gsc.siteUrl})` : gsc.reason ? ` (${gsc.reason})` : ""}`);
+  if (gsc.enabled && gsc.topQueries.length > 0) {
+    console.log(`   - gsc-queries.csv  (top Google Search Console queries)`);
+  }
 }
 
 main().catch((err) => {

@@ -4,11 +4,11 @@ const isDev = process.env.NODE_ENV !== "production";
 
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://www.googletagmanager.com https://accounts.google.com https://va.vercel-scripts.com https://cdn.jsdelivr.net`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://www.googletagmanager.com https://accounts.google.com https://cdn.jsdelivr.net`,
   "style-src 'self' 'unsafe-inline' https://accounts.google.com https://fonts.googleapis.com https://cdn.jsdelivr.net",
   "img-src 'self' blob: data: https:",
   "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
-  "connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com https://www.googletagmanager.com https://accounts.google.com https://oauth2.googleapis.com https://vitals.vercel-insights.com https://cdn.jsdelivr.net",
+  "connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com https://www.googletagmanager.com https://accounts.google.com https://oauth2.googleapis.com https://cdn.jsdelivr.net",
   "frame-src 'self' https://accounts.google.com",
   "worker-src 'self' blob:",
   "object-src 'none'",

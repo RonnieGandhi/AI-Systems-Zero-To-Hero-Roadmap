@@ -8,7 +8,7 @@ const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
-export const revalidate = 300; // Cache for 5 minutes to reduce ISR churn and origin transfer
+export const revalidate = 1800; // Cache for 30 minutes to reduce ISR churn and origin transfer
 
 function toLeaderboardUser(user: {
   id: string;

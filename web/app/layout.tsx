@@ -5,7 +5,6 @@ import { GoogleAnalytics } from "@/components/google-analytics";
 import { GoogleOneTap } from "@/components/google-one-tap";
 import { SyncNudgeModal } from "@/components/sync-nudge-modal";
 import { StudyOnboardingWizard } from "@/components/study-onboarding-wizard";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 
@@ -100,7 +99,6 @@ export default function RootLayout({
         <StudyOnboardingWizard />
         <ReadingDepthToastContainer />
         {children}
-        <SpeedInsights />
       </body>
     </html>
   );

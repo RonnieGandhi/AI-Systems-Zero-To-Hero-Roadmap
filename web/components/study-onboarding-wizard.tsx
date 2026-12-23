@@ -40,12 +40,7 @@ export function StudyOnboardingWizard() {
     let timer: number | undefined;
     if (!existing?.completed) {
       const path = window.location.pathname;
-      const isRelevant =
-        path === "/" ||
-        path === "/prep-plan" ||
-        path.startsWith("/system-design/") ||
-        path.startsWith("/sheets/");
-      if (isRelevant) {
+      if (path === "/") {
         timer = window.setTimeout(() => setOpen(true), 20000);
       }
     }

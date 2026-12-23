@@ -8,6 +8,8 @@ type Props = {
   params: Promise<{ tag: string }>;
 };
 
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return getTags().map((tag) => ({ tag: tag.key }));
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import { createHmac, timingSafeEqual } from "crypto";
 import { computeUserStatsFromProgress } from "@/lib/progress-utils";
@@ -96,7 +97,7 @@ export async function POST(request: Request) {
 
     const { data: existingData, error: fetchError } = await supabase
       .from("users")
-      .select("progress")
+      .select("progress, username")
       .eq("id", userId)
       .single();
 
@@ -106,6 +107,7 @@ export async function POST(request: Request) {
     }
 
     const existingProgress = existingData?.progress || {};
+    const prevStats = computeUserStatsFromProgress(existingProgress);
     const mergedProgress = { ...existingProgress, ...progress };
     const userStats = computeUserStatsFromProgress(mergedProgress);
 
@@ -121,6 +123,16 @@ export async function POST(request: Request) {
     if (error) {
       console.error("❌ Failed to update user progress in Supabase:", error.message);
       return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+    }
+
+    // Only revalidate the static profile when solved counts actually change (skip timer-only syncs).
+    if (
+      existingData?.username &&
+      (prevStats.totalSolved !== userStats.totalSolved ||
+        prevStats.sysDesignSolved !== userStats.sysDesignSolved ||
+        prevStats.mcSolved !== userStats.mcSolved)
+    ) {
+      revalidatePath(`/profile/${existingData.username}`);
     }
 
     return NextResponse.json({

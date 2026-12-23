@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import { createHmac, timingSafeEqual } from "crypto";
 import { computeUserStatsFromProgress } from "@/lib/progress-utils";
@@ -78,6 +79,12 @@ export async function PUT(request: Request) {
       return NextResponse.json({ success: false, message: "Database error" }, { status: 500 });
     }
 
+    const { data: currentUserRow } = await supabase
+      .from("users")
+      .select("username")
+      .eq("id", userId)
+      .single();
+
     const { error: updateError } = await supabase
       .from("users")
       .update({ username: lowerUsername })
@@ -87,6 +94,11 @@ export async function PUT(request: Request) {
       console.error("Supabase error updating username:", updateError.message);
       return NextResponse.json({ success: false, message: "Failed to update username" }, { status: 500 });
     }
+
+    if (currentUserRow?.username && currentUserRow.username !== lowerUsername) {
+      revalidatePath(`/profile/${currentUserRow.username}`);
+    }
+    revalidatePath(`/profile/${lowerUsername}`);
 
     return NextResponse.json({ success: true, message: "Username updated successfully", username: lowerUsername });
   } catch (err: unknown) {

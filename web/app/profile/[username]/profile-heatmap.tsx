@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BooleanMap } from "@/components/explorer/local-state";
-import { getProgressTimestamp } from "@/lib/progress-utils";
 
 interface ProfileHeatmapProps {
-  progressMap: BooleanMap;
+  timestamps: number[];
 }
 
 const getLocalYMD = (d: Date) => {
@@ -15,23 +13,22 @@ const getLocalYMD = (d: Date) => {
   return `${y}-${m}-${day}`;
 };
 
-export function ProfileHeatmap({ progressMap }: ProfileHeatmapProps) {
+export function ProfileHeatmap({ timestamps }: ProfileHeatmapProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Aggregate data by date
+  // Aggregate data by date (in the visitor's local timezone)
   const countsByDate = useMemo(() => {
     const counts: Record<string, number> = {};
 
-    Object.values(progressMap).forEach((val) => {
-      const ts = getProgressTimestamp(val);
+    for (const ts of timestamps) {
       if (ts) {
         const dateStr = getLocalYMD(new Date(ts)); // YYYY-MM-DD locally
         counts[dateStr] = (counts[dateStr] || 0) + 1;
       }
-    });
+    }
 
     return counts;
-  }, [progressMap]);
+  }, [timestamps]);
 
   // Generate rolling last 12 months (aligned to Sunday start, handles leap years & Dec->Jan rollover)
   const calendarData = useMemo(() => {

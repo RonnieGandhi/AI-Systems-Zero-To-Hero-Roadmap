@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { unstable_noStore as noStore } from "next/cache";
@@ -21,8 +22,38 @@ const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
-// Revalidate this page every 24 hours (86400 seconds) to cache at the Edge in Production
-export const revalidate = 86400;
+// Cache indefinitely at the Edge; invalidated on demand via revalidatePath when progress or username changes.
+export const revalidate = false;
+export const dynamicParams = true;
+
+// Pre-render active/top profiles at build time to eliminate cold SSR hits from crawlers.
+export async function generateStaticParams() {
+  if (!supabase) return [];
+  try {
+    const { data } = await supabase
+      .from("users")
+      .select("username")
+      .not("username", "is", null)
+      .order("xp_score", { ascending: false, nullsFirst: false })
+      .limit(500);
+
+    return (data || [])
+      .filter((u): u is { username: string } => typeof u.username === "string" && u.username.length > 0)
+      .map((u) => ({ username: u.username }));
+  } catch {
+    return [];
+  }
+}
+
+const getProfileUser = cache(async (username: string) => {
+  if (!supabase) return null;
+  const { data } = await supabase
+    .from("users")
+    .select("id, name, username, image_url, progress, created_at")
+    .eq("username", username)
+    .single();
+  return data;
+});
 
 interface ProfileProps {
   params: Promise<{ username: string }>;
@@ -32,11 +63,7 @@ export async function generateMetadata({ params }: ProfileProps): Promise<Metada
   const { username } = await params;
   if (!supabase) return { title: "Profile not found" };
 
-  const { data: user } = await supabase
-    .from("users")
-    .select("name, username")
-    .eq("username", username)
-    .single();
+  const user = await getProfileUser(username);
 
   if (!user) return { title: "Profile not found" };
 
@@ -64,26 +91,32 @@ export default async function ProfilePage({ params }: ProfileProps) {
     );
   }
 
-  // 1. Fetch user data
-  const { data: user } = await supabase
-    .from("users")
-    .select("id, name, username, image_url, progress, created_at")
-    .eq("username", username)
-    .single();
+  // 1. Fetch user data (shared with generateMetadata via React cache)
+  const user = await getProfileUser(username);
 
   if (!user) {
     notFound();
   }
 
+  const publicUser = {
+    id: user.id,
+    name: user.name,
+    username: user.username,
+    image_url: user.image_url,
+    created_at: user.created_at,
+  };
+
   // 2. Parse progress and stats
   const rawProgress = user.progress || {};
   const stats = computeUserStatsFromProgress(rawProgress);
 
-  const flatProgress: Record<string, any> = {};
+  const activityTimestamps: number[] = [];
   Object.entries(rawProgress).forEach(([key, subMap]) => {
     if (key.endsWith("-progress") && typeof subMap === "object" && subMap !== null) {
-      Object.entries(subMap).forEach(([id, val]) => {
-        if (val) flatProgress[id] = val;
+      Object.values(subMap).forEach((val) => {
+        if (!val) return;
+        const ts = getProgressTimestamp(val as any);
+        if (ts) activityTimestamps.push(ts);
       });
     }
   });
@@ -164,7 +197,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
 
           {/* Header Section */}
           <ProfileHeader
-            user={user}
+            user={publicUser}
             tier={stats.badge}
           />
 
@@ -214,7 +247,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
               Activity Graph
             </h2>
             <div className="mt-2 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl p-6 w-full max-w-full">
-              <ProfileHeatmap progressMap={flatProgress} />
+              <ProfileHeatmap timestamps={activityTimestamps} />
             </div>
           </div>
 

@@ -35,7 +35,7 @@ export async function generateStaticParams() {
       .select("username")
       .not("username", "is", null)
       .order("xp_score", { ascending: false, nullsFirst: false })
-      .limit(500);
+      .limit(50);
 
     return (data || [])
       .filter((u): u is { username: string } => typeof u.username === "string" && u.username.length > 0)

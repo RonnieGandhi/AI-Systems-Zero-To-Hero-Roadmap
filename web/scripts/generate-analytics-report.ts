@@ -97,6 +97,35 @@ interface GscReport {
     ctrPct: number;
     position: number;
   }>;
+  brandedSplit?: {
+    brandedClicks: number;
+    brandedImpressions: number;
+    nonBrandedClicks: number;
+    nonBrandedImpressions: number;
+  };
+  queryPages: Array<{
+    query: string;
+    page: string;
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  }>;
+  quickWins: Array<{
+    type: "query" | "page";
+    label: string;
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  }>;
+  searchAppearance: Array<{
+    appearance: string;
+    clicks: number;
+    impressions: number;
+    ctrPct: number;
+    position: number;
+  }>;
 }
 
 interface Ga4Report {
@@ -116,6 +145,20 @@ interface Ga4Report {
     pageViews: number;
     activeUsers: number;
     avgEngagementSec: number;
+    engagementRate: number;
+  }>;
+  landingPages: Array<{
+    landingPage: string;
+    sourceMedium: string;
+    sessions: number;
+    activeUsers: number;
+    engagementRate: number;
+  }>;
+  newVsReturning: Array<{
+    segment: string;
+    activeUsers: number;
+    sessions: number;
+    engagementRate: number;
   }>;
   sources: Array<{
     sourceMedium: string;
@@ -127,6 +170,11 @@ interface Ga4Report {
     eventCount: number;
     activeUsers: number;
   }>;
+  topClicks: Array<{
+    label: string;
+    eventCount: number;
+    activeUsers: number;
+  }>;
   devices: Array<{
     device: string;
     sessions: number;
@@ -134,6 +182,18 @@ interface Ga4Report {
   }>;
   countries: Array<{
     country: string;
+    activeUsers: number;
+    sessions: number;
+  }>;
+  cities: Array<{
+    city: string;
+    country: string;
+    activeUsers: number;
+    sessions: number;
+  }>;
+  dailyByCountry: Array<{
+    date: string;
+    countryId: string;
     activeUsers: number;
     sessions: number;
   }>;
@@ -275,10 +335,15 @@ async function fetchGa4Report(env: Record<string, string>, days: number): Promis
     enabled: false,
     daily: [],
     topPages: [],
+    landingPages: [],
+    newVsReturning: [],
     sources: [],
     topEvents: [],
+    topClicks: [],
     devices: [],
     countries: [],
+    cities: [],
+    dailyByCountry: [],
   };
 
   const propertyId = env["GA4_PROPERTY_ID"];
@@ -296,69 +361,131 @@ async function fetchGa4Report(env: Record<string, string>, days: number): Promis
     const token = await getGa4AccessToken(sa);
     const dateRange = [{ startDate: `${days}daysAgo`, endDate: "today" }];
 
-    const [totalsRes, dailyRes, pagesRes, sourcesRes, eventsRes, devicesRes, countriesRes] =
-      await Promise.all([
-        ga4RunReport(propertyId, token, {
-          dateRanges: dateRange,
-          metrics: [
-            { name: "activeUsers" },
-            { name: "newUsers" },
-            { name: "sessions" },
-            { name: "screenPageViews" },
-          ],
-        }),
-        ga4RunReport(propertyId, token, {
-          dateRanges: dateRange,
-          dimensions: [{ name: "date" }],
-          metrics: [
-            { name: "activeUsers" },
-            { name: "newUsers" },
-            { name: "sessions" },
-            { name: "screenPageViews" },
-            { name: "engagementRate" },
-            { name: "averageSessionDuration" },
-          ],
-          orderBys: [{ dimension: { dimensionName: "date" } }],
-        }),
-        ga4RunReport(propertyId, token, {
-          dateRanges: dateRange,
-          dimensions: [{ name: "pagePath" }],
-          metrics: [
-            { name: "screenPageViews" },
-            { name: "activeUsers" },
-            { name: "userEngagementDuration" },
-          ],
-          orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
-          limit: 25,
-        }),
-        ga4RunReport(propertyId, token, {
-          dateRanges: dateRange,
-          dimensions: [{ name: "sessionSourceMedium" }],
-          metrics: [{ name: "sessions" }, { name: "activeUsers" }],
-          orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
-          limit: 15,
-        }),
-        ga4RunReport(propertyId, token, {
-          dateRanges: dateRange,
-          dimensions: [{ name: "eventName" }],
-          metrics: [{ name: "eventCount" }, { name: "activeUsers" }],
-          orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
-          limit: 20,
-        }),
-        ga4RunReport(propertyId, token, {
-          dateRanges: dateRange,
-          dimensions: [{ name: "deviceCategory" }],
-          metrics: [{ name: "sessions" }, { name: "activeUsers" }],
-          orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
-        }),
-        ga4RunReport(propertyId, token, {
-          dateRanges: dateRange,
-          dimensions: [{ name: "country" }],
-          metrics: [{ name: "activeUsers" }, { name: "sessions" }],
-          orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
-          limit: 15,
-        }),
-      ]);
+    const [
+      totalsRes,
+      dailyRes,
+      pagesRes,
+      landingRes,
+      nvrRes,
+      sourcesRes,
+      eventsRes,
+      devicesRes,
+      countriesRes,
+      citiesRes,
+      dailyCountryRes,
+      clicksRes,
+    ] = await Promise.all([
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        metrics: [
+          { name: "activeUsers" },
+          { name: "newUsers" },
+          { name: "sessions" },
+          { name: "screenPageViews" },
+        ],
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "date" }],
+        metrics: [
+          { name: "activeUsers" },
+          { name: "newUsers" },
+          { name: "sessions" },
+          { name: "screenPageViews" },
+          { name: "engagementRate" },
+          { name: "averageSessionDuration" },
+        ],
+        orderBys: [{ dimension: { dimensionName: "date" } }],
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "pagePath" }],
+        metrics: [
+          { name: "screenPageViews" },
+          { name: "activeUsers" },
+          { name: "userEngagementDuration" },
+          { name: "engagementRate" },
+        ],
+        orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
+        limit: 25,
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "landingPage" }, { name: "sessionSourceMedium" }],
+        metrics: [
+          { name: "sessions" },
+          { name: "activeUsers" },
+          { name: "engagementRate" },
+        ],
+        orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
+        limit: 25,
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "newVsReturning" }],
+        metrics: [
+          { name: "activeUsers" },
+          { name: "sessions" },
+          { name: "engagementRate" },
+        ],
+        orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "sessionSourceMedium" }],
+        metrics: [{ name: "sessions" }, { name: "activeUsers" }],
+        orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
+        limit: 15,
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "eventName" }],
+        metrics: [{ name: "eventCount" }, { name: "activeUsers" }],
+        orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
+        limit: 20,
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "deviceCategory" }],
+        metrics: [{ name: "sessions" }, { name: "activeUsers" }],
+        orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "country" }],
+        metrics: [{ name: "activeUsers" }, { name: "sessions" }],
+        orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
+        limit: 15,
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "city" }, { name: "country" }],
+        metrics: [{ name: "activeUsers" }, { name: "sessions" }],
+        orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }],
+        limit: 25,
+      }),
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "date" }, { name: "countryId" }],
+        metrics: [{ name: "activeUsers" }, { name: "sessions" }],
+        orderBys: [{ dimension: { dimensionName: "date" } }],
+        limit: 10000,
+      }),
+      // Best-effort: only succeeds once event_label is registered as an event-scoped custom dimension in GA4
+      ga4RunReport(propertyId, token, {
+        dateRanges: dateRange,
+        dimensions: [{ name: "customEvent:event_label" }],
+        metrics: [{ name: "eventCount" }, { name: "activeUsers" }],
+        dimensionFilter: {
+          filter: {
+            fieldName: "eventName",
+            stringFilter: { matchType: "EXACT", value: "ui_click" },
+          },
+        },
+        orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
+        limit: 25,
+      }).catch(() => null),
+    ]);
 
     const tRow = totalsRes.rows?.[0]?.metricValues || [];
     const num = (v: any) => Number(v?.value || 0);
@@ -391,8 +518,22 @@ async function fetchGa4Report(env: Record<string, string>, days: number): Promis
           pageViews: num(r.metricValues[0]),
           activeUsers: users,
           avgEngagementSec: users > 0 ? Math.round(eng / users) : 0,
+          engagementRate: Number((num(r.metricValues[3]) * 100).toFixed(1)),
         };
       }),
+      landingPages: (landingRes.rows || []).map((r: any) => ({
+        landingPage: String(r.dimensionValues[0].value),
+        sourceMedium: String(r.dimensionValues[1].value),
+        sessions: num(r.metricValues[0]),
+        activeUsers: num(r.metricValues[1]),
+        engagementRate: Number((num(r.metricValues[2]) * 100).toFixed(1)),
+      })),
+      newVsReturning: (nvrRes.rows || []).map((r: any) => ({
+        segment: String(r.dimensionValues[0].value || "(not set)"),
+        activeUsers: num(r.metricValues[0]),
+        sessions: num(r.metricValues[1]),
+        engagementRate: Number((num(r.metricValues[2]) * 100).toFixed(1)),
+      })),
       sources: (sourcesRes.rows || []).map((r: any) => ({
         sourceMedium: String(r.dimensionValues[0].value),
         sessions: num(r.metricValues[0]),
@@ -403,6 +544,13 @@ async function fetchGa4Report(env: Record<string, string>, days: number): Promis
         eventCount: num(r.metricValues[0]),
         activeUsers: num(r.metricValues[1]),
       })),
+      topClicks: (clicksRes?.rows || [])
+        .map((r: any) => ({
+          label: String(r.dimensionValues[0].value || ""),
+          eventCount: num(r.metricValues[0]),
+          activeUsers: num(r.metricValues[1]),
+        }))
+        .filter((c: any) => c.label && c.label !== "(not set)"),
       devices: (devicesRes.rows || []).map((r: any) => ({
         device: String(r.dimensionValues[0].value),
         sessions: num(r.metricValues[0]),
@@ -413,6 +561,25 @@ async function fetchGa4Report(env: Record<string, string>, days: number): Promis
         activeUsers: num(r.metricValues[0]),
         sessions: num(r.metricValues[1]),
       })),
+      cities: (citiesRes.rows || [])
+        .map((r: any) => ({
+          city: String(r.dimensionValues[0].value),
+          country: String(r.dimensionValues[1].value),
+          activeUsers: num(r.metricValues[0]),
+          sessions: num(r.metricValues[1]),
+        }))
+        .filter((c: any) => c.city && c.city !== "(not set)"),
+      dailyByCountry: (dailyCountryRes.rows || [])
+        .map((r: any) => {
+          const d = String(r.dimensionValues[0].value);
+          return {
+            date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`,
+            countryId: String(r.dimensionValues[1].value || "").toUpperCase(),
+            activeUsers: num(r.metricValues[0]),
+            sessions: num(r.metricValues[1]),
+          };
+        })
+        .filter((r: any) => /^[A-Z]{2}$/.test(r.countryId)),
     };
   } catch (err) {
     console.warn("⚠️ GA4 fetch skipped due to error:", (err as Error).message);
@@ -455,6 +622,9 @@ async function fetchGscReport(env: Record<string, string>, days: number): Promis
     topPages: [],
     countries: [],
     devices: [],
+    queryPages: [],
+    quickWins: [],
+    searchAppearance: [],
   };
 
   const rawSa = env["GA4_SERVICE_ACCOUNT_JSON"];
@@ -495,13 +665,16 @@ async function fetchGscReport(env: Record<string, string>, days: number): Promis
       throw lastErr || new Error("No accessible GSC property found.");
     }
 
-    const [dailyRes, queriesRes, pagesRes, countriesRes, devicesRes] = await Promise.all([
-      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["date"], rowLimit: 500, dataState: "all" }),
-      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["query"], rowLimit: 50, dataState: "all" }),
-      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["page"], rowLimit: 50, dataState: "all" }),
-      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["country"], rowLimit: 20, dataState: "all" }),
-      gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["device"], rowLimit: 5, dataState: "all" }),
-    ]);
+    const [dailyRes, queriesRes, pagesRes, countriesRes, devicesRes, queryPagesRes, appearanceRes] =
+      await Promise.all([
+        gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["date"], rowLimit: 500, dataState: "all" }),
+        gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["query"], rowLimit: 500, dataState: "all" }),
+        gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["page"], rowLimit: 100, dataState: "all" }),
+        gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["country"], rowLimit: 20, dataState: "all" }),
+        gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["device"], rowLimit: 5, dataState: "all" }),
+        gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["query", "page"], rowLimit: 100, dataState: "all" }),
+        gscQuery(siteUrl, token, { startDate, endDate, dimensions: ["searchAppearance"], rowLimit: 20, dataState: "all" }).catch(() => null),
+      ]);
 
     const fmtMetrics = (r: any) => ({
       clicks: Math.round(Number(r?.clicks || 0)),
@@ -510,16 +683,38 @@ async function fetchGscReport(env: Record<string, string>, days: number): Promis
       position: Number(Number(r?.position || 0).toFixed(1)),
     });
 
+    const BRANDED_RE = /\b(design\s*round|thedesignround|tdr|arch\s*(25|50|75|all|30|70|100)|maco\s*(0?30|0?60|all))\b/i;
+    const allQueries = (queriesRes.rows || []).map((r: any) => ({
+      query: String(r.keys?.[0] || ""),
+      ...fmtMetrics(r),
+    }));
+    const brandedSplit = allQueries.reduce(
+      (acc: { brandedClicks: number; brandedImpressions: number; nonBrandedClicks: number; nonBrandedImpressions: number }, q: any) => {
+        if (BRANDED_RE.test(q.query)) {
+          acc.brandedClicks += q.clicks;
+          acc.brandedImpressions += q.impressions;
+        } else {
+          acc.nonBrandedClicks += q.clicks;
+          acc.nonBrandedImpressions += q.impressions;
+        }
+        return acc;
+      },
+      { brandedClicks: 0, brandedImpressions: 0, nonBrandedClicks: 0, nonBrandedImpressions: 0 }
+    );
+
+    const allPages = (pagesRes.rows || []).map((r: any) => ({
+      page: String(r.keys?.[0] || ""),
+      ...fmtMetrics(r),
+    }));
+
     const tRow = totalsRes.rows?.[0];
     const daily = (dailyRes.rows || [])
       .map((r: any) => ({ date: String(r.keys?.[0] || ""), ...fmtMetrics(r) }))
       .sort((a: any, b: any) => a.date.localeCompare(b.date));
-    const topQueries = (queriesRes.rows || [])
-      .map((r: any) => ({ query: String(r.keys?.[0] || ""), ...fmtMetrics(r) }))
+    const topQueries = [...allQueries]
       .sort((a: any, b: any) => b.clicks - a.clicks || b.impressions - a.impressions)
       .slice(0, 25);
-    const topPages = (pagesRes.rows || [])
-      .map((r: any) => ({ page: String(r.keys?.[0] || ""), ...fmtMetrics(r) }))
+    const topPages = [...allPages]
       .sort((a: any, b: any) => b.impressions - a.impressions || b.clicks - a.clicks)
       .slice(0, 25);
     const countries = (countriesRes.rows || [])
@@ -529,6 +724,35 @@ async function fetchGscReport(env: Record<string, string>, days: number): Promis
     const devices = (devicesRes.rows || [])
       .map((r: any) => ({ device: String(r.keys?.[0] || ""), ...fmtMetrics(r) }))
       .sort((a: any, b: any) => b.clicks - a.clicks || b.impressions - a.impressions);
+    const queryPages = (queryPagesRes.rows || [])
+      .map((r: any) => ({
+        query: String(r.keys?.[0] || ""),
+        page: String(r.keys?.[1] || ""),
+        ...fmtMetrics(r),
+      }))
+      .sort((a: any, b: any) => b.impressions - a.impressions || b.clicks - a.clicks)
+      .slice(0, 25);
+    const quickWins = [
+      ...allQueries
+        .filter((q: any) => !BRANDED_RE.test(q.query) && q.position >= 8 && q.position <= 25 && q.impressions >= 10)
+        .map((q: any) => ({ type: "query" as const, label: q.query, clicks: q.clicks, impressions: q.impressions, ctrPct: q.ctrPct, position: q.position })),
+      ...allPages
+        .filter((p: any) => p.position >= 8 && p.position <= 45 && p.impressions >= 25)
+        .map((p: any) => ({
+          type: "page" as const,
+          label: p.page.replace(/^https?:\/\/[^/]+/, "") || "/",
+          clicks: p.clicks,
+          impressions: p.impressions,
+          ctrPct: p.ctrPct,
+          position: p.position,
+        })),
+    ]
+      .sort((a, b) => b.impressions - a.impressions)
+      .slice(0, 15);
+    const searchAppearance = (appearanceRes?.rows || []).map((r: any) => ({
+      appearance: String(r.keys?.[0] || ""),
+      ...fmtMetrics(r),
+    }));
 
     return {
       enabled: true,
@@ -539,6 +763,10 @@ async function fetchGscReport(env: Record<string, string>, days: number): Promis
       topPages,
       countries,
       devices,
+      brandedSplit,
+      queryPages,
+      quickWins,
+      searchAppearance,
     };
   } catch (err) {
     console.warn("⚠️ GSC fetch skipped due to error:", (err as Error).message);
@@ -547,6 +775,266 @@ async function fetchGscReport(env: Record<string, string>, days: number): Promis
       reason: `GSC fetch failed: ${(err as Error).message}`,
     };
   }
+}
+
+// ── Offline Playable World-Map Timeline (zero CDN deps) ──
+const COUNTRY_COORDS: Record<string, [number, number, string]> = {
+  IN: [21, 79, "India"], US: [39, -98, "United States"], GB: [54, -2, "United Kingdom"],
+  CA: [56, -106, "Canada"], DE: [51, 10, "Germany"], FR: [46, 2, "France"],
+  SG: [1.3, 103.8, "Singapore"], CN: [35, 104, "China"], HK: [22.3, 114.2, "Hong Kong"],
+  JP: [36, 138, "Japan"], AU: [-25, 133, "Australia"], BR: [-14, -51, "Brazil"],
+  NL: [52.1, 5.3, "Netherlands"], PL: [52, 19, "Poland"], ES: [40, -4, "Spain"],
+  IT: [42, 12.5, "Italy"], SE: [62, 15, "Sweden"], NO: [60, 8.5, "Norway"],
+  FI: [64, 26, "Finland"], DK: [56, 10, "Denmark"], CH: [47, 8, "Switzerland"],
+  IE: [53.4, -8, "Ireland"], RU: [60, 95, "Russia"], UA: [49, 32, "Ukraine"],
+  TR: [39, 35, "Turkey"], AE: [24, 54, "UAE"], IL: [31.5, 34.8, "Israel"],
+  SA: [24, 45, "Saudi Arabia"], KR: [36, 128, "South Korea"], TW: [23.7, 121, "Taiwan"],
+  VN: [16, 106, "Vietnam"], TH: [15, 101, "Thailand"], MY: [4.2, 102, "Malaysia"],
+  ID: [-2, 118, "Indonesia"], PH: [12.9, 122, "Philippines"], PK: [30, 69, "Pakistan"],
+  BD: [24, 90, "Bangladesh"], LK: [7.9, 80.7, "Sri Lanka"], NP: [28.4, 84.1, "Nepal"],
+  NZ: [-41, 174, "New Zealand"], MX: [23, -102, "Mexico"], AR: [-34, -64, "Argentina"],
+  CO: [4, -74, "Colombia"], CL: [-35, -71, "Chile"], PE: [-9, -75, "Peru"],
+  ZA: [-29, 24, "South Africa"], NG: [9, 8, "Nigeria"], EG: [27, 30, "Egypt"],
+  KE: [1, 38, "Kenya"], PT: [39.5, -8, "Portugal"], BE: [50.5, 4.5, "Belgium"],
+  AT: [47.5, 14.5, "Austria"], CZ: [49.8, 15.5, "Czechia"], RO: [46, 25, "Romania"],
+  HU: [47, 19.5, "Hungary"], GR: [39, 22, "Greece"], BG: [42.7, 25.5, "Bulgaria"],
+  SK: [48.7, 19.7, "Slovakia"], HR: [45.1, 15.2, "Croatia"], RS: [44, 21, "Serbia"],
+  QA: [25.3, 51.2, "Qatar"], KW: [29.3, 47.5, "Kuwait"], OM: [21.5, 57, "Oman"],
+MA: [32, -6, "Morocco"], DZ: [28, 2, "Algeria"],
+  GH: [8, -1, "Ghana"], ET: [9, 40, "Ethiopia"], TZ: [-6, 35, "Tanzania"],
+  UZ: [41, 64, "Uzbekistan"], KZ: [48, 67, "Kazakhstan"], GE: [42, 43.5, "Georgia"],
+  AM: [40, 45, "Armenia"], BY: [53.7, 28, "Belarus"], LT: [55.2, 24, "Lithuania"],
+  LV: [56.9, 24.6, "Latvia"], EE: [58.6, 25, "Estonia"], IS: [65, -18, "Iceland"],
+  EC: [-1.8, -78, "Ecuador"], UY: [-33, -56, "Uruguay"], CR: [10, -84, "Costa Rica"],
+  PA: [8.5, -80, "Panama"], DO: [18.7, -70.2, "Dominican Rep."], PR: [18.2, -66.6, "Puerto Rico"],
+  MM: [21, 96, "Myanmar"], KH: [12.6, 105, "Cambodia"], LB: [33.9, 35.8, "Lebanon"],
+  JO: [31, 36, "Jordan"], IQ: [33, 44, "Iraq"], IR: [32, 53, "Iran"],
+  SI: [46.1, 14.8, "Slovenia"], LU: [49.8, 6.1, "Luxembourg"], CY: [35.1, 33.4, "Cyprus"],
+  MT: [35.9, 14.4, "Malta"], TN: [34, 9, "Tunisia"],
+};
+
+function renderWorldMapTimeline(
+  dailyByCountry: Ga4Report["dailyByCountry"],
+  allDates: string[]
+): string {
+  if (!dailyByCountry || dailyByCountry.length === 0) {
+    return `<div class="card notice"><h3>World Map Timeline (Daily Active Users)</h3><p>No country-by-day GA4 data available yet.</p></div>`;
+  }
+  const datesSet = new Set(allDates);
+  for (const r of dailyByCountry) datesSet.add(r.date);
+  const dates = [...datesSet].sort();
+
+  const coordsSubset: Record<string, [number, number, string]> = {};
+  const byDate: Record<string, Array<[string, number, number]>> = {};
+  for (const r of dailyByCountry) {
+    const coord = COUNTRY_COORDS[r.countryId];
+    if (!coord) continue;
+    coordsSubset[r.countryId] = coord;
+    (byDate[r.date] ||= []).push([r.countryId, r.activeUsers, r.sessions]);
+  }
+
+  const payloadJson = JSON.stringify({ dates, coords: coordsSubset, byDate }).replace(/</g, "\\u003c");
+
+  // Simplified offline continent silhouettes (equirectangular 960x460: x=(lon+180)*960/360, y=(90-lat)*460/180)
+  const continents = [
+    // North America
+    "40,95 95,55 190,48 275,70 295,105 268,142 232,162 215,186 240,210 225,222 195,205 162,176 112,145 55,120",
+    // Greenland
+    "318,32 395,22 422,42 392,82 342,92 315,65",
+    // South America
+    "255,212 315,218 352,258 340,308 308,358 292,415 275,402 272,330 245,270 240,235",
+    // Europe
+    "448,132 458,92 492,62 548,58 585,82 572,118 545,134 510,145 480,142",
+    // UK / Ireland
+    "456,88 470,84 472,102 456,104",
+    // Africa
+    "442,160 518,150 568,175 618,215 605,278 575,335 538,370 512,350 495,278 446,232 432,192",
+    // Asia
+    "562,68 680,48 825,62 872,96 845,142 790,175 765,212 720,222 695,235 660,198 618,195 588,162 560,122",
+    // Japan
+    "838,118 852,112 856,138 840,148",
+    // Indonesia / SE Asia islands
+    "732,232 768,236 785,250 742,248",
+    "792,238 822,242 820,256 792,252",
+    // Australia
+    "782,292 845,278 886,312 878,358 828,372 780,342",
+    // New Zealand
+    "910,368 924,362 918,396 904,398",
+  ]
+    .map((pts) => `<polygon points="${pts}" fill="#172235" stroke="#2d3f5a" stroke-width="0.9" />`)
+    .join("");
+
+  return `<div class="card" id="world-map-card">
+    <div class="chart-head">
+      <h3>Interactive World Map Timeline (GA4 Daily Active Users)</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <button type="button" id="map-play-btn" class="map-btn">▶ Play</button>
+        <select id="map-speed" class="map-select" aria-label="Playback speed">
+          <option value="260">1×</option>
+          <option value="130">2×</option>
+          <option value="65">4×</option>
+        </select>
+        <button type="button" id="map-mode-btn" class="map-btn map-btn-alt">Mode: Single Day</button>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;margin:8px 0 12px;font-size:13px;">
+      <strong id="map-date-label" style="min-width:96px;font-variant-numeric:tabular-nums;color:#38bdf8;">—</strong>
+      <input type="range" id="map-slider" min="0" max="${Math.max(0, dates.length - 1)}" value="${Math.max(0, dates.length - 1)}" style="flex:1;accent-color:#f97316;cursor:pointer;" />
+      <span id="map-day-stats" class="muted" style="min-width:155px;text-align:right;font-variant-numeric:tabular-nums;">—</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 220px;gap:14px;align-items:start;" class="map-layout">
+      <div style="position:relative;background:#0b1220;border:1px solid #273244;border-radius:10px;overflow:hidden;">
+        <svg id="world-map-svg" viewBox="0 0 960 460" style="width:100%;height:auto;display:block;" role="img" aria-label="World map user timeline">
+          ${continents}
+          <g id="map-bubbles"></g>
+        </svg>
+        <div id="map-tooltip" style="display:none;position:fixed;z-index:999;pointer-events:none;background:#0f172a;border:1px solid #334155;color:#f1f5f9;padding:6px 10px;border-radius:8px;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.4);"></div>
+      </div>
+      <div style="background:#0b1220;border:1px solid #273244;border-radius:10px;padding:12px;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin-bottom:8px;">Top Countries</div>
+        <div id="map-top-list" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+      </div>
+    </div>
+    <script id="world-map-data" type="application/json">${payloadJson}</script>
+    <script>
+      (function () {
+        var dataEl = document.getElementById("world-map-data");
+        if (!dataEl) return;
+        var DATA = JSON.parse(dataEl.textContent || "{}");
+        var dates = DATA.dates || [];
+        var coords = DATA.coords || {};
+        var byDate = DATA.byDate || {};
+        var bubblesG = document.getElementById("map-bubbles");
+        var slider = document.getElementById("map-slider");
+        var dateLabel = document.getElementById("map-date-label");
+        var dayStats = document.getElementById("map-day-stats");
+        var topList = document.getElementById("map-top-list");
+        var playBtn = document.getElementById("map-play-btn");
+        var speedSel = document.getElementById("map-speed");
+        var modeBtn = document.getElementById("map-mode-btn");
+        var tooltip = document.getElementById("map-tooltip");
+        var SVG_NS = "http://www.w3.org/2000/svg";
+        var cumulative = false;
+        var timer = null;
+
+        function project(lat, lon) {
+          return [((lon + 180) * 960) / 360, ((90 - lat) * 460) / 180];
+        }
+
+        function getSnapshot(idx) {
+          var map = {};
+          var start = cumulative ? 0 : idx;
+          for (var i = start; i <= idx; i++) {
+            var rows = byDate[dates[i]] || [];
+            for (var j = 0; j < rows.length; j++) {
+              var code = rows[j][0];
+              if (!map[code]) map[code] = [0, 0];
+              map[code][0] += rows[j][1];
+              map[code][1] += rows[j][2];
+            }
+          }
+          return map;
+        }
+
+        function render(idx) {
+          if (!dates.length) return;
+          var snap = getSnapshot(idx);
+          var entries = Object.keys(snap).map(function (c) {
+            return { code: c, users: snap[c][0], sessions: snap[c][1], name: (coords[c] && coords[c][2]) || c };
+          }).sort(function (a, b) { return b.users - a.users; });
+
+          var totalUsers = 0, totalSessions = 0, maxUsers = 1;
+          for (var i = 0; i < entries.length; i++) {
+            totalUsers += entries[i].users;
+            totalSessions += entries[i].sessions;
+            if (entries[i].users > maxUsers) maxUsers = entries[i].users;
+          }
+
+          dateLabel.textContent = dates[idx] || "—";
+          dayStats.textContent = totalUsers.toLocaleString() + " u · " + totalSessions.toLocaleString() + " sess";
+
+          while (bubblesG.firstChild) bubblesG.removeChild(bubblesG.firstChild);
+          for (var k = 0; k < entries.length; k++) {
+            var e = entries[k];
+            var coord = coords[e.code];
+            if (!coord) continue;
+            var pt = project(coord[0], coord[1]);
+            var r = Math.max(3.5, Math.min(34, Math.sqrt(e.users / maxUsers) * 32));
+            var circle = document.createElementNS(SVG_NS, "circle");
+            circle.setAttribute("cx", pt[0].toFixed(1));
+            circle.setAttribute("cy", pt[1].toFixed(1));
+            circle.setAttribute("r", r.toFixed(1));
+            circle.setAttribute("fill", k === 0 ? "rgba(249,115,22,0.72)" : "rgba(56,189,248,0.60)");
+            circle.setAttribute("stroke", k === 0 ? "#fdba74" : "#bae6fd");
+            circle.setAttribute("stroke-width", "1.1");
+            circle.style.cursor = "pointer";
+            (function (item) {
+              circle.addEventListener("mousemove", function (ev) {
+                tooltip.style.display = "block";
+                tooltip.style.left = (ev.clientX + 12) + "px";
+                tooltip.style.top = (ev.clientY - 12) + "px";
+                tooltip.textContent = item.name + " · " + item.users.toLocaleString() + " users · " + item.sessions.toLocaleString() + " sess";
+              });
+              circle.addEventListener("mouseleave", function () { tooltip.style.display = "none"; });
+            })(e);
+            bubblesG.appendChild(circle);
+          }
+
+          while (topList.firstChild) topList.removeChild(topList.firstChild);
+          if (entries.length === 0) {
+            var emptyEl = document.createElement("div");
+            emptyEl.className = "muted";
+            emptyEl.textContent = "No activity on this day.";
+            topList.appendChild(emptyEl);
+          } else {
+            entries.slice(0, 6).forEach(function (item) {
+              var row = document.createElement("div");
+              row.style.cssText = "display:flex;justify-content:space-between;gap:6px;";
+              var nameSpan = document.createElement("span");
+              nameSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+              nameSpan.textContent = item.name;
+              var valSpan = document.createElement("span");
+              valSpan.style.cssText = "color:#38bdf8;font-variant-numeric:tabular-nums;";
+              valSpan.textContent = item.users.toLocaleString();
+              row.appendChild(nameSpan);
+              row.appendChild(valSpan);
+              topList.appendChild(row);
+            });
+          }
+        }
+
+        function stop() {
+          if (timer) { clearInterval(timer); timer = null; }
+          playBtn.textContent = "▶ Play";
+        }
+
+        playBtn.addEventListener("click", function () {
+          if (timer) { stop(); return; }
+          var cur = Number(slider.value);
+          if (cur >= dates.length - 1) slider.value = "0";
+          playBtn.textContent = "⏸ Pause";
+          timer = setInterval(function () {
+            var next = Number(slider.value) + 1;
+            if (next >= dates.length) { stop(); return; }
+            slider.value = String(next);
+            render(next);
+          }, Number(speedSel.value));
+        });
+        speedSel.addEventListener("change", function () {
+          if (!timer) return;
+          stop();
+          playBtn.click();
+        });
+        modeBtn.addEventListener("click", function () {
+          cumulative = !cumulative;
+          modeBtn.textContent = cumulative ? "Mode: Cumulative" : "Mode: Single Day";
+          render(Number(slider.value));
+        });
+        slider.addEventListener("input", function () { render(Number(slider.value)); });
+        render(Number(slider.value));
+      })();
+    </script>
+  </div>`;
 }
 
 // ── Inline SVG chart builders (zero external CDN deps, works offline) ──
@@ -1102,6 +1590,12 @@ async function main() {
           `| Impressions | **${gsc.totals.impressions}** |`,
           `| Avg CTR | ${gsc.totals.ctrPct}% |`,
           `| Avg Position | ${gsc.totals.position} |`,
+          ...(gsc.brandedSplit
+            ? [
+                `| Branded clicks / imp | ${gsc.brandedSplit.brandedClicks} / ${gsc.brandedSplit.brandedImpressions} |`,
+                `| Non-branded clicks / imp | ${gsc.brandedSplit.nonBrandedClicks} / ${gsc.brandedSplit.nonBrandedImpressions} |`,
+              ]
+            : []),
           "",
           ...(gsc.topQueries.length > 0
             ? [
@@ -1210,6 +1704,10 @@ async function main() {
   th { font-size:11px; text-transform:uppercase; color:var(--muted); letter-spacing:.05em; }
   .table-wrap { overflow-x:auto; }
   .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; background:#0f172a; border:1px solid var(--line); color:var(--muted); }
+  .map-btn { background:#f97316; color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:12px; font-weight:600; cursor:pointer; }
+  .map-btn-alt { background:#0f172a; color:#f1f5f9; border:1px solid #334155; }
+  .map-select { background:#0f172a; color:#f1f5f9; border:1px solid #334155; border-radius:8px; padding:5px 8px; font-size:12px; }
+  @media (max-width:760px) { .map-layout { grid-template-columns:1fr !important; } }
 </style>
 </head>
 <body>
@@ -1230,6 +1728,7 @@ async function main() {
   ${signupsChart}
   ${completionsChart}
   ${gaChart}
+  ${ga4.enabled ? renderWorldMapTimeline(ga4.dailyByCountry, ga4.daily.map((d) => d.date)) : ""}
   ${gscChart}
   <div class="grid2">
     <div class="card table-wrap">
@@ -1284,10 +1783,14 @@ async function main() {
     <div class="kpi"><div class="lbl">GA4 Page Views</div><div class="val">${ga4.totals?.pageViews ?? 0}</div></div>
   </div>
   <div class="grid2">
-    <div class="card"><h3>Top Pages (Page Views)</h3><div class="table-wrap"><table><thead><tr><th>Path</th><th>Views</th><th>Users</th><th>Avg Eng.</th></tr></thead><tbody>${ga4.topPages.map((p) => `<tr><td>${escapeHtml(p.path)}</td><td>${p.pageViews}</td><td>${p.activeUsers}</td><td>${p.avgEngagementSec}s</td></tr>`).join("")}</tbody></table></div></div>
+    <div class="card"><h3>Top Pages (Page Views)</h3><div class="table-wrap"><table><thead><tr><th>Path</th><th>Views</th><th>Users</th><th>Avg Eng.</th><th>Eng %</th></tr></thead><tbody>${ga4.topPages.map((p) => `<tr><td>${escapeHtml(p.path)}</td><td>${p.pageViews}</td><td>${p.activeUsers}</td><td>${p.avgEngagementSec}s</td><td>${p.engagementRate}%</td></tr>`).join("")}</tbody></table></div></div>
     <div class="card"><h3>Traffic Sources</h3>${renderHtmlBarRows(ga4.sources.map((s) => ({ label: s.sourceMedium, value: s.sessions, meta: `${s.activeUsers}u` })), "#38bdf8")}</div>
+    <div class="card"><h3>Landing Page × Source (Top 25)</h3><div class="table-wrap"><table><thead><tr><th>Landing Page</th><th>Source / Medium</th><th>Sess.</th><th>Eng %</th></tr></thead><tbody>${ga4.landingPages.map((l) => `<tr><td>${escapeHtml(l.landingPage)}</td><td>${escapeHtml(l.sourceMedium)}</td><td>${l.sessions}</td><td>${l.engagementRate}%</td></tr>`).join("")}</tbody></table></div></div>
+    <div class="card"><h3>New vs. Returning</h3>${renderHtmlBarRows(ga4.newVsReturning.map((n) => ({ label: n.segment, value: n.activeUsers, meta: `${n.engagementRate}% eng` })), "#2dd4bf")}</div>
     <div class="card"><h3>Top Events (incl. ui_click)</h3>${renderHtmlBarRows(ga4.topEvents.map((e) => ({ label: e.eventName, value: e.eventCount })), "#a78bfa")}</div>
+    <div class="card"><h3>Top Clicked UI Labels</h3>${ga4.topClicks.length > 0 ? renderHtmlBarRows(ga4.topClicks.slice(0, 15).map((c) => ({ label: c.label, value: c.eventCount, meta: `${c.activeUsers}u` })), "#f472b6") : `<p class="muted" style="font-size:13px;margin:6px 0 0;">Register <code>event_label</code> as an event-scoped Custom Dimension in GA4 Admin to populate click labels.</p>`}</div>
     <div class="card"><h3>Top Countries</h3>${renderHtmlBarRows(ga4.countries.map((c) => ({ label: c.country, value: c.activeUsers })), "#22c55e")}</div>
+    <div class="card"><h3>Top Cities (Bot vs. Tech Hubs)</h3><div class="table-wrap"><table><thead><tr><th>City</th><th>Country</th><th>Users</th><th>Sess.</th></tr></thead><tbody>${ga4.cities.map((c) => `<tr><td>${escapeHtml(c.city)}</td><td>${escapeHtml(c.country)}</td><td>${c.activeUsers}</td><td>${c.sessions}</td></tr>`).join("")}</tbody></table></div></div>
   </div>`
       : ""
   }
@@ -1302,8 +1805,15 @@ async function main() {
     <div class="kpi"><div class="lbl">Average Position</div><div class="val">${gsc.totals?.position ?? 0}</div></div>
   </div>
   <div class="grid2">
+    <div class="card table-wrap"><h3>Branded vs. Non-Branded (Top 500 Queries)</h3>${gsc.brandedSplit ? renderHtmlBarRows([
+      { label: "Branded (imp)", value: gsc.brandedSplit.brandedImpressions, meta: `${gsc.brandedSplit.brandedClicks}c` },
+      { label: "Non-Branded (imp)", value: gsc.brandedSplit.nonBrandedImpressions, meta: `${gsc.brandedSplit.nonBrandedClicks}c` },
+    ], "#a78bfa") : `<p class="muted" style="font-size:13px;">No split data.</p>`}</div>
+    <div class="card table-wrap"><h3>Quick-Win Opportunities (Pos 8–45)</h3><table><thead><tr><th>Type</th><th>Query / Page</th><th>Imp.</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.quickWins.length > 0 ? gsc.quickWins.map((q) => `<tr><td><span class="pill">${q.type}</span></td><td>${escapeHtml(q.label)}</td><td>${q.impressions}</td><td>${q.ctrPct}%</td><td>${q.position}</td></tr>`).join("") : `<tr><td colspan="5" class="muted">None found in window.</td></tr>`}</tbody></table></div>
     <div class="card table-wrap"><h3>Top Queries</h3><table><thead><tr><th>Query</th><th>Clicks</th><th>Imp.</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.topQueries.map((q) => `<tr><td>${escapeHtml(q.query)}</td><td>${q.clicks}</td><td>${q.impressions}</td><td>${q.ctrPct}%</td><td>${q.position}</td></tr>`).join("")}</tbody></table></div>
     <div class="card table-wrap"><h3>Top Pages (by Impressions)</h3><table><thead><tr><th>Page</th><th>Imp.</th><th>Clicks</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.topPages.map((p) => `<tr><td>${escapeHtml(p.page.replace(/^https?:\/\/[^/]+/, "") || "/")}</td><td>${p.impressions}</td><td>${p.clicks}</td><td>${p.ctrPct}%</td><td>${p.position}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card table-wrap"><h3>Query × Page (Top 25)</h3><table><thead><tr><th>Query</th><th>Page</th><th>Imp.</th><th>Clicks</th><th>Pos</th></tr></thead><tbody>${gsc.queryPages.map((qp) => `<tr><td>${escapeHtml(qp.query)}</td><td>${escapeHtml(qp.page.replace(/^https?:\/\/[^/]+/, "") || "/")}</td><td>${qp.impressions}</td><td>${qp.clicks}</td><td>${qp.position}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card table-wrap"><h3>Search Appearance</h3>${gsc.searchAppearance.length > 0 ? `<table><thead><tr><th>Type</th><th>Clicks</th><th>Imp.</th><th>CTR</th></tr></thead><tbody>${gsc.searchAppearance.map((sa) => `<tr><td>${escapeHtml(sa.appearance)}</td><td>${sa.clicks}</td><td>${sa.impressions}</td><td>${sa.ctrPct}%</td></tr>`).join("")}</tbody></table>` : `<p class="muted" style="font-size:13px;margin:6px 0 0;">No rich-result search appearances yet.</p>`}</div>
     <div class="card table-wrap"><h3>Countries (by Impressions)</h3><table><thead><tr><th>Country</th><th>Imp.</th><th>Clicks</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.countries.map((c) => `<tr><td>${escapeHtml(c.country)}</td><td>${c.impressions}</td><td>${c.clicks}</td><td>${c.ctrPct}%</td><td>${c.position}</td></tr>`).join("")}</tbody></table></div>
     <div class="card table-wrap"><h3>Devices</h3><table><thead><tr><th>Device</th><th>Clicks</th><th>Imp.</th><th>CTR</th><th>Pos</th></tr></thead><tbody>${gsc.devices.map((d) => `<tr><td>${escapeHtml(d.device)}</td><td>${d.clicks}</td><td>${d.impressions}</td><td>${d.ctrPct}%</td><td>${d.position}</td></tr>`).join("")}</tbody></table></div>
   </div>`

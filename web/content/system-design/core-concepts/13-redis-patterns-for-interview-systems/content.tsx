@@ -1,60 +1,59 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Redis Patterns for Interview Systems";
-export const summary = "Redis is a single-threaded in-memory store with rich structures like strings, sorted sets, and streams. Use it for locks, rate limits, leaderboards, and session state at microsecond latency.";
+export const summary = "Use Redis as a low-latency state engine: name the authority, key layout, data structure, atomic operation, expiry, and recovery path. Lua gives command atomicity, not distributed transaction durability or safe locks by itself.";
 
-const tableStrings = [
+const structureRows = [
   {
-    "use": "Idempotency Keys",
-    "cmd": "SETEX idempotency:txn_100 \"processing\" 3600",
-    "why": "Preventing duplicate payments or processing runs"
+    Structure: "String / counter",
+    Operation: "GET, SET NX PX, INCRBY, compare-and-delete in Lua",
+    Fit: "Cached values, counters, idempotency results, short leases",
+    Limit: "A marker alone does not make the later external effect atomic",
   },
   {
-    "use": "Distributed Locks",
-    "cmd": "SET lock:resource token NX EX 30",
-    "why": "Ensuring mutually exclusive task coordination"
-  }
+    Structure: "Hash",
+    Operation: "HGETALL, HSET, HINCRBY",
+    Fit: "Small carts, session fields, token-bucket state",
+    Limit: "One key is one hot unit. Large hashes make updates and eviction coarse",
+  },
+  {
+    Structure: "Sorted set",
+    Operation: "ZADD, ZREVRANK, ZREVRANGE, ZREMRANGEBYSCORE",
+    Fit: "Leaderboards, timestamped feeds, exact rolling windows",
+    Limit: "Rank/update is O(log N), and ranges add returned items. Rolling logs retain memory",
+  },
+  {
+    Structure: "Stream / Pub/Sub",
+    Operation: "XADD + XREADGROUP / PUBLISH + SUBSCRIBE",
+    Fit: "Durable lightweight work / ephemeral live signals respectively",
+    Limit: "Streams need pending-entry recovery. Pub/Sub disconnects lose messages",
+  },
+  {
+    Structure: "HyperLogLog",
+    Operation: "PFADD, PFCOUNT, PFMERGE",
+    Fit: "Approximate distinct users with roughly 12 KB per key",
+    Limit: "No exact membership or enumeration. Standard error is about 0.81%",
+  },
 ];
 
-const tableSortedSets = [
+const recoveryRows = [
   {
-    "use": "Global Leaderboards",
-    "cmd": "ZADD rankings score user_id",
-    "why": "Retrieve rankings in `O(log N)` time"
+    Responsibility: "Derived cache or leaderboard",
+    Failure: "Eviction, restart, or failover removes hot state",
+    Recovery: "Bound database reads, coalesce misses, rebuild from authority or retained events",
   },
   {
-    "use": "Sliding Window Rate Limiters",
-    "cmd": "ZADD rate:user timestamp timestamp",
-    "why": "Filter sliding windows atomically using epoch timestamps"
-  }
-];
-
-const tableReplicaOptions = [
-  {
-    "feature": "High Availability",
-    "sentinel": "Master-Replica with Sentinels for quorum failover",
-    "cluster": "Hash-slotted shard replication (16384 total slots)"
+    Responsibility: "Session, cart, or live coordinator",
+    Failure: "Users lose state or duplicate work after failover",
+    Recovery: "Reauthenticate/resync where possible, and specify acceptable loss, snapshots/AOF, and repair",
   },
   {
-    "feature": "Optimal Scale Dataset",
-    "sentinel": "Dataset fits in one node's memory (a rule of thumb, not a hard limit)",
-    "cluster": "Dataset or write throughput exceeds one node, so keys are sharded across masters"
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**In-Memory Latency** (executes operations in microsecond speeds by avoiding heavy disk context switches)",
-    "cost": "**Memory Space Limits** (RAM storage is highly expensive compared to SSD persistent blocks)"
+    Responsibility: "Stock, balance, or payment truth",
+    Failure: "Acknowledged state disappears or two writers act on stale ownership",
+    Recovery: "Keep the decisive invariant in a transactional authority and reconcile Redis reservations",
   },
-  {
-    "benefit": "**Atomicity via Single-Threading** (avoids concurrency race conditions using serial commands)",
-    "cost": "**Single-Core Blocking** (O(N) operations like `KEYS` lock the entire engine thread for other clients)"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -65,226 +64,120 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. The Redis box is not the design",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Redis shows up in more interview designs than almost any other component, but it's not a database. We use it for sub-millisecond reads, atomic counters, sorted-set rankings, and pub/sub fan-out.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">A high-performance, single-threaded in-memory key-value data store providing advanced data structures (Sorted Sets, Hashes, HyperLogLogs).</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Achieving low-latency state coordination, rate limiting, and analytics lookups under extreme query scales.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Distributed locking, sliding-window rate limiters, session caches, and leaderboards.</p>
-            </div>
-          </div>
+          <p>Redis earns its place when a small, hot access path needs in-memory latency or an atomic data-structure operation. It does not automatically make a system scalable or correct. State five things before using it: the authoritative owner, key and value layout, atomic operation, expiry/eviction behavior, and reconstruction path.</p>
+          <p>A Redis primary executes commands sequentially on its main thread, so a single command or Lua script cannot be interleaved by another command on that server. That gives <strong>server-side atomic execution</strong>, not serializable transactions across Redis and PostgreSQL, a payment provider, and Kafka. Recent Redis versions can thread some I/O; the correctness argument still rests on serialized command execution, not a performance promise of one core.</p>
+          <p>Keep ordinary cache entries reconstructable. Treat a Redis-backed cart or rate-limit budget as live state, not disposable cache. Put balances, paid orders, and final inventory decisions in a system that can enforce their invariant transactionally. The distinction is developed in <Link prefetch={false} href="/system-design/technologies/redis-as-derived-state" className="content-internal-link">Redis as Derived State</Link> and <Link prefetch={false} href="/system-design/playbooks/hot-state-with-an-authority" className="content-internal-link">Hot State with an Authority</Link>.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Choose a structure by its access and growth",
+      icon: "🧱",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Redis runs one command at a time per thread, so match data structures to the operation you need:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🧵 Single-Threaded Speed</p>
-              <p className="concept-subsection">Executes all commands sequentially in a single main thread, entirely eliminating multi-threaded race conditions.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">📊 Rich Data Structures</p>
-              <p className="concept-subsection">Never treat Redis as a basic text-string bucket. Match sorted sets, bitmaps, or streams to specific computational requirements.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔒 Atomic Lock Guards</p>
-              <p className="concept-subsection">Leverage atomic primitives like <code>SET NX</code> or Lua scripts to safely coordinate transactions across multiple application workers.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Don't treat Redis as durable primary storage unless the prompt allows data loss. Name the data structure: sorted sets for leaderboards, hashes for sessions, HyperLogLog for unique counts. Mention eviction policy (allkeys-lru) if memory is bounded.</p>
-          </div>
+          <ContentTable headers={["Structure", "Operation", "Fit", "Limit"]} rows={structureRows} />
+          <p>A sorted-set leaderboard is a strong fit because score update and rank lookup are <code>O(log N)</code>, while returning <code>K</code> entries costs <code>O(log N + K)</code>. Do not fetch and sort a million scores in the application. Bound materialized feeds with <code>ZREMRANGEBYRANK</code>. Memory grows with retained entries, not reads.</p>
+          <p>Key naming is part of capacity design. A global <code>leaderboard</code> key concentrates writes and memory. Boards scoped by contest or time bucket can scale independently. In Redis Cluster, a multi-key Lua script needs all its keys in one hash slot, normally via a hashtag such as <code>{"{sale:42}:stock"}</code> and <code>{"{sale:42}:user:91"}</code>. Colocating an entire viral sale also puts its full command load on one primary.</p>
+          <p>Avoid <code>KEYS</code> and unbounded <code>HGETALL</code>/<code>SMEMBERS</code> on production-sized structures. Use <code>SCAN</code> families for incremental iteration, and paginate large collections explicitly. Pipelining reduces round trips but does not make the batch atomic. <code>MULTI</code>/<code>EXEC</code> does not roll back a command that failed after earlier commands ran.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Put check and mutation inside one Lua execution",
+      icon: "⚛️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Redis is more than a key-value cache, because sorted sets, pub/sub, and atomic counters solve interview problems directly. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">You require atomic increment counters, rate limiters, real-time leaderboards, or session trackers.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Relational database lock contentions, expensive database lookups for transient states, and slow multi-threaded sync blocks.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Write concurrency, microsecond point lookups, transaction atomicity, and memory density.</p>
-            </div>
-          </div>
+          <p>A token bucket is a better default than an exact rolling log when bounded bursts are allowed and memory must stay constant per identity. Store tokens and last-refill time in a hash, calculate elapsed refill from a consistent clock, then either deduct and save or reject. Reading those fields and updating them in separate client calls races other gateway workers.</p>
+          <CodeBlock language="lua" code={`-- KEYS[1] = rate:{tenant}:{api_key}; same Cluster slot
+-- ARGV = capacity, refill_tokens_per_second, now_ms, requested
+local b = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+local capacity = tonumber(ARGV[1])
+local tokens = tonumber(b[1])
+local previous_ts = tonumber(b[2])
+if not tokens or not previous_ts then
+  tokens = capacity
+  previous_ts = tonumber(ARGV[3])
+end
+tokens = math.min(capacity, tokens
+  + math.max(0, tonumber(ARGV[3]) - previous_ts) * tonumber(ARGV[2]) / 1000)
+local idle_ms = math.ceil(capacity / tonumber(ARGV[2]) * 1000) + 1000
+if tokens < tonumber(ARGV[4]) then
+  redis.call('HSET', KEYS[1], 'tokens', tokens, 'ts', ARGV[3])
+  redis.call('PEXPIRE', KEYS[1], idle_ms)
+  return {0, math.floor(tokens)}
+end
+redis.call('HSET', KEYS[1], 'tokens', tokens - tonumber(ARGV[4]), 'ts', ARGV[3])
+redis.call('PEXPIRE', KEYS[1], idle_ms)
+return {1, math.floor(tokens - tonumber(ARGV[4]))}`} />
+          <p>Passing a timestamp captured by the caller is acceptable only if gateway clocks are disciplined. Obtaining time inside the script avoids relying on each application clock. Expiry after a full-capacity refill interval lets an abandoned bucket reset without keeping idle identities forever. Keep the script short: it blocks other commands while running. An exact sliding-window alternative removes old sorted-set entries, counts the rest, adds a unique request ID, and trims in the same script, but retains up to the permitted window&apos;s request count.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/02-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> uses this atomic-decision boundary while durable rules live elsewhere. On Redis failure, bounded local limits or route-specific fail-open/fail-closed behavior must be explicit. Transparently allowing everything is a policy, not high availability.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. A lease is not a lock proof",
+      icon: "⏱️",
       content: (
         <div className="stack-md">
-          <p>Place Redis deliberately for each workload, then state its durability requirements.</p>
-          <FlowList
-            items={[
-              { title: "Session store.", children: "Use a hash per user with a TTL for stateless app servers." },
-              { title: "Rate limiting.", children: "Use a sliding window counter or token bucket in a sorted set." },
-              { title: "Leaderboard.", children: <><code>ZADD</code>, <code>ZRANK</code> and <code>ZREVRANGE</code> on sorted sets, where updates and rank lookups are <code>O(log n)</code> and a range read adds the number of elements returned.</> },
-              { title: "Pub/sub fan-out.", children: "Publish events to channels for live updates." },
-              { title: "Persistence note.", children: "State whether RDB snapshots or AOF durability is required." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
+          <p><code>SET lock:job token NX PX 30000</code> creates an expiring ownership claim. Release it with Lua only when the stored token matches, so a delayed worker cannot delete its successor&apos;s lease. Acquisition and safe release still do not stop a worker that paused beyond expiry while another worker acquired the lease.</p>
+          <FlowList items={[
+            { title: "Acquire with an expiry.", children: "Use a unique owner token and TTL. Renewal proves the process can still talk to Redis, not that its earlier work was uninterrupted." },
+            { title: "Fence the resource.", children: "Issue a monotonically increasing token from a failover-safe sequence and make the guarded store reject older tokens. The transactional authority enforcing the resource condition can usually allocate that epoch. Redis INCR alone can regress after asynchronous failover, and no token helps unless the resource checks it." },
+            { title: "Make completion retry-safe.", children: "Persist the operation result or conditional state transition with the actual side effect. A lease is a scheduling aid, not the idempotency mechanism." },
+          ]} />
+          <p>For correctness-critical ownership, prefer the transactional condition, consensus-backed election, or single-writer queue that directly protects the invariant. Redlock does not erase process-pause and clock/failover arguments. See <Link prefetch={false} href="/system-design/playbooks/safe-commands-and-exclusive-state" className="content-internal-link">Safe Commands and Exclusive State</Link> and the <Link prefetch={false} href="/system-design/problems/29-distributed-lock-manager" className="content-internal-link">Distributed Lock Manager</Link>.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Decide what survives restart and failover",
+      icon: "🧯",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Each Redis data structure maps to a specific interview pattern, so we cite the structure, not just "Redis":</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Strings & Atomic Flags</strong>: The base atomic key-value workspace:</li>
-          </ul>
-          <ContentTable headers={["Use Case", "Command Pattern", "Why It Matters"]} rows={tableStrings} />
-          
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Sorted Sets (ZSET)</strong>: Score-based ordering maps directly to:</li>
-          </ul>
-          <ContentTable headers={["Use Case", "Command Pattern", "Why It Matters"]} rows={tableSortedSets} />
-
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Streams</strong> (<code>XADD</code>/<code>XREADGROUP</code>): append-only consumer groups for lightweight event processing when Kafka is overkill.</li>
-            <li><strong>HyperLogLog</strong> (<code>PFADD</code>/<code>PFCOUNT</code>): ~12 KB per key for approximate unique counts (daily active users, unique visitors).</li>
-            <li><strong>Pub/Sub</strong> (<code>PUBLISH</code>/<code>SUBSCRIBE</code>): fire-and-forget fan-out for cache invalidation signals, with no persistence, so use Streams or an external broker when durability matters. In a classic Redis Cluster a <code>PUBLISH</code> is broadcast to every node, which limits scale, and sharded Pub/Sub (Redis 7 and later) keeps a channel on one shard.</li>
-          </ul>
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say the data structure out loud, because "sorted set for the leaderboard" beats "we'll cache it in Redis." Interviewers score specificity.</p>
-          </div>
+          <ContentTable headers={["Responsibility", "Failure", "Recovery"]} rows={recoveryRows} />
+          <p>RDB snapshots recover a point in time quickly but lose later writes. AOF records writes. <code>appendfsync everysec</code> normally bounds, rather than eliminates, recent loss, while <code>always</code> pays a latency/throughput cost. Neither option turns asynchronous replica promotion into a strongly consistent transaction.</p>
+          <p>Replication is asynchronous. <code>WAIT 1 100</code> waits for one replica to acknowledge prior writes within 100 ms to narrow the unreplicated window. It does not ensure the acknowledged replica will be elected or make failover linearizable. If that residual loss can oversell stock or double-spend, Redis cannot be the only authority.</p>
+          <p>Sentinel coordinates failover for a primary/replica deployment. Redis Cluster partitions keys into 16,384 hash slots and adds replica failover per shard. It is not merely &ldquo;Sentinel with more memory.&rdquo; Clients need slot-aware routing and a refresh path after <code>MOVED</code>/<code>ASK</code>. Cross-slot scripts and transactions do not provide general distributed atomicity.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Size the hot key, not only the cluster",
+      icon: "🔥",
       content: (
         <div className="stack-md">
-          <p className="mb-2">In-memory speed trades vs durability and memory cost, so each choice has a cost sides:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>Adding replicas does not multiply writes to one key. One sorted set, one counter, or one sale hashtag still lands on one primary, and one large value can saturate its network link. Split only operations whose semantics permit it: independent counters can use subkeys and sum on read; a single atomic stock counter cannot be independently decremented across shards without a different allocation protocol.</p>
+          <ul className="list-disc pl-4 space-y-1">
+            <li><strong>Hot reads:</strong> short-lived process-local copies, replicated read subkeys, or a CDN where freshness permits.</li>
+            <li><strong>Hot writes:</strong> batch deltas, shard commutative counters, preallocate quotas, or serialize one owner deliberately.</li>
+            <li><strong>Memory pressure:</strong> include object metadata, allocator overhead, fragmentation, replicas, and headroom. TTL expiry and eviction are different. <code>allkeys-lru</code> can evict a key whose TTL is still far away.</li>
+            <li><strong>Pub/Sub fan-out:</strong> classic cluster Pub/Sub broadcasts broadly. Redis 7 sharded Pub/Sub confines a channel to a slot. Neither supplies offline replay.</li>
+          </ul>
+          <p>Measure command latency and slowlog, CPU on each primary, evictions, keyspace hit ratio by family, replication lag, and per-key concentration. Aggregate throughput can look healthy while one shard melts.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Apply the responsibility test to real designs",
+      icon: "🧩",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Hot keys, memory eviction, and single-threaded CPU are Redis failure modes we volunteer:</p>
-          <div >
-            <span className="font-bold text-accent">🛑 <code>O(N)</code> Main Thread Blocker (<code>KEYS</code> Pitfall)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Executing commands like <code>KEYS *</code> on millions of keys scans the entire dataset sequentially. Because Redis is single-threaded, this blocks all other incoming writes and reads, triggering client connection timeouts.</p>
-            <p ><strong>Mitigation:</strong> Never run <code>KEYS</code> in production. Use <code>SCAN</code> to iterate incrementally via safe cursors without blocking the main event thread.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">💧 Dirty Read Failures (Asynchronous Replication)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Redis master-to-replica replication is asynchronous. If a master node crashes immediately after acknowledging a write but before replicating, promotion of the replica leads to lost updates.</p>
-            <p ><strong>Mitigation:</strong> For mission-critical writes where data loss is unacceptable, use the <code>WAIT</code> command to block until a number of replicas acknowledge the write. This narrows the loss window but does not make Redis strongly consistent, because a failover can still promote a replica that missed the write.</p>
-          </div>
+          <p>The <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Real-Time Chat</Link> design uses Redis for recipient-device location and ephemeral Pub/Sub delivery, while Cassandra retains messages and reconnect cursors recover missed history. Replacing that with durable Streams would be reasonable only if pending-entry claiming, retries, retention, and replay semantics were also designed.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/95-leaderboard-system" className="content-internal-link">Leaderboard</Link> can serve ranked reads from sorted sets, but updates need an event identity or authoritative score rule so replay does not apply a delta twice. The <Link prefetch={false} href="/system-design/problems/67-shopping-cart-system" className="content-internal-link">Shopping Cart</Link> is different again: Redis can be the live primary with a Lua guest-cart merge, yet its snapshot/recovery contract matters because eviction should not silently empty a customer&apos;s cart.</p>
+          <p>For flash-sale reservations, colocated Lua keys can enforce stock and per-user limits atomically in Redis, but durable order creation and guarded payment/expiry transitions remain necessary. The <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale</Link> design shows why <code>WAIT</code>, safety buffers, and reconciliation reduce rather than abolish failover risk.</p>
+          <p>Use <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching and Invalidation</Link> for cache-aside races and miss admission, and <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency</Link> for the side effect after the Redis decision. Naming those boundaries is more valuable than listing every Redis command.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">These HLD problems map cleanly to specific Redis primitives:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Sentinel vs Cluster Configuration</strong>: Structuring Redis high availability at scale:</li>
-          </ul>
-          <ContentTable headers={["Feature", "Redis Sentinel", "Redis Cluster"]} rows={tableReplicaOptions} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for Redis when sub-millisecond reads, atomic counters, or pub/sub fan-out are on the critical path:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Redis When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You need distributed locking or high-concurrency rate limiting features.</li>
-              <li>You are building real-time player scoreboards, tracking dynamic user session counts, or unique daily visitors.</li>
-              <li>You require atomic mathematical transactions (e.g. tracking transient inventory counts) without database locks.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Redis sits inside the broader caching, messaging, and probabilistic-structure conversation. Using it as a transient read-shielding tier in front of the database is exactly the pattern catalog in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>. Deciding when Redis Streams are enough and when you need a heavier broker like RabbitMQ or Kafka is part of <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>. And running probabilistic set-membership lookups on top of Redis bitmaps is the <Link prefetch={false} href="/system-design/core-concepts/26-bloom-filter" className="content-internal-link">Bloom Filter</Link> in action.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Atomic Transactions via Lua Scripting</h3>
-          <p >To perform multi-step conditional updates without locking overhead (like verifying a user's rate limits and incrementing their requests count), execute <strong>Lua scripts</strong>. Redis guarantees that Lua scripts run atomically, preventing other threads from modifying the state in the middle of execution:</p>
-          <CodeBlock language="lua" code={"-- Atomic Rate Limit Check Lua\nlocal current = redis.call('INCR', KEYS[1])\nif current == 1 then\n    redis.call('EXPIRE', KEYS[1], ARGV[1])\nend\nif current > tonumber(ARGV[2]) then\n    return 0 -- Rejected\nend\nreturn 1 -- Allowed"} />
-          
-          <h3>Persistence Tuning: RDB vs AOF</h3>
-          <p >Redis offers two models to sync memory state onto persistent disk storage:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li><strong>RDB (Redis Database Backup)</strong>: Periodic point-in-time snapshots (e.g. every 5 minutes). High recovery speeds, but crashes can cause minutes of data loss.</li>
-            <li><strong>AOF (Append Only File)</strong>: Log every write operation sequentially. Minimal data loss (fsync every 1s), but larger file footprints and slower reboot times.</li>
-          </ol>
-          <p><strong>Production Best Practice</strong>: Combine both! Use RDB snapshots for rapid disaster boots, and tail them with AOF lines to reconstruct missing transactions.</p>
-
-          <h3>Redlock Controversy (Distributed Locks)</h3>
-          <p >Redis <code>SET key token NX EX ttl</code> locks work for single-instance coordination. <strong>Redlock</strong> (multi-master quorum) was proposed for fault tolerance but is debated, because clock drift and long GC pauses can violate safety. Interview signal: prefer a consensus store like etcd or ZooKeeper for correctness-critical locks, and use Redis locks with fencing tokens and short TTLs for best-effort coordination such as rate limits and cron leaders.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

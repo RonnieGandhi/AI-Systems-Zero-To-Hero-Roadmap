@@ -1,52 +1,52 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Proxy & Reverse Proxy Patterns";
-export const summary = "Forward proxies control outbound client traffic, while reverse proxies sit in front of your servers to terminate TLS, route paths, and enforce rate limits at the edge.";
+export const summary = "A forward proxy mediates client egress. A reverse proxy mediates server ingress. Design the latter as a protocol and trust boundary: TLS, identity, routing, timeouts, streaming, and failure policy, not a box that vaguely adds security.";
 
-const tableDataComparison = [
+const tlsRows = [
   {
-    "dimension": "Primary Target",
-    "forward": "Shields and governs **Clients** (corporate workers, browsers).",
-    "reverse": "Shields and coordinates **Servers** (web instances, microservices)."
+    Mode: "TLS passthrough",
+    "Proxy sees": "TCP flow and possibly TLS SNI for limited routing, but not HTTP headers",
+    Benefit: "End-to-end encryption to the application, with lower certificate and decryption burden at the proxy",
+    Constraint: "No HTTP path rules, request authentication, or response caching at this hop",
   },
   {
-    "dimension": "IP Visibility",
-    "forward": "Masks client IPs from public destination websites.",
-    "reverse": "Masks backend database/server IPs from incoming clients."
+    Mode: "TLS termination",
+    "Proxy sees": "Plaintext HTTP after decrypting the client connection",
+    Benefit: "Central certificates, L7 routing/policy, backend connection reuse",
+    Constraint: "Plaintext upstream unless separately protected. The proxy becomes a sensitive trust point",
   },
   {
-    "dimension": "Common Use Cases",
-    "forward": "Content filtering, corporate outbound logs auditing, cache proxy.",
-    "reverse": "SSL termination, API gateway path routing, rate limiting, DDoS shield."
-  }
+    Mode: "TLS re-encryption / bridging",
+    "Proxy sees": "Decrypted request, then a new protected upstream TLS connection",
+    Benefit: "L7 inspection plus encryption on the internal network, often with mTLS service identity",
+    Constraint: "Two TLS contexts and certificate lifecycles, which require more CPU and connection configuration",
+  },
 ];
 
-const tableUsage = [
+const timeoutRows = [
   {
-    "system": "Netflix Streaming API Gateway",
-    "proxy": "Zuul / Envoy (Reverse Proxy)",
-    "rationale": "Authenticates user keys, decrypts SSL, routes video queries by URL path, and implements fallback rate limits."
+    Control: "Connect + TLS timeout",
+    Question: "Can the upstream establish a usable connection promptly?",
+    Failure: "Fail or retry within budget. Do not let pending dials consume unbounded sockets",
   },
   {
-    "system": "Kubernetes Ingress",
-    "proxy": "NGINX / Envoy (Reverse Proxy)",
-    "rationale": "Terminates TLS at the cluster edge, routes by hostname and path to pod services, and enforces auth middleware."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Edge Isolation** (shields private VPC networks from direct client exposures, shielding against DDoS and direct port scans)",
-    "cost": "**Operational Gateway Latency** (adding another network proxy hop introduces small packet routing latencies)"
+    Control: "Request / response-header deadline",
+    Question: "Has the upstream begun a valid response in time?",
+    Failure: "Propagate cancellation. Retry only if the command semantics and progress make it safe",
   },
   {
-    "benefit": "**Central Security Control** (terminate SSL/TLS keys centrally at the gateway, avoiding CPU handshakes on app nodes)",
-    "cost": "**Single Point of Failure** (gateway crash cuts off all client connections, requiring active replica LB pairs)"
-  }
+    Control: "Idle stream timeout",
+    Question: "Is an active download, WebSocket, or SSE stream making progress?",
+    Failure: "Use heartbeat/progress semantics, not a short fixed total-request timeout",
+  },
+  {
+    Control: "Connection and queue caps",
+    Question: "Is this proxy or dependency already saturated?",
+    Failure: "Reject or shed early with a bounded queue. Pooling is not permission for unbounded backlog",
+  },
 ];
 
 export const content: ConceptContent = {
@@ -57,219 +57,84 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Direction describes whose side the proxy represents",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Proxies sit between clients and your services, handling TLS termination, routing, rate limiting, and auth. We distinguish forward proxies (client-side) from reverse proxies (server-side gateway).</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Intermediary network proxy servers that intercept client-server packets to execute security, caching, routing, or identity masking policies.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Decoupling client applications from exact physical backend servers, enforcing centralized routing policies, and audit trails.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">API Gateways, corporate firewalls, reverse proxy caches, and TLS encrypt/decrypt terminators.</p>
-            </div>
-          </div>
+          <p>A <strong>forward proxy</strong> accepts outbound requests on behalf of clients. Enterprises use it for egress allowlists, malware inspection, authentication, and audit. The destination sees the proxy as the network client. It can cache public responses, but its main responsibility is client-side policy.</p>
+          <p>A <strong>reverse proxy</strong> accepts inbound requests on behalf of servers. It exposes a stable public endpoint while hiding backend topology, selecting a service pool, and enforcing ingress policy. NGINX, Envoy, HAProxy, and cloud application load balancers can all fill this role.</p>
+          <p>The categories overlap in implementation, not responsibility. A reverse proxy may also be a load balancer and cache. An API gateway adds product-facing concerns such as API-key plans, developer routing, quotas, and version migration. A service-mesh sidecar applies similar proxy machinery to east-west traffic. Do not draw all three boxes by default. Assign the required responsibility once.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Follow one request through the ingress contract",
+      icon: "🛂",
       content: (
         <div className="stack-md">
-          <p className="mb-2">A forward proxy sits with the client, while a reverse proxy sits with your servers. It is the same intermediary idea in opposite directions:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🛡️ Forward Client Shield (rare in HLD)</p>
-              <p className="concept-subsection">Sits between clients and the open internet for egress filtering. Mention it briefly, since most interview designs focus on reverse proxies at the server edge.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🧱 Reverse Server Shield</p>
-              <p className="concept-subsection">Reverse Proxy sits between clients and backend microservices, masking server identities and managing path-based API routes.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔒 SSL Terminator</p>
-              <p className="concept-subsection">Offload security by decrypting SSL handshakes at the edge reverse proxy, routing plain HTTP back to private application nodes.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">In interviews, &ldquo;API gateway&rdquo; and &ldquo;reverse proxy&rdquo; often overlap. Clarify what the gateway owns: routing, auth, rate limits, request transformation. Don&apos;t put business logic in the proxy unless you explain why.</p>
-          </div>
+          <p>For <code>POST /v1/payments</code>, the proxy should have a precise sequence and failure contract. It does not need to know ledger rules, but it must establish which caller and which request reached the payment service.</p>
+          <FlowList items={[
+            { title: "Establish the protocol boundary.", children: "Validate Host/SNI and HTTP framing, negotiate TLS, apply connection/body limits, and reject malformed or ambiguous requests before routing." },
+            { title: "Authenticate the edge identity.", children: "Verify token signature, issuer, audience, expiry, and API key as appropriate. Authorization that depends on order ownership or payment state still belongs in the domain service." },
+            { title: "Apply coarse admission.", children: "Use per-tenant/IP/API-key limits and WAF rules to protect capacity. A proxy rule is not a substitute for business fraud or inventory checks." },
+            { title: "Route and normalize carefully.", children: "Select the payment pool by path/version, strip untrusted inbound identity headers, attach a trace/request ID, and preserve an idempotency key unchanged." },
+            { title: "Proxy with deadlines and cancellation.", children: "Bound connection and response waits, propagate client disconnects, and avoid automatic retries after an ambiguous non-idempotent payment attempt." },
+          ]} />
+          <p>The <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> keeps ledger and provider-result reconciliation behind this edge. The <Link prefetch={false} href="/system-design/problems/110-api-gateway-kong" className="content-internal-link">API Gateway</Link> problem expands the routing, plugin, configuration, and tenant-policy machinery.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. TLS placement determines what the proxy can know",
+      icon: "🔐",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Proxies terminate TLS, route traffic, and enforce policy at the edge, before requests hit your services. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing microservices mesh ingress boundaries, enforcing API gateway security, or monitoring corporate internet outbound ports.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Exposing internal server IP addresses to public attacks, duplicate SSL encryption handshakes, and uncoordinated path APIs.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">System edge security, payload routing speed, SSL handshake CPU offloading, and transaction logging.</p>
-            </div>
-          </div>
+          <ContentTable headers={["Mode", "Proxy sees", "Benefit", "Constraint"]} rows={tlsRows} />
+          <p>TLS termination does not inherently &ldquo;make internal traffic safe.&rdquo; It moves the plaintext boundary into the proxy-to-backend network. Re-encryption with workload identity is the usual choice when that network is not a sufficient trust boundary. Passthrough is the alternative when the proxy should not hold application keys or inspect requests.</p>
+          <p>Edge authentication also needs header hygiene. If a service trusts <code>X-User-Id</code>, every public proxy must remove the client-supplied version and insert its own authenticated identity. Better still, use a signed internal token over mTLS. A backend directly reachable around the gateway can bypass every policy the diagram claims.</p>
+          <p>Handle forwarding headers only at trusted hops. The rightmost <code>X-Forwarded-For</code> appended by your proxy is meaningful. Arbitrary values supplied earlier are not automatically the real client IP. Normalize Host, scheme, and forwarded-prefix rules to prevent generated links, tenant routes, or cache keys from being poisoned.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Timeout and retry policy is part of routing",
+      icon: "⏲️",
       content: (
         <div className="stack-md">
-          <p>A reverse proxy applies edge policies before forwarding each request upstream.</p>
-          <FlowList
-            items={[
-              { title: "Client TLS.", children: "HTTPS terminates at the proxy (nginx, Envoy, API gateway)." },
-              { title: "Auth and rate limit.", children: "Validate the JWT, apply WAF rules, and throttle abusive clients." },
-              { title: "Route.", children: "Path-based routing to internal service pools." },
-              { title: "Protocol translate.", children: "Public REST to internal gRPC if needed." },
-              { title: "Observability.", children: "Inject trace headers before the upstream hop." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Draw one gateway box that terminates TLS and routes /v1/users to the user service, because interviewers want to see where auth and rate limiting live, not scattered across every microservice.</p>
-          </div>
+          <ContentTable headers={["Control", "Question", "Failure"]} rows={timeoutRows} />
+          <p>A proxy adds another place for work to accumulate. If the upstream slows down, connection pools fill, queued requests age out, and clients retry while the original operations still run. Allocate an explicit deadline to each hop inside the end-to-end SLO, leaving time for the proxy and client to receive the outcome. Otherwise reduce scope or return a terminal/degraded result.</p>
+          <p>Automatic L7 retries should normally cover connection failure before a request was written, or explicitly safe/idempotent operations under a small budget with jitter. A 504 does not prove the payment, email, or stock mutation did not happen. Stable request IDs let the downstream determine the actual result.</p>
+          <p>Health-based backend selection and overload behavior are covered in <Link prefetch={false} href="/system-design/core-concepts/14-load-balancing-algorithms" className="content-internal-link">Load Balancing Algorithms</Link>. Retry interaction with circuit breaking is in <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breakers, Retries, and Bulkheads</Link>.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Stream bytes and long-lived protocols deliberately",
+      icon: "🌊",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Forward vs reverse proxy, and sidecar vs centralized gateway, are the role comparisons we make here:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li>Forward proxies govern client egress while reverse proxies protect server ingress, and most HLD discussions focus on the latter:</li>
-          </ul>
-          <ContentTable headers={["Dimension", "Forward Proxy (Client Shield)", "Reverse Proxy (Server Shield)"]} rows={tableDataComparison} />
+          <p>Do not buffer an entire upload, download, or response merely because the gateway supports request transformation. Streaming proxying bounds memory and lets backpressure reach the client or upstream. Buffering may be necessary for a WAF or transformation, but then set explicit size and spool limits.</p>
+          <p>Large user media should normally bypass application and gateway bandwidth through a scoped, signed direct-to-object-store upload. The <Link prefetch={false} href="/system-design/problems/60-video-transcoding-pipeline" className="content-internal-link">Video Transcoding Pipeline</Link> sends multipart bytes straight to S3. The API handles authorization, completion verification, and workflow state. Routing gigabytes through the API gateway would make it the data plane.</p>
+          <p>WebSocket and SSE connections need long idle timeouts, application heartbeats, bounded outbound queues, and drain/reconnect behavior. HTTP/2 and gRPC require flow-control awareness and upstream connection limits. A single client connection can carry many concurrent streams. The <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Real-Time Chat</Link> design puts these responsibilities on stateful gateways rather than treating sockets as ordinary short requests.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Keep the control plane off the request path",
+      icon: "🎛️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Centralized policy enforcement trades latency and single-point complexity for security, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>Replicate the proxy tier behind redundant L4 ingress and scale it on connections, new TLS sessions, bandwidth, and HTTP processing, not just requests per second. Configuration should be versioned, validated, canaried, and distributed with last-known-good behavior. A temporary configuration-service outage should not stop proxies from serving their current valid routes.</p>
+          <p>Certificates and private keys need managed distribution and rotation. Authentication/JWKS caching needs expiry and outage policy. Route or plugin updates must be atomic enough that a request cannot see a new upstream with old authentication rules. A reverse proxy pool is a shared failure domain. Redundancy without safe configuration only makes bad rollout faster.</p>
+          <p>Observe upstream connect time, response-header latency, active/queued connections, retry count, 4xx/5xx by route, TLS handshakes, and bytes streamed. Keep per-user labels out of metrics. Access logs need redaction because URLs and headers can contain tokens or personal data.</p>
+          <p>For cacheable public responses, a <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN</Link> pushes reverse-proxy caching toward users. For the protocol details behind REST, gRPC, WebSocket, and DNS, use <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols</Link>. Neither replaces the ingress trust and timeout contract defined here.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">The proxy as a bottleneck, misconfigured timeouts, and SSL termination CPU are the usual failure modes, so we name mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">🌩️ Gateway SPOF</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A single reverse proxy or API gateway fronts all inbound traffic, so OOM or CPU saturation on that tier drops every client connection.</p>
-            <p ><strong>Mitigation:</strong> Run a pool of proxy nodes behind an L4 load balancer (HAProxy, AWS NLB).</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 TLS Termination CPU</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> TLS handshakes at the gateway cost CPU (the bulk encryption of established connections is comparatively cheap), and at very high new-connection rates the proxy tier can become the latency bottleneck.</p>
-            <p ><strong>Mitigation:</strong> Hardware SSL offload, or terminate TLS at CDN edge PoPs closer to users.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">API gateways and service meshes are where proxy patterns appear in interviews:</p>
-          <ContentTable headers={["Production System", "Proxy Topology Type", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Add a reverse proxy when TLS termination, routing, or auth must happen before app logic:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Proxies When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You need to build a secure ingress boundary (API Gateway) terminating SSL, managing authorization tokens, and rate-limiting user requests.</li>
-              <li>You must mask internal server networks or private VPC IP addresses from public client exposures.</li>
-              <li>You want to execute path-based routing (e.g. route requests by URL subdirectory paths to isolated backend fleets).</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Proxies sit in front of load balancers, CDN origins, and service meshes. Once a proxy decides which backend to hit, the algorithm it uses to spread connections across the fleet is covered in <Link prefetch={false} href="/system-design/core-concepts/14-load-balancing-algorithms" className="content-internal-link">Load Balancing Algorithms</Link>. The same reverse-proxy pattern, pushed out to geographic edge PoPs that also cache content, is <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link>. And the application-layer translation a gateway performs, such as turning public REST into internal gRPC, draws directly on <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols: HTTP, gRPC, WebSocket, DNS</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Gateway Ingress Security: TLS Bridging vs TLS Termination</h3>
-          <p >When deploying a reverse proxy API Gateway, systems select between two security patterns:</p>
-          
-          <h4>1. TLS Termination (Offloading)</h4>
-          <p className="mb-2">The client establishes a TLS connection to the reverse proxy. The proxy decrypts the packets, inspects the HTTP headers, and forwards <em>unencrypted</em> plain HTTP traffic to private backend servers inside the secure VPC.</p>
-          <p className="font-semibold mb-2"><strong>Advantage</strong>: Minimal CPU load on internal application servers, simple header lookups.</p>
-
-          <h4>2. TLS Bridging (End-to-End Encryption)</h4>
-          <p className="mb-2">The reverse proxy decrypts client packets, inspects them, and immediately <em>re-encrypts</em> them to establish a secondary TLS connection to the backend server nodes (using internal CA certificates).</p>
-          <p className="font-semibold"><strong>Advantage</strong>: Zero plaintext leakage, strict corporate compliance (e.g. PCI-DSS), preventing packet interception on internal service networks.</p>
-
-          <h3>API Gateway Responsibilities (Beyond TLS)</h3>
-          <p >In microservice interviews, &quot;reverse proxy&quot; often means a full <strong>API gateway</strong> such as Kong, Envoy, AWS API Gateway, or NGINX with plugins. Core duties beyond TLS termination:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Authentication and authorization</strong>: Validate JWT or OAuth tokens once at the edge, then forward trusted identity headers to internal services.</li>
-            <li><strong>Rate limiting and quotas</strong>: Per API key, per IP, and per tenant, returning 429 with Retry-After before traffic hits fragile backends.</li>
-            <li><strong>Request routing and versioning</strong>: Route <code>/v1/*</code> to the legacy cluster and <code>/v2/*</code> to the new deployment, with A/B traffic splits by header or percentage.</li>
-            <li><strong>Protocol translation</strong>: Terminate public REST or JSON and fan in to internal gRPC, since browsers cannot speak gRPC natively without gRPC-Web.</li>
-            <li><strong>Observability injection</strong>: Attach trace IDs, emit access logs, and aggregate latency metrics at the edge.</li>
-          </ul>
-          <p >Keep business logic out of the gateway, because it should enforce cross-cutting policies rather than implement domain rules. See <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link> for the error and versioning conventions the gateway exposes.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

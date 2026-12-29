@@ -59,3 +59,37 @@ Architecture SVGs are generated from authored graph definitions. Nodes explain t
 - Foundation guides: to be finalized from the completed decision evidence.
 - Interview migration: pending foundation completion.
 - Application feedback and unresolved contradictions: recorded here and in the relevant brief as they are reviewed.
+
+## Completed catalog evidence and canonical guide map
+
+All 119 existing problems now have compact reviewed briefs in `briefs/`. The following guide boundaries emerged across multiple ranges. They are The Design Round's native decision map, not a mirror of an external pattern catalog.
+
+| Native guide | Evidence-backed responsibility |
+| --- | --- |
+| Keep Hot State Fast Without Losing the Truth | Durable authority, cached/derived reads, freshness and invalidation, working-set sizing, hot keys, miss admission, and recovery. |
+| Make Retries Safe and Scarcity Enforceable | Idempotent commands, conditional state transitions, unique ownership, fencing, holds and their complete release/confirm lifecycle. |
+| Preserve the Facts, Rebuild the Views | Transactional outbox/CDC, ordered facts, source versions, projection checkpoints, replay-safe sinks, and explicit read freshness. |
+| Deliver Live State Without Confusing a Push for the Truth | Connection epochs, recipient scoping, lossy notification hints, sequence/timestamp guards, durable history or snapshot recovery. |
+| Make Long Work Recoverable, Not Just Asynchronous | Job state machines, attempt leases, checkpoints, idempotent handlers, timer ownership, fairness, backpressure, and completion semantics. |
+| Move Large Payloads Around the Request Tier | Direct multipart transfer, staging, integrity/policy validation, immutable processing generations, atomic publication, signed delivery. |
+| Bound Retrieval Before Spending on Ranking | Eligible recall, lexical/semantic/behavioral fusion, bounded scoring stages, ACL/policy enforcement, point-in-time training and quality gates. |
+| Make Event-Time Answers Reproducible | Occurrence versus processing time, window semantics, watermarks, lateness, keyed state, checkpoint/sink barriers, hot additive aggregation. |
+| Own the Control Plane and Fence the Writer | Leadership, quorum/leases, epochs and conditional writes, declarative reconciliation, watch freshness, membership, and safe external effects. |
+| Execute AI Workloads Within Explicit Boundaries | Context/token budgets, prefill/decode capacity, streaming resume, hybrid retrieval ACLs, untrusted tool inputs, sandboxing, run state and model/version recovery. |
+
+### Corrections that Interview authoring must not propagate
+
+- A weighted average is not a p99 target, and component latencies must be composed on the actual critical path.
+- `202 Accepted`, broker ACK, sender ACK, database commit, consumer checkpoint, and external provider delivery are different milestones.
+- A lease or leader label does not stop a paused former writer. Protected resources need a checked epoch/fence where external effects are possible.
+- Database -> cache -> queue chains need an outbox/CDC or explicit recovery record. A queue does not make arbitrary effects exactly once.
+- Cached authorization, expiry, private content, or availability must not override current policy. Revalidate or bound the exposure explicitly.
+- Hybrid fan-out moves work to reads, ranking, counters, and hydration; it does not make celebrity traffic disappear.
+- Storage floors are not compute-capacity proofs. Include skew, connection/fan-out state, query fan-out, and recovery headroom.
+- Media staging/processing generations become visible only after integrity and policy checks. Logical expiry is separate from physical cleanup.
+- Model/tool inputs are untrusted data. Host policy controls capabilities, and validation or execution needs the appropriate isolation boundary.
+- Index refresh, source commit, replica visibility, watch freshness, and active-version activation are separate contracts.
+
+### Foundation application log
+
+The foundation remains editable only for evidence-backed reusable gaps. Each new mechanism should refine the canonical guide above rather than create a near-duplicate. Problem-specific calculations and edge cases stay in their design brief and Interview article.

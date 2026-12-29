@@ -1,48 +1,31 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "CDN, Edge Caching, and Content Delivery";
-export const summary = "CDNs cache content at edge PoPs near users, cutting latency and origin load for static assets, video segments, and cacheable API responses.";
+export const summary = "Use a CDN to move repeatable bytes and connection setup near users. Engineer the cache key, freshness and authorization contract, then shield and admit origin misses. An edge hit ratio alone does not prove safety or origin relief.";
 
-const tableTradeoffs = [
+const keyRows = [
   {
-    "benefit": "**Vastly Reduced Latency** (for a cache hit, TTFB drops from a cross-ocean origin round trip, often hundreds of milliseconds, to a nearby edge round trip, often tens of milliseconds)",
-    "cost": "**Stale Content Risks** (cache invalidation lag means users may see outdated state)"
+    Input: "Host, path, normalized query",
+    Include: "Tenant/site, real filters, and content version. Remove tracking parameters only when they cannot change the response",
+    Risk: "Cross-tenant responses if Host is omitted. Hit collapse if arbitrary tokens remain",
   },
   {
-    "benefit": "**Origin Cost Protection** (a high hit ratio, often well above 90% for static assets, offloads most bandwidth and read compute from the database and origin)",
-    "cost": "**Additional Egress Fees** (commercial CDNs charge per gigabyte of transferred data)"
+    Input: "Representation headers",
+    Include: "Relevant Vary dimensions such as encoding or an explicit device/image variant",
+    Risk: "Serving an incompatible variant, or exploding variants with unnormalized values",
   },
   {
-    "benefit": "**DDoS & Spikes Security** (absorbs massive traffic floods at edge PoPs)",
-    "cost": "**Cache Invalidation Complexity** (purging millions of edge caches is expensive and tricky)"
-  }
-];
-
-const tableUsage = [
-  {
-    "problem": "YouTube Video Playback",
-    "usage": "Long-lived edge caching of video segments (chunks) near users, since segments are immutable"
+    Input: "Viewer and authorization",
+    Include: "Prefer public shared objects or short signed URLs. Otherwise explicitly partition by permission variant",
+    Risk: "The most severe failure: one user's private response served to another",
   },
   {
-    "problem": "Instagram Photo Loading",
-    "usage": "High-availability caching of versioned user photos globally"
+    Input: "Cookies and request metadata",
+    Include: "Do not put raw session secrets into keys/logs. Default personalized responses to private/no-store",
+    Risk: "Secret leakage, unbounded cardinality, and accidental shared caching",
   },
-  {
-    "problem": "E-commerce Product Catalogs",
-    "usage": "Edge-caching of static product descriptions and images with short TTL"
-  },
-  {
-    "problem": "Web App Shells (React/Vue builds)",
-    "usage": "Caching static index.html, JS bundles, and CSS stylesheet assets"
-  },
-  {
-    "problem": "Global Dynamic APIs",
-    "usage": "Edge routing optimization and TCP termination to reduce round-trip times"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -53,231 +36,104 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Put egress math before the edge diagram",
+      icon: "📉",
       content: (
         <div className="stack-md">
-          <p className="mb-3">When egress bandwidth or global latency is the bottleneck, we push static and cacheable content to a CDN edge. Origin servers stay authoritative, while edges serve the long tail of reads close to users.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">A CDN is a geographically distributed network of edge servers that cache and serve content close to users.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Reduce latency and origin load by serving repeated reads from edge PoPs instead of the central datacenter.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Static asset delivery (JS, CSS, images), video segment streaming, API acceleration, and DDoS protection.</p>
-            </div>
-          </div>
+          <p>A CDN pays when many users retrieve the same bytes, or when nearby TLS/TCP termination removes long-haul round trips. It does not make a unique, uncacheable response cheap. Calculate delivered traffic and miss-driven origin traffic separately.</p>
+          <FormulaList items={[
+            { label: "Delivered bandwidth", formula: String.raw`B_{edge}=R\times S\times8` },
+            { label: "Logical origin share", formula: String.raw`B_{origin}\approx B_{edge}(1-h)` },
+            { label: "Illustrative API payloads", formula: String.raw`R=200{,}000/s,\;S=20\,KB,\;h=95\%\Rightarrow B_{origin}\approx1.6\,Gb/s` },
+          ]} />
+          <p>The example assumes one origin response per miss and 20 KB decimal payloads. Real origin traffic also includes cache refreshes, revalidation, bypassed requests, shield behavior, and protocol overhead. A regional shield can collapse many edge misses into one origin fill, so per-tier hit ratios must not be multiplied or compared without defining their denominators.</p>
+          <p>Media makes this distinction unavoidable: players consume immutable segments through the CDN while catalog metadata and authorization remain application traffic. The <Link prefetch={false} href="/system-design/problems/15-video-streaming-platform" className="content-internal-link">Video Streaming Platform</Link> uses origin shields and targeted warming for viral starts. The origin does not need to carry every viewer&apos;s playback bandwidth.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. The cache key is an authorization boundary",
+      icon: "🔑",
       content: (
         <div className="stack-md">
-          <p className="mb-2">CDNs trade replicated edge storage for lower RTT and a smaller blast radius on the origin:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🚀 Push Content Closer</p>
-              <p className="concept-subsection">Physically reduce the distance packets travel to minimize physical round-trip times (RTT).</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">💾 Trade Storage for Latency</p>
-              <p className="concept-subsection">Replicate storage capacity globally across hundreds of edge locations to bypass origin lookup times.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🛡️ Reduce Origin Pressure</p>
-              <p className="concept-subsection">Serve as a buffer that absorbs most read traffic so APIs and databases see only cache misses and uncacheable requests.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Define which assets the CDN caches, how long each response remains fresh, and how deployments invalidate old content. Dynamic APIs need explicit cache keys and authorization rules before edge caching is safe.</p>
-          </div>
+          <ContentTable headers={["Input", "Include", "Risk"]} rows={keyRows} />
+          <CodeBlock language="http" code={`# Immutable public representation: new bytes require a new URL
+Cache-Control: public, max-age=31536000, immutable
+ETag: "sha256-9f2..."
+# Example: /media/v81/4s/720p/000184.m4s
+
+# Browser-specific private response, not a shared CDN entry
+Cache-Control: private, no-store
+
+# Short-lived public catalog snapshot; eligible for asynchronous refresh
+Cache-Control: public, max-age=60, stale-while-revalidate=120
+Vary: Accept-Encoding`} />
+          <p><code>Vary</code> asks the cache to partition a URL by selected request headers. It works only when the CDN and origin agree on which dimensions matter and those dimensions are normalized. An <code>ETag</code> supports revalidation. It is not automatically a cryptographic checksum or an authorization check.</p>
+          <p>Signed URLs let an edge validate an expiry and HMAC without calling the origin for every segment. They limit link use until expiry. They do not instantly revoke an already-issued URL. Keep lifetimes short for revocable/private media and enforce deletion, entitlement, and story expiry when issuing playback or manifests. DRM licenses address a separate content-protection concern.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Freshness is chosen per representation",
+      icon: "🏷️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">A CDN moves bytes closer to users, which is essential when egress bandwidth or global latency dominates. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Users are distributed globally, media files are large (video/images), or you face sudden traffic spikes.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Centralized network bottlenecks, expensive cross-region database lookups, and origin server CPU exhaust.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Read latency (Time to First Byte, TTFB), bandwidth/egress costs, and central database availability.</p>
-            </div>
-          </div>
+          <p>Content-addressed or versioned URLs are the cleanest update mechanism. Publish new segment, image, CSS, or JavaScript bytes under a new key with a long immutable TTL, then switch a shorter-lived manifest or HTML pointer after all required assets are durable. Clients already holding the old pointer can finish consistently. New reads discover the new version.</p>
+          <ContentTable headers={["Content", "Freshness policy", "Update behavior"]} rows={[
+            { Content: "Video/image segments and hashed bundles", "Freshness policy": "Long immutable TTL", "Update behavior": "Never mutate bytes at a URL. Publish a new content version" },
+            { Content: "HLS/DASH manifest or app HTML", "Freshness policy": "Short TTL or explicit revalidation", "Update behavior": "Switch only after referenced assets are ready. Purge if the product requires it" },
+            { Content: "Anonymous product/config response", "Freshness policy": "Short TTL plus stale-while-revalidate when tolerated", "Update behavior": "Surrogate-key/tag purge narrows staleness. stale-if-error can protect availability" },
+            { Content: "Personalized feed or account data", "Freshness policy": "Private/no-store by default", "Update behavior": "Do not trade a privacy incident for a higher edge hit ratio" },
+          ]} />
+          <p>A purge is asynchronous distributed cleanup until every tier acknowledges it. Hard privacy/legal deletion needs a complete purge plus authoritative denial of new access. Soft invalidation may intentionally allow stale-while-revalidate. Pattern purges and tag indexes have their own propagation and indexing costs.</p>
+          <p>TTL jitter prevents synchronized expiry. Early refresh or <code>stale-while-revalidate</code> hides origin latency for suitable public values. <code>stale-if-error</code> can extend availability during origin failure, but neither directive is appropriate when serving stale stock, permissions, balances, or revoked content violates the invariant.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. A miss needs admission control all the way to the origin",
+      icon: "🚪",
       content: (
         <div className="stack-md">
-          <p>A request takes the edge-hit path or fetches through the origin on a miss.</p>
-          <FlowList
-            items={[
-              { title: "DNS", children: "Geo-DNS or Anycast resolves to the nearest edge PoP." },
-              { title: "Edge lookup", children: "The PoP checks its local cache for the object key." },
-              { title: "Cache hit", children: "Serve from the edge, so the origin is never touched." },
-              { title: "Cache miss", children: "The edge fetches from an origin shield or the origin directly, then stores with a TTL." },
-              { title: "Invalidation", children: "Use a purge API or versioned URLs when content changes." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-          
-          <h3>The Request Flow</h3>
-          <p >A client request normally hits the Edge PoP first. On a miss, an optional Shield cache tier can absorb the request before it reaches your origin server:</p>
-          <AsciiDiagram diagram={diagram2} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">If your napkin math shows 20 GB/s egress, say CDN before drawing more app servers. Interviewers want to see you catch bandwidth walls early.</p>
-          </div>
+          <FlowList items={[
+            { title: "Select an edge.", children: "GeoDNS offers explicit health/weight steering but depends on resolver location and TTL caches. Anycast follows BGP topology and can reroute during convergence. Neither promises the geographically closest PoP." },
+            { title: "Look up the normalized key.", children: "A local hit avoids every upstream hop. On a miss, consistent ownership directs fills to a regional shield instead of letting each edge choose an arbitrary origin route." },
+            { title: "Collapse equivalent fills.", children: "One in-flight origin request per key at a process or shield serves many waiters. Bound their wait and cap distinct concurrent fills so random misses cannot bypass admission." },
+            { title: "Store according to policy.", children: "Respect response cacheability, variant dimensions, TTL, object size, and authorization. Avoid caching a transient 5xx or an error caused by a bad origin response." },
+            { title: "Protect the origin.", children: "Use global/per-key rate limits, bounded queues, stale responses where allowed, and staged warming. A broad purge or PoP loss is an origin-capacity event." },
+          ]} />
+          <p>Singleflight inside one edge process does not coordinate the fleet. Shields reduce cross-PoP duplication but add lookup latency, storage, and another purge tier. Warm only predicted hot assets. Prewarming an entire long-tail catalog spends bandwidth and storage and can itself overload the origin.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/17-cdn" className="content-internal-link">CDN</Link> design separates edge, regional shield, and origin-shield responsibilities. The same miss-admission ideas apply to application caches in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching and Invalidation</Link>.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Streaming reuses immutable units, not viewer state",
+      icon: "🎬",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Cache TTL, cache key design, and the split between dynamic and static content determine CDN effectiveness, so we compare:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Edge PoPs</strong>: Highly distributed data centers around the world, many located at or inside Internet Service Providers (ISPs) and internet exchanges.</li>
-            <li><strong>Anycast Routing</strong>: Routes users to the topologically nearest Edge PoP automatically using the same shared IP address.</li>
-            <li><strong>Origin Shields</strong>: A high-capacity centralized cache tier protecting the primary backend API from thundering herds.</li>
-            <li><strong>Optimized Cache Keys</strong>: Defining unique cache identifiers (e.g. omitting tracking tokens) to maximize hit ratios.</li>
-            <li><strong>TCP Edge Termination</strong>: Ends client connection handshakes close to the user, speeding up subsequent TLS connections.</li>
-            <li><strong>Dynamic API caching</strong>: Short-TTL edge cache on public GET endpoints like product catalog or config, used when responses are identical across users. Never cache personalized or auth-gated payloads in a shared cache unless the cache key includes the user or variant, and mark such responses <code>Cache-Control: private</code> otherwise.</li>
-            <li><strong>Pull vs push origins</strong>: Pull CDNs fetch on first miss, which is simple and lazy, while push CDNs pre-upload assets before traffic arrives for live events and app releases. Pick push when you know the catalog ahead of a spike.</li>
-          </ul>
+          <p>HLS/DASH players request manifests and short media segments. Shared CMAF/fMP4 segments let both protocols reuse the same cached objects. Shorter segments or low-latency partial segments reduce adaptation and glass-to-glass delay but increase request rate, manifest updates, packaging work, and origin-miss exposure.</p>
+          <p>Opening segments and manifests deserve targeted release warming. The long tail can fill lazily. Byte-range audio/video also caches well when range handling and the cache key are consistent. Personalized ad decisions can vary the playlist while the content and pre-encoded ad segments remain shared cache entries.</p>
+          <p>Edge compute can validate signed tokens, rewrite image variants, select experiments, or attach bounded headers. It should not perform a cross-region database call on every viewer request: that keeps the latency and availability dependency the CDN was meant to remove. Runtime limits, cold starts, and inconsistent global state constrain this tier.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/61-live-streaming-platform" className="content-internal-link">Live Streaming</Link> and <Link prefetch={false} href="/system-design/problems/64-podcast-delivery-platform" className="content-internal-link">Podcast Delivery</Link> designs show two variants: constantly changing live manifests versus mostly stable RSS/audio with conditional requests.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Degrade by content class during failure",
+      icon: "🧯",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Global latency and origin offload cost cache staleness and invalidation complexity, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>On PoP loss, steering moves clients and misses to other edges, increasing their cold-fill load. On origin failure, immutable hits continue, stale eligible content can be served within policy, and uncacheable dynamic writes fail or queue according to product semantics. Multi-CDN steering adds provider resilience but also key/purge consistency, certificate, observability, and cost complexity.</p>
+          <p>Monitor edge and shield hit ratios independently, origin requests and bytes, fill latency, collapsed/waiting fills, revalidation rate, purge age by tier, 5xx caching, and per-key/per-tenant concentration. TTFB should be split into hit, miss, and revalidated paths. A fast aggregate can hide a melting origin.</p>
+          <p>Use a CDN when repeated public bytes, global connection distance, or origin bandwidth dominates. Skip shared caching for unique personalized responses unless a precise variant and authorization model justifies it. Reverse-proxy responsibilities are in <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy Patterns</Link>, and stable key ownership is covered in <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Cache stampede on the origin, stale content after deploy, and dynamic API misuse are the usual problems, so we volunteer fixes:</p>
-          <div className="stack-md">
-            <div >
-              <span className="font-bold text-accent">⏰ Cache Invalidation / Stale Content</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> Content is modified at the origin (e.g., user changes their avatar) but Edge PoPs continue serving the old version due to active Time-To-Live (TTL) policies.</p>
-              <p ><strong>Mitigation:</strong> Implement event-driven cache purges using unique tags (Cache-Tags) or utilize immutable content-addressable URLs (like adding hashes <code>/avatar.abc123x.png</code>) so new content naturally maps to a new key.</p>
-              <AsciiDiagram diagram={diagram3} />
-            </div>
-
-            <div >
-              <span className="font-bold text-accent">❄️ Cold Edge Latency (Cache Miss Penalty)</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> When a request misses the CDN cache, the user experiences a double-penalty: the time to travel to the edge plus the full transit time to the central origin server.</p>
-              <p ><strong>Mitigation:</strong> Pre-warm caches by programmatically hitting new or popular URLs before users request them, and use <code>stale-while-revalidate</code> to immediately serve slightly stale content while fetching fresh data in the background.</p>
-            </div>
-
-            <div >
-              <span className="font-bold text-accent">⛈️ Origin Storm on Broad Purge</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> A global purge after a deploy sends every edge miss to the origin at once and can overwhelm the backend.</p>
-              <p ><strong>Mitigation:</strong> Enforce request collapsing (locking concurrent misses into a single origin request) and deploy an Origin Shield (Mid-Tier Cache) to aggregate edge requests.</p>
-            </div>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Media, static assets, and cacheable API GETs are classic CDN use cases:</p>
-          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for CDN when back-of-envelope egress math exceeds single-origin capacity:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think CDN When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>Your users are distributed globally, causing poor performance in distant countries.</li>
-              <li>You are building media-heavy platforms (Netflix, Instagram, TikTok, YouTube).</li>
-              <li>Your reads outnumber your writes by a huge ratio (e.g. 100:1 or more).</li>
-              <li>You require robust, edge-level security filters (Web Application Firewall, WAF) to block bad bots.</li>
-              <li>You have highly structured, public metadata that remains static for minutes to days.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >A CDN connects to caching patterns, hash-based placement, and proxy routing. The way edges distribute cache targets across many nodes without reshuffling everything on a change is <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>. Each edge PoP is itself an origin-facing cache that forwards and balances misses, which is exactly the role described in <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy Patterns</Link>. And the TTL, stampede-prevention, and invalidation strategies that decide what the edge keeps come straight from <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>. Beyond those, HTTP Cache-Control headers and Anycast routing round out how browser, proxy, and network layers cooperate.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Cache Key Normalization & Vary Headers</h3>
-          <p >The primary way to optimize CDN hit ratio is normalized cache keys. If clients send varied query params (like tracking analytics tokens: <code>?utm_source=x</code>), the CDN will treat each as a separate key, dropping your hit ratio to 0%.</p>
-          <p ><strong>Normalization:</strong> At the edge, the proxy rewrites incoming request keys, stripping tracking parameters and sorting the remaining arguments before checking the cache.</p>
-          <p ><strong>Vary Headers:</strong> When serving dynamic responses (like compression formats <code>gzip</code> vs <code>brotli</code>), the origin returns <code>Vary: Accept-Encoding</code>. This instructs the CDN to cache distinct variants for the exact same URL based on the client&apos;s capabilities.</p>
-          
-          <h3>Anycast Routing Mechanics</h3>
-          <p >Anycast is a network routing technique where multiple physical machines globally advertise the exact same IP address using the BGP (Border Gateway Protocol) routing mesh. When a user requests your site, internet routers naturally forward the packets to the topologically closest hop. This routes users to a nearby PoP in network terms without relying on geo-DNS, although BGP &ldquo;closest&rdquo; is not always geographically closest, and a route change can shift a user mid-connection.</p>
-
-          <h3>Edge Compute & Serverless Functions</h3>
-          <p >Modern CDNs (Cloudflare Workers, Fastly Compute, AWS Lambda@Edge) allow running lightweight JavaScript/Rust code directly inside Edge PoPs. Rather than just returning cached files, you can execute logic at the edge: (1) authenticating API tokens, (2) performing A/B testing splits, (3) dynamically resizing images, or (4) stitching personalized HTML templates (SSI) with low added latency.</p>
-
-          <h3>Signed URLs & HMAC Security</h3>
-          <p >For paid or private content (e.g. Netflix movies or Dropbox files), you cannot expose public URLs. CDNs secure content with <strong>Signed URLs</strong>: the origin generates a temporary access URL containing an expiration timestamp and a cryptographic HMAC signature. The Edge PoP validates the signature locally without contacting the origin, immediately blocking hotlinking or unauthorized sharing.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

@@ -9,7 +9,7 @@ const briefs = fs.existsSync(briefDir) ? fs.readdirSync(briefDir).filter((file) 
 const covered = new Set<number>();
 for (const file of briefs) {
   const text = fs.readFileSync(path.join(briefDir, file), "utf8");
-  for (const match of text.matchAll(/^## (\d+)\./gm)) covered.add(Number(match[1]));
+  for (const match of text.matchAll(/^## (\d+)(?:\.|\s)/gm)) covered.add(Number(match[1]));
 }
 for (let i = 1; i <= 119; i++) if (!covered.has(i)) errors.push(`Missing reviewed design brief for problem ${i}`);
 

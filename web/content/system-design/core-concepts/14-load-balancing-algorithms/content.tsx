@@ -1,69 +1,41 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Load Balancing Algorithms";
-export const summary = "Load balancers spread traffic across server pools at L4 (TCP) or L7 (HTTP). Algorithm choice and health checks matter especially for long-lived WebSocket connections.";
+export const summary = "Choose balancing from the unit of work and the backend invariant. L4 distributes flows, L7 can distribute requests and apply HTTP policy. Health, draining, overload limits, and stable membership matter as much as the selection algorithm.";
 
-const tableDataAlgos = [
+const algorithmRows = [
   {
-    "algorithm": "Round Robin",
-    "mechanic": "Steers requests sequentially down the server list.",
-    "pros": "Zero CPU overhead and completely predictable.",
-    "cons": "Ignores current server CPU load or request execution complexity."
+    Policy: "Weighted round robin / random",
+    Signal: "Static capacity weights; no live load signal",
+    "Best fit": "Similar request costs on stateless pools. Random avoids synchronized sequence effects",
+    "Blind spot": "Slow requests and changing backend capacity create imbalance",
   },
   {
-    "algorithm": "Weighted Round Robin",
-    "mechanic": "Each server gets a weight, so higher-capacity nodes receive proportionally more requests.",
-    "pros": "Handles heterogeneous hardware (8-core vs 32-core instances).",
-    "cons": "Static weights drift if load patterns change, and they require manual or autoscaler tuning."
+    Policy: "Least connections / least outstanding requests",
+    Signal: "Current active flows or in-flight requests, optionally weighted",
+    "Best fit": "Variable-duration RPCs and long-lived connections",
+    "Blind spot": "One socket or request can have very different cost. Local counters are stale",
   },
   {
-    "algorithm": "Least Connections",
-    "mechanic": "Steers requests to the server with the fewest active TCP sockets.",
-    "pros": "Ideal for long-lived states (WebSockets, streaming channels).",
-    "cons": "Requires tracking active states, adding small lookup overheads."
+    Policy: "Peak EWMA / latency-aware",
+    Signal: "Recent response latency with outstanding-load adjustment",
+    "Best fit": "Services where slow hosts predict a worsening tail",
+    "Blind spot": "A fast but failing host can look attractive, so combine it with health and error ejection",
   },
   {
-    "algorithm": "Power of Two Choices",
-    "mechanic": "Pick two random servers, then route to the one with fewer active connections.",
-    "pros": "Near-optimal load spread with O(1) state, and available in Envoy as its least-request policy.",
-    "cons": "Slightly more randomness than global least-connections, and needs connection counters."
+    Policy: "Power of two choices",
+    Signal: "Sample two eligible hosts and compare their load metric",
+    "Best fit": "Large pools where global minimum selection is costly and herd-prone",
+    "Blind spot": "Still only as good as the sampled metric and membership view",
   },
   {
-    "algorithm": "IP / Source Hash",
-    "mechanic": "Routes requests by client IP hash modulo active node count.",
-    "pros": "Simple state persistence (sticky sessions) without central caches.",
-    "cons": "Re-routing occurs if servers scale up/down (forces Consistent Hashing)."
-  }
-];
-
-const tableDataLayers = [
-  {
-    "layer": "Layer 4 (L4) Transport",
-    "protocol": "TCP / UDP packets routing.",
-    "overhead": "Ultra-low (packets are routed immediately without reading HTTP bodies).",
-    "security": "SSL decryption happens downstream at the application servers."
+    Policy: "Ring hash / Maglev",
+    Signal: "Request key plus a stable backend table or lookup ring",
+    "Best fit": "Cache ownership, room/channel affinity, flow stickiness",
+    "Blind spot": "Does not balance hot keys. Membership changes and overload need spillover rules",
   },
-  {
-    "layer": "Layer 7 (L7) Application",
-    "protocol": "HTTP / HTTP/2 / WebSocket headers parsing.",
-    "overhead": "Moderate (requires full request decryption to read URL paths/headers).",
-    "security": "Enables central SSL termination, header injection, and cookie sticky routing."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**L4 Latency Economy** (routes raw network packets at wire-speed without decrypting HTTP headers, maximizing throughput)",
-    "cost": "**No Content-Aware Routing** (unable to route requests by URL path, query params, or client cookie types)"
-  },
-  {
-    "benefit": "**L7 Smart Routing** (easily direct `/users` to the user service fleet, terminate SSL centrally, and enforce rate limits)",
-    "cost": "**High CPU Overhead** (decrypting TLS keys and inspecting HTTP bodies requires significant compute power)"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -74,216 +46,104 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Balancing load and preserving ownership are different goals",
+      icon: "↔️",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Once you have more than one app server, you need a load balancer, but the algorithm matters as much as the box. Round-robin is the default, while consistent hashing and least-connections solve sticky sessions and uneven load.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Load balancers act as central gateways, routing incoming traffic streams across a fleet of backend servers to prevent hotspots and ensure high availability.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Preventing single-server exhaustion, providing failover routing, and maximizing overall system QPS capacity.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Stateless web server pools, API gateways, reverse proxies, and microservices internal meshes.</p>
-            </div>
-          </div>
+          <p>A load balancer chooses an eligible backend for a unit of work. Sometimes the goal is to equalize in-flight cost. At other times it is to send the same key to the same cache or room owner. Least-load and hash-based policies optimize different things. Calling both &ldquo;load balancing&rdquo; does not make them interchangeable.</p>
+          <p>First make ordinary application servers stateless: put sessions, durable messages, and shared counters in their proper stores. Then round robin, random, or least-outstanding selection can move work freely during failures and deployments. Add affinity only when local state or cache reuse produces a measurable benefit.</p>
+          <p>Affinity is not a correctness guarantee. A backend can die, a corporate NAT can concentrate thousands of source IPs, and a hot key can defeat a perfect ring. If a session cannot survive rerouting, either recover from shared authoritative state or fail explicitly. Silently running against the wrong local state is worse.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. L4 sees flows; L7 sees messages",
+      icon: "🌐",
       content: (
         <div className="stack-md">
-          <p className="mb-2">L4 balances connections while L7 balances HTTP requests, so pick the layer that sees enough context to route correctly:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🔗 Layer 4 Transport</p>
-              <p className="concept-subsection">Low overhead routing. Looks only at IP addresses and TCP port numbers, forwarding raw packets to servers without opening them.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🧠 Layer 7 Smart Routing</p>
-              <p className="concept-subsection">High intelligence. Decrypts HTTP/TLS traffic to steer requests dynamically based on URL paths (<code>/feed</code>), cookies, or headers.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🏥 Active Health Checks</p>
-              <p className="concept-subsection">Continuously ping downstream nodes. Automatically eject crashed servers from the active routing pool within seconds.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Choose the load-balancing layer and algorithm from the traffic. Long-lived connections usually suit least-connections, while stateful backends need consistent hashing or sticky sessions.</p>
-          </div>
+          <p>An L4 balancer forwards TCP or UDP using addresses, ports, and flow state. It can preserve TLS end to end and usually carries high connection/bandwidth volume without HTTP parsing. A network load balancer does not become application-aware merely because its traffic happens to contain HTTP.</p>
+          <p>An L7 proxy terminates or understands the application protocol. It can route <code>/checkout</code> separately from <code>/feed</code>, select on headers, terminate TLS, apply retries and limits, and balance individual HTTP/2 requests over shared client connections. Those features require proxy CPU, connection pools, certificates, and careful timeout behavior.</p>
+          <ContentTable headers={["Traffic", "Selection unit", "Reasonable starting point", "Watch for"]} rows={[
+            { Traffic: "Stateless REST / gRPC", "Selection unit": "Request or RPC", "Reasonable starting point": "L7 random or least outstanding, weighted for heterogeneous pools", "Watch for": "Retry amplification and varied RPC cost" },
+            { Traffic: "WebSocket chat", "Selection unit": "Initial connection, then pinned flow", "Reasonable starting point": "L7/L4 least connections with drain and reconnect support", "Watch for": "Busy rooms are invisible to connection counts" },
+            { Traffic: "Cache lookup", "Selection unit": "Cache key", "Reasonable starting point": "Consistent hash or managed slot map", "Watch for": "One viral key and cold-cache recovery" },
+            { Traffic: "Large response / media origin", "Selection unit": "Flow or request, often egress-dominated", "Reasonable starting point": "L4, with direct server return only when network topology supports it", "Watch for": "Bandwidth, SNAT ports, and origin shields" },
+          ]} />
+          <p>A WebSocket receives its balancing decision during upgrade. Later frames do not get redistributed. Similarly, L4 connection balancing does not equalize requests multiplexed inside one long-lived HTTP/2 connection. Name the actual unit before claiming even QPS.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Pick the cheapest signal that predicts saturation",
+      icon: "📊",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Load balancers distribute traffic and hide backend failures, and the algorithm choice affects stickiness, fairness, and tail latency. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Your system scales beyond a single server instance, requiring horizontal pools of web hosts to handle QPS demand.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Single-point-of-failure outages, server CPU overloads, uneven user requests distribution, and network congestion.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Request latency distributions, horizontal system scale boundaries, cluster resiliency, and network resource utilizations.</p>
-            </div>
-          </div>
+          <ContentTable headers={["Policy", "Signal", "Best fit", "Blind spot"]} rows={algorithmRows} />
+          <p>Least <strong>outstanding requests</strong> is usually more informative for HTTP than least TCP connections. Even outstanding count misses CPU-heavy versus I/O-bound requests. Latency-based routing adapts better to mixed work but can chase noisy samples. Smooth measurements and retain a minimum sample/health gate.</p>
+          <p>Power of two choices avoids asking every backend for a global minimum on every request. It reduces selection coordination and limits synchronized herds, but does not guarantee a near-optimal tail under arbitrary workloads. Envoy&apos;s least-request policy uses this sampled approach. The measured load signal and outlier handling still determine the outcome.</p>
+          <p>Weights should reflect measured serving capacity, not instance count or vCPU marketing. An autoscaler can add nodes while a cache is cold, a dependency is throttled, or a deployment halves capacity. Slow-start weights let new backends warm before receiving their full share.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Size for the fleet after failures, not the average day",
+      icon: "📐",
       content: (
         <div className="stack-md">
-          <p>Trace the request from network entry to the selected backend.</p>
-          <FlowList
-            items={[
-              { title: "DNS and L4 entry", children: "The client connects to a VIP, and the L4 LB forwards TCP to a healthy backend." },
-              { title: "L7 routing", children: "The HTTP LB inspects the path and headers and routes to service pools." },
-              { title: "Algorithm pick", children: "Use round-robin for uniform servers, least-connections for long-lived requests, and consistent hash for cache affinity." },
-              { title: "Health checks", children: "Evict unhealthy nodes, and state the interval and threshold." },
-              { title: "Sticky sessions", children: "Use these only if state cannot move to Redis." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say L4 vs L7 and name your algorithm in one breath, such as &ldquo;L7 round-robin for stateless REST, consistent hash for cache nodes.&rdquo; That signals you know the layer, not just the box.</p>
-          </div>
+          <FormulaList items={[
+            { label: "Minimum healthy instances", formula: String.raw`N\ge\left\lceil\frac{\lambda_{peak}}{\mu_{instance}\,u_{target}}\right\rceil` },
+            { label: "After F instances fail", formula: String.raw`N-F\ge\left\lceil\frac{\lambda_{peak}}{\mu_{instance}\,u_{target}}\right\rceil` },
+            { label: "Example at 100k requests/s", formula: String.raw`\mu=2{,}000/s,\;u=0.6,\;F=2\Rightarrow N\ge86` },
+          ]} />
+          <p>This is queueing headroom, not a universal latency model. <code>μ</code> must come from a load test at the real request mix, and <code>u</code> leaves room for bursts and tail work. The example yields about 83.34 healthy instances, rounds to 84, then adds two failure reserves. It says nothing about database or downstream capacity.</p>
+          <p>A balancer can make overload worse by sending more work to the few remaining healthy hosts. Enforce connection/request limits, bounded queues, per-tenant fairness, and load shedding. If only 40% of the fleet can serve, preserving 100% admission is not a valid availability target.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Health is a lifecycle: ready, serving, draining, gone",
+      icon: "🩺",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Algorithm choice depends on request length, statefulness, and hot-key distribution, so we compare:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Core Load Balancing Algorithms</strong>: Matching routing logic to workloads:</li>
-          </ul>
-          <ContentTable headers={["Routing Algorithm", "Steering Mechanic", "Primary Advantage", "Severe Drawback"]} rows={tableDataAlgos} />
-          
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li>L4 sees TCP connections while L7 sees HTTP requests, so pick the layer that has enough context to route correctly:</li>
-          </ul>
-          <ContentTable headers={["Layer Profile", "Protocol Focus", "CPU / Latency Overhead", "Security Features"]} rows={tableDataLayers} />
-
-          <p className="concept-subsection"><strong>Health check types:</strong> <em>TCP connect</em> (port open), <em>HTTP GET</em> (200 on <code>/health</code>), and <em>gRPC health</em> probes. Layer-7 checks catch app-level failures that TCP misses, so tune the interval and unhealthy threshold to avoid flapping during deploys.</p>
+          <FlowList items={[
+            { title: "Gate readiness.", children: "A process with an open port may still be loading configuration, cache snapshots, or certificates. Send traffic only when the specific service can answer." },
+            { title: "Detect failure at two levels.", children: "Active TCP/HTTP/gRPC probes find unavailable hosts. Passive outlier detection reacts to real 5xx responses, timeouts, and connection errors. Neither should deep-check every dependency and mass-eject the fleet." },
+            { title: "Drain before removal.", children: "Stop new work, let eligible requests finish, send HTTP/2 GOAWAY where appropriate, and require WebSocket clients to reconnect after a bounded grace period." },
+            { title: "Reintroduce gradually.", children: "Require consecutive successes and ramp weight. A recovered host with cold state should not immediately receive a synchronized burst." },
+          ]} />
+          <p>Probe timing determines a detection bound. With probes started every five seconds and two-second timeouts, the third failed probe finishes about 12 seconds after the first starts. If the scheduler instead waits five seconds after each result, detection takes about 16 seconds. Faster checks increase control-plane traffic and false ejections during transient stalls.</p>
+          <p>Retries belong above this lifecycle with explicit budgets. Retry a safe/idempotent request to a different eligible host when the original outcome is safe to retry. Do not blindly repeat a non-idempotent command after a timeout. Hedge only measured tail-sensitive reads and cancel or absorb the loser.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Stable hashing reduces movement, not hotspots",
+      icon: "💍",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Better distribution and failover cost complexity and potential hotspots, so we name both:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>Plain <code>hash(key) mod N</code> remaps most keys when <code>N</code> changes. A consistent-hash ring with virtual nodes or a Maglev-style lookup table limits disruption and gives fast owner selection. Slot maps owned by a configuration system are often clearer when placement, replication, and migration must be explicit.</p>
+          <p>When the selected owner is overloaded, define spillover: try the next healthy replica, serve a stale copy, or shed work. Blind overflow to the next node can cascade around the ring. For one viral key, replicate read-only values across subkeys, use a small L1 cache, or precompute a response. Hashing the same key more cleverly still selects the same owner.</p>
+          <p>The <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link> primitive covers movement and virtual nodes. The <Link prefetch={false} href="/system-design/problems/27-distributed-cache" className="content-internal-link">Distributed Cache</Link> uses key ownership for locality, while the <Link prefetch={false} href="/system-design/problems/11-typeahead-autocomplete" className="content-internal-link">Autocomplete</Link> design needs hot-prefix replication in addition to prefix routing.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Apply the whole policy at the real ingress",
+      icon: "🚪",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Thundering herd on recovery, sticky-session traps, and health-check flapping are the usual risks, so we lead with these:</p>
-          <div >
-            <span className="font-bold text-accent">🌩️ Load Balancer SPOF</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> One load balancer in front of the fleet becomes a single point of failure, so if it dies, all traffic stops.</p>
-            <p ><strong>Mitigation:</strong> Active-passive LB pairs with VRRP virtual IP failover, or DNS anycast across multiple active entry points.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 WebSocket Load Imbalance</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Round robin spreads new connections evenly, but chat traffic concentrates on a subset of sockets, so some servers overload while others sit idle.</p>
-            <p ><strong>Mitigation:</strong> Use least-connections routing for persistent sockets and drain connections slowly during rolling deploys.</p>
-          </div>
+          <p>The <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Real-Time Chat</Link> gateways need least-connection or resource-aware placement at connection time, plus room-aware backpressure and graceful reconnect. Least connections alone will not notice that one gateway owns several extremely active rooms. Heartbeats, socket memory, outbound bandwidth, and event rates are better saturation signals.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/30-load-balancer" className="content-internal-link">Load Balancer</Link> problem combines GeoDNS/Anycast regional steering, a redundant regional VIP, L4 flow forwarding, and an L7 proxy fleet. VRRP failover can lose unsynchronized NAT flow state. Anycast follows BGP topology and convergence rather than promising the geographically closest or instantly failed-over site. DNS TTLs influence migration, but resolvers, clients, and existing connections can outlast the intended switchover.</p>
+          <p>Direct server return can keep large response traffic off the balancer&apos;s return path, but requires suitable L2 or tunnel configuration and does not remove inbound flow-table work. SNAT-based fleets also need enough source IP/port tuples for upstream connections.</p>
+          <p>Pair this routing decision with <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy</Link> for the trust boundary, <Link prefetch={false} href="/system-design/core-concepts/37-backpressure-and-load-shedding" className="content-internal-link">Backpressure</Link> for saturation, and <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Retries and Bulkheads</Link> for failure containment. A named algorithm without those controls is an incomplete ingress design.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">These scenarios map to specific LB algorithms and layers:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>AWS ALB (L7)</strong>: Leveraged to route HTTP path queries dynamically, where <code>/api/v1/checkout</code> routes to payment fleets and <code>/static/logo.png</code> routes to a separate static-asset service (an ALB cannot target S3 directly, so static files usually go through a CDN instead).</li>
-            <li><strong>NGINX Proxy (L7)</strong>: Deployed as a high-concurrency gateway handling TLS decryption, rate limiting, and sticky session cookies for downstream monolith pools.</li>
-            <li><strong>HAProxy (L4/L7)</strong>: Configured at L4 to forward high-concurrency database queries directly across read replicas with very low per-connection overhead.</li>
-          </ul>
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Add a load balancer when multiple app instances serve the same API or WebSocket gateway:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Load Balancing When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing any horizontally scaled system architecture with more than one server node.</li>
-              <li>You need to decouple client applications from exact physical backend server IP addresses.</li>
-              <li>You face high SSL/TLS handshake decryption overheads that must be terminated at a central infrastructure tier.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Load balancing connects to proxy architecture, hash-ring routing, and edge steering. The structural difference between a plain proxy, a reverse proxy, and a balancer is laid out in <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy Patterns</Link>. The technique that keeps sticky connections mapped to the same backend even as nodes scale up and down is <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>. And pushing that routing decision all the way out to geographic entry points is the job of <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>BGP Anycast Edge Steering</h3>
-          <p >For massive global web entries, systems bypass local L7 load balancers at the entry-level by deploying <strong>Anycast Routing</strong> combined with <strong>ECMP (Equal-Cost Multi-Path)</strong> at the BGP edge routers layer:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Multiple load balancer gateways in different datacenters advertise the exact same IP address to global routers using BGP.</li>
-            <li>When a client sends TCP packets, global internet routers steer them geographically to the closest physical load balancer announcing that IP.</li>
-            <li>If datacenter A goes offline, global routers automatically re-converge BGP routes to steer traffic to datacenter B, which keeps entryway downtime short, though BGP convergence is not instant.</li>
-          </ol>
-        </div>
-      )
-    }
-  ]
+  ],
 };

@@ -1,53 +1,9 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Distributed File Systems: GFS & HDFS";
-export const summary = "GFS and HDFS spread large files across commodity servers as fixed-size blocks. A NameNode holds metadata, while DataNodes store bytes and replicate for rack-aware durability.";
-
-const tableNodes = [
-  {
-    "node": "Master / NameNode",
-    "mechanic": "Maintains directory tree hierarchy and maps file paths to block arrays in RAM.",
-    "role": "Single Coordinator (saves metadata edit logs to disk and does NOT touch file data bytes)."
-  },
-  {
-    "node": "Worker / DataNode",
-    "mechanic": "Stores raw data blocks (64 MB chunks in GFS, 128 MB blocks by default in current HDFS) as files on local Linux disks.",
-    "role": "Data Store (streams block bytes directly to clients and forwards bytes along the replication pipeline, with 3x replication by default)."
-  }
-];
-
-const tableUsage = [
-  {
-    "system": "Hadoop MapReduce / Spark",
-    "dfs": "HDFS (Distributed File System)",
-    "rationale": "High-volume sequential data-analytics jobs stream blocks locally from neighboring DataNodes, conserving cross-rack network bandwidth."
-  },
-  {
-    "system": "BigTable / HBase",
-    "dfs": "GFS / HDFS Storage Layer",
-    "rationale": "Appends database WAL records and SSTable segments sequentially to immutable DFS blocks, utilizing native 3x replica durability."
-  },
-  {
-    "system": "ML Training Data Lake",
-    "dfs": "HDFS or cloud object store (S3 + Spark)",
-    "rationale": "Terabyte Parquet datasets land as large sequential files. Many teams now skip on-prem HDFS and read S3 directly, which keeps the same append-only access pattern with managed durability."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Sequential Throughput Economy** (streaming massive 128 MB blocks directly from DataNodes achieves bare-metal disk throughput speeds)",
-    "cost": "**No Random Modifies** (HDFS files are write-once with append only, and GFS is optimized for appends, so editing bytes in the middle of a file is not supported in HDFS and is discouraged in GFS)"
-  },
-  {
-    "benefit": "**Commodity Fleet Durability** (built-in 3x replication across distinct hardware server racks shields vs routine host failures)",
-    "cost": "**Master Metadata RAM Limits** (because the NameNode maps every block in RAM, small-file proliferation exhausts Master memory)"
-  }
-];
+export const summary = "GFS and HDFS optimize large sequential files by separating metadata coordination from block transfer. Their scale comes from large blocks, direct client-to-worker I/O, and rack-aware repair; metadata availability, small files, and single-writer semantics are the important limits.";
 
 export const content: ConceptContent = {
   slug: "24-distributed-file-systems-gfs-hdfs",
@@ -57,203 +13,105 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
-      content: (
-        <div className="stack-md">
-          <p className="mb-3">When data is too big for one disk, distributed file systems split files into chunks across commodity machines. GFS and HDFS are the textbook models, with a master for metadata and chunkservers for bytes.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Master-worker distributed filesystems (GFS, HDFS) designed to store and stream massive, multi-terabyte files across clusters of commodity hardware servers.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Providing high-throughput sequential data access for analytics engines while surviving frequent physical server disk failures.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Analytical data lakes, MapReduce/Spark data sources, and LSM-tree database storage backings (HBase on HDFS, Bigtable on GFS).</p>
-            </div>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">GFS/HDFS solved &quot;store multi-TB files on cheap disks&quot; for the MapReduce era. Modern cloud data lakes often replace HDFS with <strong>S3 plus Spark or Presto</strong>, as covered in <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Storage Types: Block, File, Object</Link>, which keeps the same sequential read pattern with no NameNode RAM ceiling. Still name GFS/HDFS when the interviewer asks about Hadoop-era architecture or block replication mechanics.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">👑 Decoupled Master Control</p>
-              <p className="concept-subsection">The NameNode manages directory and block mappings only. Clients query the Master for block addresses, then read data bytes directly from DataNodes.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🧱 Massive Block Segmentation</p>
-              <p className="concept-subsection">Files are cut into massive blocks (64 MB in GFS, 128 MB by default in HDFS 2 and later, rather than standard 4 KB OS filesystem sectors) to minimize NameNode metadata RAM footprints.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🧱 Pipeline replication</p>
-              <p className="concept-subsection">During file writes, clients stream block chunks to DataNode A in a pipeline. Node A forwards bytes to B, which forwards to C, minimizing network bottlenecks.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">You rarely design a new GFS, but the pattern appears in S3 (object and metadata separation) and HBase. Mention the single master bottleneck, the large chunk size (64MB), and append-only writes. It is good for batch analytics, not low-latency OLTP.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Distributed file systems split large files across commodity nodes, and GFS and HDFS are the textbook models. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing massive big-data batch analytics platforms, or configuring file-level storage systems for petabyte-scale log pipelines.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Master metadata storage exhaustion, data pipeline network congestions, and critical data loss from frequent hardware server disk crashes.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Data pipeline sequential read throughput, cluster storage cost boundaries, rack-aware durability, and fault recovery speeds.</p>
-            </div>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-4",
-      title: "4. Architecture & Data Flow",
+      title: "1. Keep metadata off the bulk-data path",
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p>GFS separates metadata lookups from the data path and repairs lost replicas in the background.</p>
-          <FlowList
-            items={[
-              { title: "Client.", children: "The library splits the file into 64 MB chunks." },
-              { title: "Master.", children: "The metadata server maps each chunk to its chunkserver locations." },
-              { title: "Write.", children: "Pipeline chain replication writes to chunkservers." },
-              { title: "Read.", children: "The client contacts the master for locations and reads from the nearest replica." },
-              { title: "Fault.", children: "The master re-replicates under-replicated chunks." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Note the single master metadata bottleneck, since interviewers often ask how you&apos;d scale metadata (HDFS Federation with several independent namespaces, a sharded metadata service, or migration to an object store).</p>
-          </div>
+          <p>GFS and HDFS divide a large file into fixed-size logical chunks/blocks distributed across worker machines. GFS calls its metadata coordinator the master and workers chunkservers; HDFS calls them the NameNode and DataNodes. The coordinator owns namespace, file-to-block mapping, placement, leases or write coordination, and repair decisions. Workers store block files on local disks and serve bytes.</p>
+          <ContentTable headers={["Component", "Owns", "Does not do"]} rows={[
+            { Component: "GFS master / HDFS NameNode", owns: "Directory and file metadata, block IDs and locations, placement/repair control, coordination state", does: "Stream every file payload through its own network interface" },
+            { Component: "GFS chunkserver / HDFS DataNode", owns: "Local block bytes, checksums, read/write serving, heartbeat and block reports", does: "Independently decide the authoritative global namespace" },
+            { Component: "Client library", owns: "Metadata requests, direct worker connections, block verification, pipeline/lease protocol and retries", does: "Assume a metadata lookup means the whole file lives on one node" },
+          ]} />
+          <p>A read asks the coordinator for the relevant block locations once, then streams from a suitable replica. Subsequent blocks can reuse metadata/cache when allowed. A large sequential read therefore scales across worker disks and network links instead of bottlenecking on the NameNode.</p>
+          <p>Classic GFS chunks are 64 MB; current HDFS commonly defaults to 128 MB blocks. HDFS does not preallocate the entire configured block size for a short final block. Large logical blocks reduce namespace entries, metadata requests, and transfer setup overhead; they are not a claim that every small file consumes 128 MB of disk.</p>
         </div>
-      )
+      ),
+    },
+    {
+      type: "section-2",
+      title: "2. A write is a coordinated pipeline with a publication point",
+      icon: "🧱",
+      content: (
+        <div className="stack-md">
+          <FlowList items={[
+            { title: "Create metadata.", children: "The client asks the NameNode to create the file. Permission and namespace checks happen before data transfer; the NameNode chooses DataNodes for each new block." },
+            { title: "Stream packets.", children: "The client sends data to the first DataNode. It forwards bytes to the second, which forwards to the third in a typical three-replica pipeline." },
+            { title: "Acknowledge along the chain.", children: "Checksums detect damaged transfer/storage. Acknowledgments flow back through the pipeline. A failed node causes pipeline recovery using the successful data and a new generation/placement as required." },
+            { title: "Complete and close.", children: "The client finishes all blocks and the NameNode records completion. Readers must see a coherent file length and committed blocks, not an arbitrarily growing metadata state." },
+          ]} />
+          <p>The pipeline uses each node&apos;s outbound link for forwarding rather than making the client serialize three full copies. It does not reduce total stored bytes. Replication is commonly three by configuration, not a universal constant, and a write acknowledgement means the configured pipeline succeeded—not that every future failure is survivable.</p>
+          <CodeBlock language="text" code={`client --packets--> DN-A --forward--> DN-B --forward--> DN-C
+        <--ack-------- DN-A <--ack------- DN-B <--ack------- DN-C
+
+If DN-B fails, do not report a normal successful write and leave one hidden copy.
+Recover the pipeline/generation, replace the target as needed, and retain only
+replicas at the accepted block generation. Client retries must follow the write protocol.`} />
+          <p>GFS uses a lease to select a primary chunkserver that orders mutations for a chunk; secondaries follow that order. Record append has special at-least-once semantics and can leave duplicates/padding after retries, so applications must handle them. HDFS favors a single writer with append support and file leases; it does not offer arbitrary concurrent POSIX writes or general in-place random updates.</p>
+        </div>
+      ),
+    },
+    {
+      type: "section-3",
+      title: "3. Placement and repair determine the durability envelope",
+      icon: "🌐",
+      content: (
+        <div className="stack-md">
+          <p>Three copies on one rack survive independent disk failures better than one copy, but a rack power or top-of-rack switch failure removes all three. HDFS&apos;s usual three-replica placement favors a local first replica, a second off-rack, and a third on another node in that remote rack. This balances write traffic with rack-failure tolerance; administrators can define different policies.</p>
+          <p>DataNodes send heartbeats and block reports. The NameNode uses them to discover missing, excess, corrupt, or under-replicated blocks and schedules replication from surviving copies. A temporary heartbeat timeout should not trigger an uncontrolled copy storm. Repair priority depends on how few copies remain and whether a block is expected on decommissioning or stale nodes.</p>
+          <FormulaList items={[
+            { label: "Replicated raw capacity", formula: String.raw`S_{raw}\approx S_{logical}\times RF + S_{metadata/scratch}` },
+            { label: "Repair bandwidth floor", formula: String.raw`B_{repair}\geq\frac{Bytes\ to\ restore}{Target\ repair\ time}` },
+            { label: "Illustrative k+m erasure overhead", formula: String.raw`Overhead=\frac{k+m}{k}` },
+          ]} />
+          <p>Restoring 20 TiB in one hour needs at least about <code>20 TiB / 3600 s ≈ 5.8 GiB/s</code> of effective end-to-end copy bandwidth. That competes with reads and writes and assumes surviving replicas can supply it. Rack placement plus fast repair is the actual failure argument, not “replication factor three” alone.</p>
+          <p>Modern HDFS also supports erasure coding for suitable immutable/cold data. It reduces raw overhead versus three replicas but increases reconstruction I/O and small/random-read complexity. This is distinct from classic GFS&apos;s replicated chunks and from the host-local parity in <Link prefetch={false} href="/system-design/core-concepts/22-raid-and-durability-basics" className="content-internal-link">RAID</Link>.</p>
+        </div>
+      ),
+    },
+    {
+      type: "section-4",
+      title: "4. Metadata is both a capacity ceiling and an availability dependency",
+      icon: "🧠",
+      content: (
+        <div className="stack-md">
+          <p>The NameNode keeps serving metadata structures in memory for fast lookup. Every file, directory, and block adds entries; millions of tiny files increase heap, garbage collection, namespace persistence, restart work, and block-report processing even if their byte count is small. Pack records into larger SequenceFiles, Parquet files, or archives when the access pattern permits. Compaction changes the layout, not the application&apos;s small-object semantics automatically.</p>
+          <p>A classic single active NameNode makes namespace operations unavailable during failure even though DataNode bytes remain on disk. HDFS HA keeps an active and standby synchronized through a quorum of JournalNodes (or another supported shared-edit mechanism). Failover controllers promote one active, and fencing prevents an isolated old active from continuing writes. A standby without safe fencing risks split-brain metadata.</p>
+          <p>The edit log records namespace changes; the fsimage is a checkpoint of namespace state. A secondary/checkpointing NameNode can merge those to bound edit-log growth, but that alone is not a hot HA standby. Distinguish faster restart from automatic failover.</p>
+          <p>Federation lets multiple NameNodes own independent namespaces and share DataNode storage. It scales administrative/namespace islands; it does not transparently shard one giant directory. Router-based federation or a redesigned metadata service can add a routing layer. Migrating to object storage changes consistency and operation semantics rather than simply deleting the NameNode problem.</p>
+        </div>
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Large chunk size, a single master, and append-only writes are the design characteristics we compare, starting with the cluster roles that separate who holds metadata from who holds the data bytes:</p>
-          <ContentTable headers={["Node Type", "Operational Mechanic", "Architectural Role"]} rows={tableNodes} />
-        </div>
-      )
-    },
-    {
-      type: "section-6",
-      title: "6. Strategic Tradeoffs",
+      title: "5. Sequential analytics fits; interactive mutable state does not",
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Petabyte scale on cheap hardware trades vs the master bottleneck and latency, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <ContentTable headers={["Workload property", "GFS/HDFS consequence", "Choose differently when"]} rows={[
+            { property: "Multi-GB/TB files, sequential scans", consequence: "Large transfers amortize metadata and connection setup; schedule compute near replicas when useful", alternative: "Tiny interactive requests dominated by lookup latency" },
+            { property: "Create, append, close, read many times", consequence: "Immutable/sealed blocks simplify replication and compute recovery", alternative: "Concurrent range updates and POSIX rename/lock contracts" },
+            { property: "Commodity disk/node failures expected", consequence: "Checksums, replicas and background re-replication are normal operation", alternative: "Single-node durability is the only requirement; distributed operation is unnecessary" },
+            { property: "Many small mutable records", consequence: "Metadata and lookup overhead dominate", alternative: "Use PostgreSQL, a key-value store, or a database above a suitable storage layer" },
+          ]} />
+          <p>HBase can put WAL files and immutable SSTables on HDFS while providing indexed record access above it. HDFS remains the block store; HBase owns regions, MemStores, compaction, and query routing. Spark/MapReduce similarly exploit large file splits, but task locality is an optimization, not a correctness requirement.</p>
+          <p>Cloud data lakes often store the same large Parquet files in object storage. That separates storage from compute and avoids operating HDFS, while introducing provider-specific listing, request-rate, consistency, and metadata-catalog concerns. It does not make GFS/HDFS mechanisms obsolete: large immutable objects, direct byte paths, placement, and repair remain useful ideas.</p>
+          <p>Compare the interface in <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Storage Types</Link>. Shared NFS paths, HDFS analytical blocks, and HTTP object keys are not interchangeable labels.</p>
         </div>
-      )
+      ),
     },
     {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      type: "section-6",
+      title: "6. Carry the mechanism into our storage problems",
+      icon: "🧩",
       content: (
         <div className="stack-md">
-          <p className="mb-2">The master SPOF, small-file overhead, and hotspot chunks are the usual pitfalls, so we volunteer mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">Small-file NameNode pressure</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Millions of small files (10 KB each) each consume block metadata in NameNode RAM (a common rule of thumb is roughly 150 bytes per file, directory, or block object). The master runs out of memory and the cluster stalls.</p>
-            <p ><strong>Mitigation:</strong> Pack small records into larger archive files (SequenceFile, HAR) so one logical file maps to fewer blocks.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 NameNode Single Point of Failure (SPOF)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> If the single active Master NameNode crashes, metadata mappings are inaccessible, completely freezing all cluster write/read operations.</p>
-            <p ><strong>Mitigation:</strong> Run HDFS High Availability: a standby NameNode shares the edit log with the active one (for example through JournalNodes), and ZooKeeper-based failover controllers promote it when the active fails.</p>
-          </div>
+          <p>The <Link prefetch={false} href="/system-design/problems/41-log-aggregation-search" className="content-internal-link">Log Aggregation</Link> design benefits from large sequential log segments: ingestion can append, compact into analytical files, and let workers scan without routing bytes through a metadata service. Its search indexes and hot query state are separate responsibilities; a distributed file store alone does not provide log search.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/38-user-analytics-pipeline" className="content-internal-link">User Analytics Pipeline</Link> uses durable analytical files plus stream processing. <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Flink checkpoints</Link> and savepoints can live on durable distributed/object storage, while the stream processor still owns source offsets and consistent state.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3)</Link> design applies metadata/data separation and checksum-based repair at object scale. <Link prefetch={false} href="/system-design/technologies/object-storage-and-edge" className="content-internal-link">Object Storage and CDN</Link> explains the modern managed alternative, and <Link prefetch={false} href="/system-design/technologies/partitioned-and-analytical-stores" className="content-internal-link">Partitioned and Analytical Stores</Link> covers the query engines above those files.</p>
+          <p>When proposing GFS/HDFS, finish with four boundaries: maximum namespace objects, writer/mutation semantics, placement and repair capacity, and NameNode HA/fencing. Without them, “split the file into 128 MB blocks and replicate three ways” describes only the happy path.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">MapReduce, log storage, and ML training datasets use HDFS-style systems:</p>
-          <ContentTable headers={["Big Data Workload", "Distributed File System Use", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for distributed FS when files are huge, append-heavy, and sequential read dominates:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Distributed File Systems When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are architecting massive MapReduce batch analytics, clickstream log pools, or ML data lake houses.</li>
-              <li>Files are extremely massive (Multi-Gigabyte to Terabyte scales) and strictly append-only (no random modifications).</li>
-              <li>You want to build highly-durable data storage tiers using cheap commodity hardware servers rather than expensive SAN storage arrays.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >GFS/HDFS connect to object storage evolution, RAID, and stream processing inputs. The positioning of NFS vs DFS vs S3 is covered in <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Storage Types: Block, File, Object</Link>, while rack replication replaces the host-level RAID described in <Link prefetch={false} href="/system-design/core-concepts/22-raid-and-durability-basics" className="content-internal-link">RAID and Durability Basics</Link>. HBase WAL segments, from <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Logging (WAL)</Link>, are stored as HDFS blocks. For full builds, the <Link prefetch={false} href="/system-design/problems/38-user-analytics-pipeline" className="content-internal-link">User Analytics Pipeline</Link> problem shows how a modern S3-based lake often supersedes HDFS, and the <Link prefetch={false} href="/system-design/problems/41-log-aggregation-search" className="content-internal-link">Log Aggregation</Link> problem stores large sequential log files on distributed storage.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Rack-Aware HDFS Replication Policy</h3>
-          <p >To shield data vs physical switch failures and electrical outages, HDFS uses a default <strong>rack-aware placement policy</strong> during write pipelines (GFS similarly spreads replicas across racks):</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li><strong>Replica 1</strong>: Placed on the writer&apos;s own node when the client runs on a DataNode, otherwise on a random node in the writer&apos;s rack (minimizes initial network cost).</li>
-            <li><strong>Replica 2</strong>: Placed on a DataNode located in a <em>different</em> remote physical server rack (shields against complete local rack power outages).</li>
-            <li><strong>Replica 3</strong>: Placed on a secondary DataNode located in the <em>same</em> remote physical server rack as Replica 2 (a different node in that rack, which avoids a second inter-rack transfer for the third copy).</li>
-          </ol>
-          <p >This optimizes the write pipeline path, balancing local rack writing speed with complete rack-failure survivability.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

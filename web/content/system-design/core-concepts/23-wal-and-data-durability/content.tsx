@@ -1,70 +1,9 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "Write-Ahead Logging (WAL)";
-export const summary = "Write-ahead logging records transaction intents to a sequential on-disk log before updating data pages, which is the foundation of crash recovery and durable commits in most databases.";
-
-const tableFsyncPolicies = [
-  {
-    "policy": "`fsync` every commit",
-    "durability": "Max (Zero data loss)",
-    "latency": "Highest (about 5-15 ms on spinning disks, often under 1 ms on SSDs with power-loss protection, and group commit amortizes it across concurrent commits)",
-    "throughput": "Low"
-  },
-  {
-    "policy": "Periodic `fsync` (async commit, e.g. Redis `everysec`)",
-    "durability": "Medium (can lose the last interval of acknowledged writes, about 1 s for Redis everysec)",
-    "latency": "Low (commit returns before the flush)",
-    "throughput": "High (batched sequential writes)"
-  },
-  {
-    "policy": "No `fsync` (OS buffered)",
-    "durability": "Low (All dirty buffer at risk)",
-    "latency": "Lowest (no flush wait)",
-    "throughput": "Highest"
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Guaranteed Durability** (ensures zero data loss under crash conditions by logging intents)",
-    "cost": "**Hot Disk Hotspots** (the WAL disk is a highly concurrent single point of write pressure)"
-  },
-  {
-    "benefit": "**Ultra-Fast Writes** (replaces heavy, random B+Tree page writes with O(1) sequential appends)",
-    "cost": "**Disk Space Consumption** (un-checkpointed logs can quickly eat gigabytes of storage)"
-  },
-  {
-    "benefit": "**Replication Stream & Point-In-Time Recovery** (simplifies log-shipping replication and logical rollback)",
-    "cost": "**Recovery Startup Delay** (crashed databases can take minutes to replay WAL at startup)"
-  }
-];
-
-const tableUsage = [
-  {
-    "problem": "Payment Transaction Ledger",
-    "usage": "WAL with synchronous `fsync` on every commit so no acknowledged payment is lost"
-  },
-  {
-    "problem": "Redis Append-Only File (AOF)",
-    "usage": "Command log replayed to rebuild Redis state on reboot, with a configurable fsync policy (<code>always</code>, <code>everysec</code> as the default, or <code>no</code>)"
-  },
-  {
-    "problem": "LSM-Tree Storage Engine (RocksDB)",
-    "usage": "Sequential WAL protecting in-memory MemTable before data is flushed to SSTables"
-  },
-  {
-    "problem": "Distributed Consensus Logs (Raft/Paxos)",
-    "usage": "Raft log acts as the WAL replicated to a majority quorum before execution"
-  },
-  {
-    "problem": "Database Change Data Capture (CDC)",
-    "usage": "CDC pipelines stream updates by direct-parsing the database engine's binary WAL"
-  }
-];
+export const summary = "A write-ahead log orders durable change records before their data pages can be flushed. Commit acknowledgment, redo/undo recovery, checkpoints, and replication use different positions in that log; a WAL write or asynchronous replica alone does not prove a durable acknowledged commit.";
 
 export const content: ConceptContent = {
   slug: "23-wal-and-data-durability",
@@ -74,242 +13,114 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. “Write ahead” orders the log before the page flush",
+      icon: "🪵",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Every durable database you name in an interview almost certainly uses a write-ahead log. We append changes to the WAL before applying them to data pages, and that is how crash recovery works.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Write-Ahead Logging (WAL) is an append-only sequential log stored on disk.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Providing ACID transaction durability and crash recovery with cheap sequential writes on the commit path.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Relational databases, key-value stores (LSM-Trees), message brokers, and consensus state machines.</p>
-            </div>
-          </div>
+          <p>A B-tree update changes bytes inside a page that also contains unrelated rows. Re-writing that whole page on every commit is expensive and creates torn/corrupt states if the process or machine dies midway. The storage engine instead appends a redo description to a sequential WAL and gives it a log sequence number (LSN). A page can be flushed only after the WAL needed to redo its latest changes is durable.</p>
+          <p>This does <strong>not</strong> mean data pages are written only after commit. Engines may flush pages containing uncommitted changes before commit, provided their WAL is already durable. Recovery can then undo those changes or make their row versions invisible. The invariant is log-before-page, not commit-before-every-page.</p>
+          <CodeBlock language="text" code={`transaction T updates page 42 at in-memory LSN 180
+1. Append redo record for T's change to WAL.
+2. Make WAL through the required LSN durable before page 42 may flush.
+3. At commit, append a commit record.
+4. Under synchronous commit, flush through the commit LSN before acknowledging.
+5. Dirty page 42 can be flushed later, during normal eviction/checkpoint work.
+
+Crash after page flush but before durable commit:
+redo as required, then roll back T or leave its versions invisible.
+Crash after durable commit but before page flush:
+redo from the log; the acknowledged update is not dependent on that page write.`} />
+          <p>The LSN identifies a position/progress in the log, not merely a transaction counter. Durable redo can describe physical page changes, physiological operations, or logical changes depending on the engine. Those details matter to replication and CDC, but the core ordering boundary is the same.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. An acknowledgment has a precise durability boundary",
+      icon: "🤝",
       content: (
         <div className="stack-md">
-          <p className="mb-2">WAL is the durability backbone inside PostgreSQL, RocksDB, Redis AOF, and Raft logs. If your design needs crash-safe commits or CDC, you need WAL semantics. If the store is purely ephemeral (session cache) or eventually consistent (analytics counter), skip it.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">✍️ Log Intent Sequentially</p>
-              <p className="concept-subsection">Always record transaction intents to the append-only WAL first. Only update complex in-memory indexes and database pages after the log is written.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">⚡ Sequential &gt; Random I/O</p>
-              <p className="concept-subsection">Writing sequentially to disk is extremely fast, while updating random leaf pages inside B+Tree files requires slow disk heads search times.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔄 Recoverable State</p>
-              <p className="concept-subsection">If power fails, memory is lost, but the WAL survives. Scan the log on boot to redo committed transactions and undo uncommitted updates.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">WAL connects replication and durability. Async replicas trail the primary's WAL, while sync replication waits for the WAL flush on replicas. If they ask "what happens on crash," say committed changes are redone from the WAL on restart and uncommitted ones are rolled back (or, in PostgreSQL, simply left invisible).</p>
-          </div>
+          <p><code>write()</code> copies bytes into kernel-controlled buffers. It does not necessarily put them on persistent media. <code>fsync</code> or an equivalent data-sync operation asks the operating system and device to flush the required data; drives and controllers must also honor their cache guarantees. A successful database acknowledgment under synchronous commit follows the required durable log flush, not just an append to userspace memory.</p>
+          <ContentTable headers={["Commit policy", "When the client succeeds", "Crash exposure", "Appropriate requirement"]} rows={[
+            { Policy: "Synchronous local WAL flush", when: "After commit WAL reaches durable local storage", exposure: "Local machine/disk loss can still remove the only copy", requirement: "Low RPO for process/OS crash; combine with replicas for host loss" },
+            { Policy: "Synchronous replication + required flushes", when: "After the configured local and standby durability points", exposure: "Depends on quorum, promotion, and which nodes are lost", requirement: "Acknowledged writes survive the stated host/zone failure" },
+            { Policy: "Periodic/asynchronous flush", when: "Before the next scheduled WAL sync", exposure: "A bounded time interval of acknowledged writes can vanish on crash", requirement: "Explicit nonzero RPO and acceptable data loss" },
+            { Policy: "OS decides when to flush", when: "After buffered writes, without a commit durability wait", exposure: "Dirty buffers and device-cache contents can be lost", requirement: "Rebuildable data only" },
+          ]} />
+          <p>“Every commit fsync means zero data loss” is too broad. It addresses a specific crash model on one storage stack. To survive primary-host loss, define whether a replica must receive, flush, or apply the commit and whether failover can promote a node missing that LSN. Asynchronous replication can have lag even when the primary fsyncs every transaction.</p>
+          <p>Redis AOF illustrates the policy rather than being identical to PostgreSQL WAL: <code>always</code> syncs for each write workload, <code>everysec</code> normally allows roughly a second of loss, and <code>no</code> leaves flush timing to the OS. Exact behavior and latency depend on disk stalls and configuration; do not promise universal millisecond numbers.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Group commit amortizes waiting, not the durability rule",
+      icon: "📦",
       content: (
         <div className="stack-md">
-          <p className="mb-2">WAL is how databases survive crashes, writing the log first and applying to pages later. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">You require strict financial or transactional durability (ACID), fast write times, or real-time logical backup replication.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Silent database page corruptions, write bottleneck queues on live tables, and mismatched state machines after system crashes.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Transaction commit latency, hardware failure tolerance, point-in-time state recovery, and high write volume scaling.</p>
-            </div>
-          </div>
+          <p>Concurrent transactions append their records and a committer flushes a contiguous WAL range containing several commits. Every participant waits until that flush succeeds, then acknowledges. This turns many synchronous commits into fewer physical syncs without intentionally losing an acknowledged transaction under the same failure model.</p>
+          <FormulaList items={[
+            { label: "Idealized synchronous commit throughput", formula: String.raw`\lambda_{commits}\lesssim\frac{G}{L_{flush}+L_{wait}}` },
+            { label: "Queued work behind one flush", formula: String.raw`Q\approx\lambda_{commits}\times L_{flush}` },
+          ]} />
+          <p><code>G</code> is the effective commits coalesced per flush. More concurrency improves batching, but queuing adds latency and a stalled flush delays the whole cohort. Fast persistent storage and power-loss-safe write caches help; blindly disabling flushes changes the guarantee instead.</p>
+          <p>WAL append is sequential at the file level, not constant-cost. Every change still consumes bytes, filesystem/device bandwidth, and potentially replication bandwidth. A hot primary can saturate WAL I/O before data-page IOPS. Batch application operations where business semantics permit, avoid enormous transactions that delay commit and recovery, and measure commit flush tails separately from query latency.</p>
+          <p>The <Link prefetch={false} href="/system-design/technologies/postgresql-for-authoritative-state" className="content-internal-link">PostgreSQL field guide</Link> places this boundary inside a transaction. The database can make row changes, constraints, WAL, and outbox intent atomic; a broker publish after commit remains a separate milestone.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Checkpoints move recovery work out of startup",
+      icon: "📍",
       content: (
         <div className="stack-md">
-          <p>A durable commit follows the WAL from append and flush through page application, checkpointing, and replication.</p>
-          <FlowList
-            items={[
-              { title: "Commit.", children: "The transaction appends a record to the WAL on disk." },
-              { title: "Fsync.", children: "Force the WAL to persistent storage before the ACK." },
-              { title: "Apply.", children: "A background process updates in-memory and on-disk pages." },
-              { title: "Checkpoint.", children: "Flush dirty pages and truncate old WAL segments." },
-              { title: "Replicate.", children: "Stream the WAL to followers for replication." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-          
-          <h3>The Crash Recovery Pipeline</h3>
-          <p >When database processes crash, physical memory pages are wiped. On boot, the engine replays the log forward from the last known checkpoint:</p>
-          <AsciiDiagram diagram={diagram2} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">When they ask "what happens on crash mid-transaction," walk through WAL replay, where uncommitted records roll back and committed records replay. That beats hand-waving about "ACID."</p>
-          </div>
+          <p>A checkpoint records a recovery starting position and flushes enough dirty state to bound how much later WAL must be examined. Engines can retain earlier WAL for other reasons: replicas, CDC consumers, point-in-time recovery, or long-running operations. Checkpoint completion is therefore not synonymous with immediately deleting every older segment.</p>
+          <FlowList items={[
+            { title: "Analyze.", children: "Start from checkpoint metadata, inspect later WAL, reconstruct dirty-page and active-transaction information. Exact phases differ by engine." },
+            { title: "Redo.", children: "Repeat logged changes whose target pages are behind the recorded LSN. ARIES-style recovery repeats history, including changes belonging to transactions that later need undo." },
+            { title: "Resolve losers.", children: "Undo active uncommitted transactions where the engine requires it. PostgreSQL redo leaves their row versions invisible under MVCC and transaction-status rules rather than physically undoing each one at startup." },
+            { title: "Open safely.", children: "Some systems can serve before all rollback completes; others expose only after required recovery. Users still observe restart/recovery delay." },
+          ]} />
+          <p>Long intervals reduce checkpoint work but increase potential replay and WAL retention. A checkpoint that flushes too quickly creates an I/O burst. Spread writes over the interval and provision headroom for replication plus foreground traffic. Incremental/dirty-page tracking avoids redoing pages already current beyond a log position.</p>
+          <FormulaList items={[
+            { label: "First-order restart replay", formula: String.raw`T_{recovery}\gtrsim T_{scan/replay}+T_{undo}+T_{replication\ catch-up}` },
+            { label: "Required WAL reserve", formula: String.raw`S_{WAL}\geq R_{WAL}\times T_{retention}+S_{checkpoint}+S_{consumer\ lag}` },
+          ]} />
+          <p>Those terms overlap in real engines; the expression is a capacity checklist, not a literal allocator formula. Monitor the actual oldest required LSN and its reason. Raising a checkpoint-size target cannot fix a broken replication slot that pins all subsequent WAL.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Write-ahead ordering, checkpoint frequency, and group commit are the key characteristics we cite:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Log Sequence Number (LSN)</strong>: An ever-increasing unique integer assigned to every WAL transaction to verify precise sync order.</li>
-            <li><strong>Sequential Disk I/O</strong>: Avoids most seek time by only appending records to the end of the log file.</li>
-            <li><strong>Checkpointing</strong>: Background sweep flushes all dirty memory pages to disk, letting the engine safely truncate old WAL segments.</li>
-            <li><strong>Fsync policy trade-offs</strong>: how durability, latency, and throughput balance against each other, shown below.</li>
-          </ul>
-          <ContentTable headers={["Policy", "Durability", "Latency", "Throughput"]} rows={tableFsyncPolicies} />
-        </div>
-      )
-    },
-    {
-      type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Durability guarantees cost write latency, so we compare synchronous commits against group commit:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
-        </div>
-      )
-    },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
+      title: "5. Retention failure becomes database failure",
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">A full WAL volume and long replay time after a crash are the main failure modes, so the main failure modes are:</p>
-          <div className="stack-md">
-            <div >
-              <span className="font-bold text-accent">⚡ Synchronous Fsync Saturation</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> Running high-concurrency database queries with <code>fsync every commit</code> forces the physical storage controller to sync disk operations repeatedly, choking throughput and pushing commit latency into the tens of milliseconds on slow disks.</p>
-              <p ><strong>Mitigation:</strong> Implement Group Commits (batching multiple concurrent transactions into a single physical WAL sync) or utilize fast NVMe storage with power-loss protection (or battery-backed write caches).</p>
-            </div>
-
-            <div >
-              <span className="font-bold text-accent">⛈️ Checkpoint Storm I/O Spike</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> When database checkpoint sweeps trigger, the engine flushes massive amounts of dirty in-memory pages to database files on disk, saturating the disk controller and inducing user latency spikes.</p>
-              <p ><strong>Mitigation:</strong> Tune rate-limited checkpointing parameters (e.g. Postgres's <code>checkpoint_completion_target</code>) to spread page flushes continuously over time instead of in single burst storms.</p>
-            </div>
-
-            <div >
-              <span className="font-bold text-accent">🛑 Unbounded Log Growth (Disk Full)</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> Long-running transaction or broken replication listener prevents database engine from advancing checkpoints, letting WAL files accumulate indefinitely until disk space is fully exhausted.</p>
-              <p ><strong>Mitigation:</strong> Deploy disk alert monitors and bound retention (e.g., PostgreSQL's <code>max_wal_size</code> is a soft target for checkpoint pacing, while <code>max_slot_wal_keep_size</code> caps WAL retained for lagging replication slots).</p>
-            </div>
-          </div>
+          <ContentTable headers={["Symptom", "Mechanism", "Response"]} rows={[
+            { Symptom: "WAL volume fills", Mechanism: "Archive failure, lagging slot/consumer, long transaction, or checkpoint pressure retains segments", Response: "Alert on bytes, oldest retained age, and cause; repair consumers or bound retention without silently breaking recovery promises" },
+            { Symptom: "Commit p99 spikes", Mechanism: "Flush queue, device cache stall, checkpoint burst, or slow synchronous replica", Response: "Separate local flush from remote wait; spread checkpoints and apply backpressure rather than hiding the loss policy" },
+            { Symptom: "Replica falls irreversibly behind", Mechanism: "Required WAL is removed before the replica receives it", Response: "Re-seed from a base backup/snapshot; retained WAL cannot be recreated from current rows alone" },
+            { Symptom: "Restart takes too long", Mechanism: "Large replay/undo backlog or state restoration competes with live traffic", Response: "Tune checkpoints and transaction sizes, test recovery, and include replay in RTO" },
+          ]} />
+          <p>PostgreSQL&apos;s <code>max_wal_size</code> is a soft checkpoint-pacing target, not a strict cap that protects the disk. <code>max_slot_wal_keep_size</code> can bound WAL retained for replication slots, but exceeding it can invalidate a lagging slot and force replica rebuilding. Availability controls must not masquerade as durability guarantees.</p>
+          <p>Log rotation and archiving also need checksums and monitored completion. For point-in-time recovery, restore a consistent base backup and replay archived WAL to the chosen target. A current data-directory copy without the required log history is not a general PITR solution.</p>
         </div>
-      )
+      ),
     },
     {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
+      type: "section-6",
+      title: "6. One log, several different consumers",
+      icon: "🔀",
       content: (
         <div className="stack-md">
-          <p className="mb-2">PostgreSQL, MySQL, and Kafka all lean on append-only log durability:</p>
-          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
+          <p><strong>Physical replication</strong> ships WAL positions/records so a standby reconstructs the same storage state. <strong>Logical decoding</strong> converts committed changes into row-level messages for selective replication and CDC. A CDC connector&apos;s source position must not be confused with its Kafka offset or a projection&apos;s applied position. Delivery across those systems remains at least once unless their commit protocols explicitly compose.</p>
+          <p>In an LSM key-value store, WAL protects the in-memory MemTable until its sorted table is durable. Manifest/state changes then make the table visible, and obsolete WAL can be reclaimed subject to recovery needs. In Raft, a replicated log stores commands for a state machine; a leader normally commits after majority replication and applies committed entries. It is WAL-like ordering, but its quorum and leader-election rules are not PostgreSQL&apos;s commit protocol.</p>
+          <p>Kafka is an application-facing retained partition log. Its acknowledgment depends on producer policy, ISR, and leader election, not on a database WAL flush alone. Use <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture</Link> to reason about that boundary and <Link prefetch={false} href="/system-design/core-concepts/22-raid-and-durability-basics" className="content-internal-link">RAID</Link> for disk failures beneath either log.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link> needs synchronous database and standby durability, archived WAL, and point-in-time recovery. The <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> tails committed changes and must preserve source positions through replay. The <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> combines WAL with MemTable/SSTable recovery.</p>
+          <p>For the publication and derived-view boundary, use <Link prefetch={false} href="/system-design/playbooks/ordered-facts-and-derived-views" className="content-internal-link">Preserve the Facts, Rebuild the Views</Link> and <Link prefetch={false} href="/system-design/technologies/kafka-as-replayable-log" className="content-internal-link">Kafka as a Replayable Log</Link>. A WAL protects database state; it does not atomically include every external effect.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Discuss WAL when explaining how databases achieve durability and replication:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think WAL When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing storage engines, transactional ledgers, or custom databases.</li>
-              <li>You must support real-time point-in-time data recovery (PITR).</li>
-              <li>You require absolute guarantees that &quot;acknowledged&quot; writes survive complete hardware power failures.</li>
-              <li>You need to replicate transactions across network nodes reliably (log shipping / streaming replication).</li>
-              <li>You face heavy write workloads and want to avoid random-access disk write overhead in the transaction path.</li>
-            </ul>
-            <span className="font-bold text-accent block concept-subsection mb-2">🚫 Skip or mention briefly when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>Data is ephemeral (Redis cache without AOF, session tokens), where durability is not required.</li>
-              <li>You use managed append-only logs such as <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka</Link> at the application layer, where the broker&apos;s log replaces a custom WAL.</li>
-              <li>Eventual consistency is acceptable and you already have replication via gossip or quorum, as covered in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, where WAL is an implementation detail inside the DB rather than your design focus.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >WAL connects to replication failover, Kafka logs, and distributed transactions. CDC pipelines tail the database WAL to feed the projection streams in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>, which is built end to end in the <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> problem. <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link> is an application-level append log with similar durability trade-offs, while <Link prefetch={false} href="/system-design/core-concepts/22-raid-and-durability-basics" className="content-internal-link">RAID and Durability Basics</Link> is the physical disk layer beneath WAL files. For full builds, the <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem pairs a WAL with SSTable flushes in LSM engines, and the <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link> problem relies on synchronous WAL and fsync on every financial commit.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Fsync Group Commit Internals</h3>
-          <p >Under heavy write concurrency, engines batch commits into a single <code>fsync</code> via group commit instead of flushing after every transaction, trading a little latency for much higher throughput. Unlike periodic fsync, group commit loses nothing: every transaction is still acknowledged only after its WAL record is flushed.</p>
-
-          <h3>ARIES Recovery Algorithm Internals</h3>
-          <p >Most recovery implementations follow the <strong>ARIES</strong> model in three phases on boot:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li><strong>Analysis Phase</strong>: Scan the WAL forward starting from the last checkpoint to identify active transactions (loser list) and dirty pages in memory at the moment of the crash.</li>
-            <li><strong>REDO Phase</strong>: Repeat history by replaying all logged operations forward (both committed and uncommitted) to return the database state to the exact point of crash.</li>
-            <li><strong>UNDO Phase</strong>: Scan the log backward to rollback (reverse) all transactions that were active but uncommitted (loser list) during the crash, ensuring database atomicity. PostgreSQL does redo only, since uncommitted row versions stay invisible under MVCC rather than being physically undone.</li>
-          </ol>
-
-          <h3>Streaming Replication & Log Shipping</h3>
-          <p >In high-availability configurations, WAL is shipped across network nodes to keep replica databases synchronized:</p>
-          <AsciiDiagram diagram={diagram3} />
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>File-Based Log Shipping</strong>: The primary database writes complete WAL segment files (typically 16MB) and sends them to replicas on completion. This introduces data lag up to the segment write time.</li>
-            <li><strong>Streaming Replication</strong>: Replicas connect directly to the primary's WAL stream, receiving real-time byte updates down to the Log Sequence Number (LSN) level, so replica lag is typically small, and synchronous mode can wait for the replica flush before ACK.</li>
-          </ul>
-
-          <h3>Redis Append-Only File (AOF) Compaction</h3>
-          <p >In Redis, WAL is represented by the AOF file. Because Redis records every mutate command sequentially, AOF file sizes grow rapidly over time. To prevent disk overflow, Redis executes <strong>AOF Rewrite</strong> in the background: a child process forks, scans the current memory database state, and writes the minimum required commands to represent the final state (e.g., compaction of 100 increments into a single set command), cleanly replacing the historic WAL log.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

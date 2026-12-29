@@ -1,52 +1,31 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, Formula } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList, Formula } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Merkle Tree";
-export const summary = "Merkle trees hash data blocks into a single root fingerprint. Comparing roots finds divergent replicas in O(log N) steps without transferring entire datasets.";
+export const summary = "Hash hierarchies localize replica differences and authenticate blocks with logarithmic proofs, provided both sides compare the same canonical snapshot.";
 
-const tableComparisons = [
+const treeCosts = [
   {
-    "step": "1. Compare Root Hash",
-    "mechanic": "Nodes exchange Root hashes. If identical, the replicas are perfectly in sync.",
-    "overhead": "One hash exchanged per replica pair (no data blocks cross the network)."
+    Choice: "Small leaf ranges",
+    Benefit: "Less repair traffic for a sparse mismatch and finer proof targets.",
+    Cost: "More hashes, tree storage, comparisons, and maintenance work.",
   },
   {
-    "step": "2. Traverse Divergent Nodes",
-    "mechanic": "If Root hashes differ, recursively traverse child branch hashes.",
-    "overhead": "About O(log N) hash comparisons per differing leaf (O(d log N) for d differing leaves), pinpointing mismatch locations."
+    Choice: "Large leaf ranges",
+    Benefit: "Fewer nodes and cheaper tree construction.",
+    Cost: "A one-record difference can force transfer and comparison of a large range.",
   },
   {
-    "step": "3. Sync Target Blocks",
-    "mechanic": "Replicate strictly the out-of-sync leaf blocks identified.",
-    "overhead": "Transfers only the minimal modified bytes, saving network capacity."
-  }
-];
-
-const tableUsage = [
-  {
-    "system": "Apache Cassandra Cluster",
-    "application": "Active Anti-Entropy Repair",
-    "rationale": "Replicas build Merkle trees over token ranges, which requires reading the data being repaired. Comparing the trees identifies which ranges differ, and only those ranges are streamed. The tree has a bounded depth, so a range is the smallest unit it can pinpoint."
+    Choice: "Deep binary tree",
+    Benefit: "Short branching paths and straightforward inclusion proofs.",
+    Cost: "More levels and metadata than a higher-fanout tree.",
   },
   {
-    "system": "Git Version Control System",
-    "application": "Git Commit Indexing",
-    "rationale": "Git models directories as parent trees and file contents as blobs. Storing parent SHA hashes makes state comparison and checkout calculations instant."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Logarithmic Sync Speed** (identifies out-of-sync blocks inside Terabyte datasets in O(log N) branch lookup traversals)",
-    "cost": "**Computational Hash Overhead** (every leaf modification triggers recursive re-hashing up to the Root)"
+    Choice: "Bounded-depth repair tree",
+    Benefit: "Predictable traversal and memory during anti-entropy.",
+    Cost: "The bottom node identifies a range, not necessarily an individual key; inspect or stream that range to finish repair.",
   },
-  {
-    "benefit": "**Small Proof Footprints** (verifying an item's existence inside a huge file requires sending only its sibling branch hashes)",
-    "cost": "**Memory Tree Storage** (maintaining the hash structure in RAM or local disk introduces small storage capacity footprints)"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -57,205 +36,87 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
+      title: "1. A root hash is a summary of a specific snapshot",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Merkle trees let you compare two large datasets by comparing root hashes instead of every byte. We use them for sync efficiency, and Git, Dynamo anti-entropy, and blockchain all rely on this pattern.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">A cryptographic binary tree where every leaf node is the hash of a data block, and every parent node is the hash of its children concatenated.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Efficiently verifying integrity and validating differences between large datasets distributed across multiple servers.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Cassandra anti-entropy replica sync, BitTorrent block verification, Git commit tracking, and Blockchain ledger structures.</p>
-            </div>
-          </div>
+          <p>Hashing an entire dataset tells two peers whether it changed, but not where. A Merkle tree hashes data leaves, then hashes child hashes into parents until one root remains. Equal roots let peers skip equal subtrees; unequal roots focus comparison on the differing branches.</p>
+          <p>For a replica token range, define a leaf over canonical sorted records and include enough identity and version information to distinguish values. One possible leaf is <Formula inline>{String.raw`H(0x00 \parallel key \parallel version \parallel value)`}</Formula>, with a distinct domain prefix for parent nodes. Both replicas must use identical serialization, ordering, range boundaries, hash rules, and snapshot semantics. Comparing different schemas or mutable points in time produces meaningless mismatch work.</p>
+          <p>A matching root is evidence of equality under collision resistance and correct construction, not proof that the data is fresh or that the newest write won. Repair still needs replication versions and conflict-resolution rules.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Repair narrows a range before moving records",
+      icon: "↗",
       content: (
         <div className="stack-md">
-          <p className="mb-2">A single SHA-256 of a 1 TB file changes if <em>any</em> byte changes, but comparing two hashes cannot pinpoint <em>where</em> they diverge. Merkle trees enable <Formula inline>{String.raw`O(\log N)`}</Formula> divergence detection. The <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses Merkle trees for anti-entropy repair across replicas.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">👑 Root Hash Identity</p>
-              <p className="concept-subsection">The Root Hash represents the absolute cryptographic fingerprint of the entire dataset. If a single byte changes, the Root Hash changes completely.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🌳 Logarithmic Synchronization</p>
-              <p className="concept-subsection">Compare trees from top to bottom. Sibling branches that match are skipped instantly. Traverse only differing paths to pinpoint out-of-sync blocks.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🛡️ Lightweight Verification</p>
-              <p className="concept-subsection">Prove block membership (Merkle Proof) to a client by sending only <Formula inline>{String.raw`O(\log N)`}</Formula> sibling hashes along the path to the root, saving bandwidth.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Don't dive into Merkle trees unless the prompt involves sync or integrity verification. Explain that you hash the leaves, hash pairs up the tree, and compare roots, and if the roots differ you recurse down only the differing branches.</p>
-          </div>
+          <FlowList
+            items={[
+              { title: "Freeze comparable views.", children: "Select a token range and snapshot/epoch on each replica. Writes continue into newer state rather than mutating hashes being compared." },
+              { title: "Build or load both trees.", children: "Hash canonical leaves and their ancestors. This normally reads the covered local data even when no mismatch exists." },
+              { title: "Compare roots, then children.", children: "Stop at equal hashes. Descend only unequal branches and batch sibling comparisons to avoid one network round trip per node." },
+              { title: "Resolve the differing bottom ranges.", children: "Exchange the necessary records and versions, not blindly the older or larger value. Apply the store's conflict rule and preserve tombstones." },
+              { title: "Verify the repaired snapshot.", children: "Recompute affected hashes or the next epoch's root. A matching old root does not include writes that arrived during repair." },
+            ]}
+          />
+          <p>With <Formula inline>N</Formula> leaves and <Formula inline>d</Formula> isolated differences, comparison is roughly <Formula inline>{String.raw`O(d\log N)`}</Formula> divergent paths, with shared prefixes and batching changing the exact count. This is not logarithmic total repair cost: building trees is <Formula inline>O(N)</Formula> local I/O and hashing, and transferring <Formula inline>d</Formula> changed records is unavoidable.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Choose leaves by repair granularity",
+      icon: "▦",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Merkle trees hash subtrees into a root, enabling efficient sync and integrity proofs across distributed nodes. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing distributed datastores with peer-to-peer data syncing, or building file backup engines matching delta blocks changes.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Wasting massive network bandwidth on full-dataset transfers, database synchronization stalls, and silent block corruptions.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Synchronization speed, network payload size, data integrity guarantees, and peer verification times.</p>
-            </div>
-          </div>
+          <ContentTable headers={["Choice", "Benefit", "Cost"]} rows={treeCosts} />
+          <p>A full binary tree over <Formula inline>N</Formula> leaves has about <Formula inline>2N - 1</Formula> nodes. With 32-byte SHA-256 hashes, raw node hashes for one million leaves are roughly 64 MB before pointers, alignment, persistence, and per-range duplication. That estimate explains why implementations group keys into ranges and often bound tree depth.</p>
+          <p>Cassandra-style repair compares trees over token ranges and then streams the mismatching partitions or ranges. Do not claim it always identifies one divergent key in exactly <Formula inline>{String.raw`\log_2N`}</Formula> messages. The useful property is avoiding full-range data transfer when large subtrees agree.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Inclusion proofs answer another question",
+      icon: "✓",
       content: (
         <div className="stack-md">
-          <p>Anti-entropy sync has five steps:</p>
-          <ol>
-            <li><strong>Build the tree</strong>: Hash each key or block, then hash each pair of child hashes to form its parent.</li>
-            <li><strong>Compare roots</strong>: Replicas exchange root hashes. Matching roots mean the datasets agree.</li>
-            <li><strong>Descend on mismatch</strong>: Compare child hashes only along branches that differ.</li>
-            <li><strong>Sync changed blocks</strong>: Transfer only the differing leaves instead of scanning the full dataset.</li>
-            <li><strong>Verify the proof</strong>: The client checks the sibling hashes along the path to the root.</li>
-          </ol>
-          <AsciiDiagram diagram={diagram1} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">A full checksum detects that a file changed but not where it changed. Compare root hashes first and descend only on mismatch to avoid transferring the whole dataset.</p>
-          </div>
+          <p>To verify leaf <Formula inline>B</Formula> in a four-leaf tree, a server returns its data plus sibling hashes <Formula inline>{String.raw`H_A`}</Formula> and <Formula inline>{String.raw`H_{CD}`}</Formula>. The client computes:</p>
+          <Formula>{String.raw`H_{AB}=H(H_A\parallel H_B),\qquad R'=H(H_{AB}\parallel H_{CD})`}</Formula>
+          <p>If <Formula inline>R'</Formula> equals a root the client already trusts, the supplied block is included at that position. The proof has about <Formula inline>{String.raw`\log_2N`}</Formula> hashes: one million leaves need about 20 SHA-256 hashes, or 640 raw bytes, plus the block and path metadata. The trusted root must come from an authenticated source; accepting both root and proof from the same untrusted server proves nothing.</p>
+          <p>A plain Merkle inclusion proof does not prove absence, freshness, or completeness of a mutable database. Sorted authenticated trees can support non-membership with boundary proofs, while transparency logs use separate consistency proofs between roots. State which guarantee you need rather than using “Merkle proof” as a catch-all.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Churn and concurrency dominate the easy diagram",
+      icon: "⚠",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Tree depth, hash function choice, and fan-out determine sync efficiency, which we compare across the anti-entropy sync steps from root comparison to block transfer:</p>
-          <ContentTable headers={["Sync Phase Step", "State Mechanic", "Network / Compute Overhead"]} rows={tableComparisons} />
-          <p className="concept-subsection"><strong>vs flat checksums:</strong> An MD5 or SHA of the whole file detects corruption but requires re-transferring the entire file to find diffs. Merkle trees localize divergence, so only mismatched leaf blocks cross the network. <strong>Divergent-path walk:</strong> when Node A's root differs from Node B's root, you compare children at depth 1, skip the entire left subtree when it matches, descend into the right branch that differs, and recurse until one leaf block differs, then transfer only that block.</p>
+          <ul className="list-disc pl-4 space-y-2">
+            <li><strong>Continuous writes:</strong> changing a leaf changes every ancestor. Maintain trees incrementally when feasible, or build immutable epoch trees asynchronously and throttle repair scans. Never serialize foreground writes on a full rebuild.</li>
+            <li><strong>Divergent snapshots:</strong> two live roots can differ solely because writes arrived at different times. Use epochs, capture ranges consistently, and iterate on later epochs rather than treating every difference as corruption.</li>
+            <li><strong>Lost deletes:</strong> a leaf containing only live values can resurrect deleted data during reconciliation. Include tombstones and their versions until retention says every replica has passed them.</li>
+            <li><strong>Repair hotspots:</strong> many peers repairing the same popular range duplicate reads and outbound traffic. Schedule pairs, cap concurrent streams, and prioritize ranges by divergence and durability risk.</li>
+            <li><strong>Hostile data:</strong> use a collision-resistant hash and canonical domain-separated encoding for integrity across trust boundaries. A non-cryptographic checksum may detect accidental corruption but does not supply Merkle security.</li>
+          </ul>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Use trees where localization pays",
+      icon: "⚖",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Bandwidth-efficient sync trades vs tree maintenance overhead, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>Use a Merkle tree when peers already store the data, differences are usually sparse, and saving network transfer justifies background scans and metadata. For a small range, an inventory of keys and versions or a full streamed snapshot is simpler. If every leaf differs, the tree adds work without reducing the repair payload.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> uses per-token-range repair after hint expiration or partition divergence, alongside vector-clock conflict handling. <Link prefetch={false} href="/system-design/problems/92-p2p-file-transfer-bittorrent" className="content-internal-link">BitTorrent</Link> authenticates pieces; its v2 design uses SHA-256 Merkle trees with 16 KiB leaves so data can be verified at finer granularity.</p>
+          <p><Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link> defines the ranges being repaired, <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication and Failover</Link> determines authoritative versions, and <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip</Link> can schedule and disseminate repair metadata. Gossip moves the information; Merkle comparison locates missing data.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Collision assumptions, unbalanced trees, and concurrent updates are the usual pitfalls, so the main failure modes are:</p>
-          <div >
-            <span className="font-bold text-accent">🌩️ The CPU Hashing Storm (High update frequencies)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> In high-throughput databases (thousands of updates/sec), updating values triggers recursive parent re-hashing up to the Root, exhausting CPU cycles and choking queries.</p>
-            <p ><strong>Mitigation:</strong> Batch writes and rebuild the tree asynchronously between epochs instead of rehashing on every single update.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 Memory State Footprint Bloat</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Storing millions of hashes for tiny data blocks exhausts active server RAM, starving primary application caches.</p>
-            <p ><strong>Mitigation:</strong> Increase block sizes (e.g. hash 64 KB chunks rather than 1 KB blocks) to bound tree depth and metadata footprint.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Cassandra repair, Git commits, and blockchain integrity use Merkle trees:</p>
-          <ContentTable headers={["Production System", "Merkle Tree Application", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Use Merkle trees when replicas must detect divergence without full data transfer:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Merkle Tree When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing distributed peer-to-peer data syncing systems where replicas must reconcile states with minimal network transfers.</li>
-              <li>You need to build trustless storage verification mechanisms (e.g., proof of reserve or blockchain block receipts).</li>
-              <li>You are configuring file syncing tools (like Dropbox or Rsync) that optimize upload payloads by transmitting block deltas only.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Merkle trees connect to replication, gossip, and consistent hashing. They drive the replica sync after partitions in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, and the anti-entropy style exchanges described in <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link> can compare Merkle roots instead of full state. The partition ranges in <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link> each carry a per-range Merkle tree. For full builds, the <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses Merkle repair in Dynamo-style systems, and the <Link prefetch={false} href="/system-design/problems/92-p2p-file-transfer-bittorrent" className="content-internal-link">P2P File Transfer (BitTorrent)</Link> problem uses per-piece hash verification in P2P transfers.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Merkle Log Membership Proofs</h3>
-          <p >To verify that a specific transaction block <Formula inline>T</Formula> is present in a huge database ledger without downloading all transactions, Merkle Trees generate a **Log Membership Proof**:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Suppose a client holds <strong>Block B</strong> (leaf hash <Formula inline>H_B</Formula>) and wants to verify inclusion against the trusted root.</li>
-            <li>The server returns only <strong>sibling hashes</strong> along the path: <Formula inline>H_A</Formula> (sibling leaf) and <Formula inline>{String.raw`H_{CD}`}</Formula> (sibling branch).</li>
-            <li>The client computes:
-              <Formula>{String.raw`H_{AB} = H(H_A \parallel H_B), \qquad \mathrm{Computed\_Root} = H(H_{AB} \parallel H_{CD})`}</Formula>
-            </li>
-            <li>If `Computed_Root` matches the trusted public Root Hash, the client has proof of block inclusion, which holds as long as the hash function is collision resistant.</li>
-          </ol>
-          <p >For a tree of <Formula inline>N</Formula> blocks, this proof payload is small, requiring only <Formula inline>{String.raw`O(\log_2 N)`}</Formula> sibling hashes. With N = 1,000,000 blocks the tree has about 20 levels, so the proof is 20 hashes. At 32 bytes per SHA-256 hash that is 640 bytes, vs downloading all 1,000,000 blocks. With N = 4 as in the diagram, the proof is 2 hashes, which matches the example above.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

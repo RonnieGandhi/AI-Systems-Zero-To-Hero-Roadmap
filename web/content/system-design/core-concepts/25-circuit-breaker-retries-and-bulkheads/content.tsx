@@ -1,52 +1,49 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList, Formula } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Circuit Breakers, Retries, & Bulkheads";
-export const summary = "Circuit breakers fail fast when dependencies are unhealthy, retries with backoff handle transient errors, and bulkheads isolate resource pools so one slow dependency cannot exhaust the whole service.";
+export const summary = "Contain dependency failure with bounded deadlines, retry-safe commands, health-based circuit breaking, and per-dependency concurrency limits.";
 
-const tableBreakerStates = [
+const breakerStates = [
   {
-    "state": "CLOSED (Normal Ops)",
-    "mechanic": "Requests pass through to downstream services while it tracks successful and failed query ratios.",
-    "trigger": "Fails &gt; threshold (e.g. 50% failures over 10s window) triggers transition to OPEN."
+    State: "Closed",
+    "What the caller does": "Send calls and record outcomes in a bounded time or count window.",
+    "Exit condition": "Enough qualifying failures or slow calls cross the configured threshold; require a minimum sample so two errors do not trip an idle endpoint.",
   },
   {
-    "state": "OPEN (Fail-Fast)",
-    "mechanic": "Rejects incoming client calls immediately with short-circuit errors.",
-    "trigger": "Timeout expires (e.g. 30 seconds wait) triggers transition to HALF-OPEN."
+    State: "Open",
+    "What the caller does": "Reject immediately or run an explicit fallback; do not consume downstream connections.",
+    "Exit condition": "After a cooldown, permit a small number of half-open probes rather than releasing the full traffic rate.",
   },
   {
-    "state": "HALF-OPEN (Probe)",
-    "mechanic": "Allows a limited number of test requests to check downstream recovery health.",
-    "trigger": "If enough probes succeed (the exact rule is configurable) it transitions to CLOSED, and if probes fail it returns to OPEN."
-  }
+    State: "Half-open",
+    "What the caller does": "Limit concurrent trial calls and judge their results.",
+    "Exit condition": "Sustained probe success closes the breaker; a qualifying failure opens it and restarts the cooldown.",
+  },
 ];
 
-const tableUsage = [
+const retryOutcomes = [
   {
-    "system": "Netflix Streaming API Gateway",
-    "pattern": "Bulkhead Threads + Circuit Breaker (Hystrix / Resilience4j)",
-    "rationale": "Hystrix gave each dependency its own small thread pool (10 threads by default), so a slow recommendation call can be isolated in a restricted pool, preventing them from consuming the gateway's core threads."
+    Outcome: "Connection refused before sending",
+    "Retry decision": "Usually retryable on another healthy instance, within the remaining deadline.",
+    "Required safeguard": "Still use the command's idempotency key; the client cannot prove every intermediate proxy behavior.",
   },
   {
-    "system": "Stripe Payment Clients",
-    "pattern": "Idempotent Retries + Exponential Backoff",
-    "rationale": "Downstream timeouts trigger retries using randomized jitter delays and unique idempotency keys, avoiding duplicate charges."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Blast Radius Isolation** (bulkheads prevent localized downstream dependency failures from starving the primary app resources)",
-    "cost": "**Operational Integration Overhead** (requires configuring timeouts, failure metrics, thread pools, and fallbacks)"
+    Outcome: "429 or 503",
+    "Retry decision": "Retry only when the operation and server contract allow it; honor Retry-After.",
+    "Required safeguard": "Backoff, jitter, and a total attempt/deadline cap. Shed load instead if the service is saturated.",
   },
   {
-    "benefit": "**Fail-Fast Performance** (circuit breakers reject calls to downed services immediately, saving network threads)",
-    "cost": "**Temporary Data Staleness** (fallback states route users to degraded/cached states temporarily)"
-  }
+    Outcome: "Timeout after a charge may have committed",
+    "Retry decision": "The outcome is unknown, not failed. Query status or repeat the identical command.",
+    "Required safeguard": "The same stable idempotency key and payload; never generate a new payment or order identity.",
+  },
+  {
+    Outcome: "400 validation error or 403 denial",
+    "Retry decision": "Do not retry the unchanged request.",
+    "Required safeguard": "Return actionable failure; retrying cannot repair deterministic rejection.",
+  },
 ];
 
 export const content: ConceptContent = {
@@ -57,209 +54,98 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
+      title: "1. Contain the dependency, not just the error",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">In a microservices diagram, things will fail, and your job is to keep one slow dependency from taking down the whole request path. We stack timeouts, retries, circuit breakers, and bulkheads.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Fault-tolerance patterns (Circuit Breaker, Exponential Backoff Retries, and Bulkheads resource isolation) designed to stop cascading microservice failures.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Prevent single-component performance degradations from starving resources, ensuring overall system liveness.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Microservices internal RPC communications, public payment integrations, and API gateways edge protection.</p>
-            </div>
-          </div>
+          <p>A slow recommendation service can hold gateway workers until checkout and authentication also run out of capacity. Returning an error is not enough: the caller must stop spending resources on work whose user has already left.</p>
+          <p>Four controls protect different resources. A <strong>deadline</strong> bounds elapsed time, a <strong>retry</strong> spends some of that budget on another attempt, a <strong>circuit breaker</strong> avoids a dependency with recent evidence of failure, and a <strong>bulkhead</strong> caps concurrent work or connections assigned to that dependency. None makes an unavailable dependency correct or durable.</p>
+          <p>Apply these controls per caller, dependency, and operation where behavior differs. A health check and a payment capture should not share one failure budget. A breaker also does not replace backpressure: if callers keep arriving faster than fallbacks complete, queues and memory still grow.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. One outbound call has a strict spending order",
+      icon: "↗",
       content: (
         <div className="stack-md">
-          <p className="mb-2">These patterns stack. <strong>Timeouts</strong> bound the wait, <strong>retries</strong> handle transients, <strong>breakers</strong> stop calling dead dependencies, and <strong>bulkheads</strong> cap how much any one dependency can starve the pool. The <Link prefetch={false} href="/system-design/problems/85-circuit-breaker" className="content-internal-link">Circuit Breaker</Link> problem is the dedicated HLD, and <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link> covers the idempotency keys that make retries safe.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🔌 Short-Circuit Open</p>
-              <p className="concept-subsection">Do not beat a dead horse. If downstream is failing, trip the breaker OPEN to reject requests immediately, allowing the service time to recover.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🚢 Bulkhead Compartments</p>
-              <p className="concept-subsection">Inspired by ship hulls. Divide application threads or database connections into isolated pools so a slow payment component cannot freeze order flows.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🎲 Backoff with Jitter</p>
-              <p className="concept-subsection">When retrying, double the base wait time on each attempt and inject random noise (jitter) to prevent all retrying nodes from hammering the DB together.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Retries without jitter create retry storms, so always mention exponential backoff with jitter. Circuit breaker states (closed, open, half-open) are worth sketching. Pair retries with idempotency keys so duplicate attempts are safe.</p>
-          </div>
+          <FlowList
+            items={[
+              { title: "Receive the caller's deadline.", children: "Propagate an absolute deadline or remaining time across RPCs. Reject work with no usable budget instead of starting downstream calls that cannot be observed by the client." },
+              { title: "Acquire the dependency's permit.", children: "Use a bounded semaphore, connection pool, or isolated executor. Bound any permit queue too; an unbounded wait is just hidden resource exhaustion." },
+              { title: "Ask the breaker before each attempt.", children: "An open breaker fails fast. Keeping the breaker outside the retry loop prevents one logical request from making several calls while the circuit is open." },
+              { title: "Run one attempt with its own timeout.", children: "The attempt timeout must fit inside the remaining end-to-end budget. Cancel downstream work where the transport supports cancellation." },
+              { title: "Retry only an eligible outcome.", children: "Consume backoff time from the same deadline, then release the permit and return either a real result or an explicit degraded result." },
+            ]}
+          />
+          <p>A gateway with a 500 ms budget cannot use three independent 500 ms attempts and claim a bounded request path. After 120 ms of work and a jittered 60 ms delay, only 320 ms remains for the next attempt, including scheduling and response handling.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Retries multiply work before they improve success",
+      icon: "↻",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Resilience patterns prevent cascading failures, where circuit breakers, retries with jitter, and bulkheads isolate the blast radius. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Building complex microservices graphs where a slow node in service D can trigger resource starvation cascades upward to A.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Thread pool exhaustion lockups, cascading microservices downtime, thundering herd database storms, and transaction failures.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Cluster fault tolerance limits, tail latency distributions (p99), system uptime SLAs, and network safety boundaries.</p>
-            </div>
-          </div>
+          <Formula>{String.raw`d_n = \min(d_{\max},\,b2^{n-1}),\qquad \mathrm{sleep}_n \sim U(0,d_n)`}</Formula>
+          <p>Full jitter spreads attempts across the interval instead of restarting every caller together. Cap attempts and total elapsed time, not just backoff duration. With one initial call and <Formula inline>R</Formula> retries, the worst case is <Formula inline>R + 1</Formula> downstream calls: 1,000 logical requests/s with three retries can become 4,000 attempts/s. N retrying hops multiply again.</p>
+          <ContentTable headers={["Outcome", "Retry decision", "Required safeguard"]} rows={retryOutcomes} />
+          <p>Usually put retries at one layer that understands the operation. Retrying at the client, gateway, service, and database driver turns a small transient into a storm. For mutating commands, durable deduplication must cover the retry and recovery window; a short in-memory cache entry is not a sufficient idempotency record. The <Link prefetch={false} href="/system-design/playbooks/safe-commands-and-exclusive-state" className="content-internal-link">safe-command playbook</Link> develops that contract.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. A breaker is a local traffic gate",
+      icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The failure path bounds downstream calls, trips the breaker, and contains resource exhaustion.</p>
-          <FlowList
-            items={[
-              { title: "Normal.", children: "The client calls downstream with a timeout." },
-              { title: "Failures accumulate.", children: "The error rate crosses the threshold." },
-              { title: "Open circuit.", children: "Fail fast without calling the sick dependency." },
-              { title: "Half-open.", children: "Probe with limited traffic after a cooldown." },
-              { title: "Bulkhead.", children: "Separate thread pools so one slow dependency cannot exhaust all workers." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say &ldquo;retries with exponential backoff and jitter&rdquo;, not just &ldquo;we&apos;ll retry.&rdquo; Jitter prevents synchronized retry storms that take down the recovering service.</p>
-          </div>
+          <ContentTable headers={["State", "What the caller does", "Exit condition"]} rows={breakerStates} />
+          <p>Keep breaker state in the caller for the common case. Different instances see different routes and failures, and a shared breaker store adds a dependency to every failure decision. Classify errors deliberately: an expected 404 is not dependency ill health, while timeouts, connection failures, and selected 5xx responses may be. Latency thresholds catch slow-but-successful degradation that an error-rate-only breaker misses.</p>
+          <p>Fallbacks need product semantics. Recommendations can use a bounded-age cached list; an account balance generally cannot silently use an arbitrary stale value. A failed charge must return pending or failure, never fabricated success. Record breaker transitions, open duration, rejection counts, and fallback age so graceful degradation does not become an invisible outage.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Size isolation from concurrency",
+      icon: "▥",
       content: (
         <div className="stack-md">
-          <p className="mb-2">The closed, open, and half-open states, exponential backoff, and pool isolation are what we compare, starting with how the circuit breaker gate opens, probes, and closes:</p>
-          <ContentTable headers={["State Phase", "Operational Mechanic", "State Transition Trigger"]} rows={tableBreakerStates} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Bulkhead thread pools</strong>: Assign each downstream dependency its own bounded executor (for example, 10 threads for recommendations and 50 for payments). When the rec pool fills, new rec calls reject immediately instead of queuing on the shared gateway pool. The same pattern applies to DB connection pools per schema.</li>
-            <li><strong>Hedged requests (optional)</strong>: For tail-latency-sensitive reads, fire a duplicate request to a second replica after a delay (for example, p95 plus 10ms) and take whichever responds first. Because the hedge only fires for requests slower than the delay, a p95 trigger adds roughly 5% extra load, but a hedge fired too early (or on every request) approaches 2x load. Use it sparingly for idempotent read paths only, not writes.</li>
-          </ul>
+          <Formula>{String.raw`L = \lambda W`}</Formula>
+          <p>Little's law gives mean in-flight work <Formula inline>L</Formula> from arrival rate <Formula inline>{String.raw`\lambda`}</Formula> and latency <Formula inline>W</Formula>. At 200 calls/s and 50 ms latency, about 10 calls are in flight. A limit of 20 provides burst headroom while ensuring a dependency that slows to 500 ms cannot hold more than 20 callers. Size from observed percentiles and bursts, then verify under load; doubling the mean is a starting example, not a universal setting.</p>
+          <p>A semaphore is cheap and limits concurrency in the current process. A separate thread pool also isolates queued work and scheduling, at higher memory and context-switch cost; it still cannot forcibly abandon arbitrary stuck code. Network connection limits protect sockets but not application queues. Keep limits per dependency so recommendations cannot consume the payment pool, and reserve capacity for control and health traffic.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Protection can become the outage",
+      icon: "⚠",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Fast failure and isolation trade vs retry storms and resource overhead, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <ul className="list-disc pl-4 space-y-2">
+            <li><strong>Flapping:</strong> aggressive half-open probes close the breaker, full traffic returns, and the dependency fails again. Require several successful probes, limit probe concurrency, and back off repeated open periods.</li>
+            <li><strong>Retry amplification:</strong> retries during overload reduce useful capacity further. Use server load signals, attempt caps, jitter, and admission control; a retry is not free availability.</li>
+            <li><strong>False fallback health:</strong> cached responses make the user-facing success metric look healthy. Emit dependency outcome and fallback metrics separately from request outcome.</li>
+            <li><strong>Hedged-read overload:</strong> a duplicate read after the normal p95 delay adds roughly 5% extra calls before cancellations, not a second copy of every request. Use only idempotent reads, cancel the loser, and account for work already started.</li>
+            <li><strong>Zombie work:</strong> upstream timeout does not stop downstream execution. Propagate deadlines and cancellation, and make completion of an abandoned mutation safe to reconcile.</li>
+          </ul>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Retry amplification, circuit flapping, and bulkhead mis-sizing are the usual pitfalls, so we name mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">🌩️ The Thundering Herd Retry Storm</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> When a database suffers a brief CPU spike, 100 client hosts time out simultaneously. If all 100 hosts retry immediately at exactly 1-second intervals, the database is hit with mounting waves of requests, preventing recovery.</p>
-            <p ><strong>Mitigation:</strong> Use exponential backoff with full jitter on all client retries so recovery attempts spread out instead of arriving in synchronized waves.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">☠️ The Double-Charge Non-Idempotent Retry</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A client calls <code>chargeCard()</code>. The server processes the card, but a network disconnect drops the HTTP response packet. The client times out and retries. Without deduplication, the server charges the card twice.</p>
-            <p ><strong>Mitigation:</strong> Require a unique <strong>idempotency key</strong> on every mutating retry, and dedupe against a short-TTL cache before executing the operation again.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Payment gateways, third-party APIs, and microservice meshes use these patterns:</p>
-          <ContentTable headers={["Production System", "Resilience Pattern Selected", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Add circuit breakers when external dependencies can slow or fail independently:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Resilience Patterns When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing multi-tier microservices systems where downstream downtime must not affect upstream services.</li>
-              <li>You integrate with external third-party payment gateways, mailing pipelines, or authentication services.</li>
-              <li>You must scale API client connections that tolerate occasional network disconnects.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
+      title: "7. The catalog applies different failure contracts",
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p >Resilience patterns connect to message buffering, observability, and API contracts. The queue buffers that absorb retry volume live in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>, while breaker trips and retry counts are measured through <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Observability and Distributed Tracing</Link>. Idempotency keys and the 503 and 429 retry semantics are defined in <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/85-circuit-breaker" className="content-internal-link">Circuit Breaker</Link> problem is the full resilience HLD with Hystrix and Resilience4j patterns, and the <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> problem applies idempotent retries on charge endpoints.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/85-circuit-breaker" className="content-internal-link">Circuit Breaker design</Link> combines per-endpoint breakers, permit sizing, fallbacks, and fleet configuration. The <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> is stricter: a provider timeout is an ambiguous financial outcome, so status reconciliation and stable idempotency precede any replay or provider switch.</p>
+          <p>Use <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link> for retryable status and idempotency semantics, and <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Observability and Distributed Tracing</Link> to connect deadline exhaustion, retries, breaker state, and downstream spans. <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link> covers what to do when even rejected work exceeds capacity.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>The Cascading Timeout Avalanche: Timeout Budgets</h3>
-          <p >In deep call chains that run from the client through ingress to services A, B, and C, identical static timeouts on every hop waste work, because the client may cancel while downstream services keep processing.</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Service C becomes extremely slow, taking 8 seconds per query.</li>
-            <li>A client calls ingress. Because the path from ingress through A and B to C accumulates latency, the client&apos;s 10-second gateway timeout is exceeded, and the user cancels.</li>
-            <li>Because downstream microservices are unaware of the cancellation, they continue processing slow transactions in the background, wasting CPU and thread pools on dead requests.</li>
-          </ol>
-          <p className="font-semibold mb-2">Solution: distributed timeout budgets</p>
-          <p className="mb-2">API Gateway sets an initial request deadline timestamp header (e.g. <code>X-Request-Deadline: current_time + 5s</code>).</p>
-          <p >As the RPC chain progresses, each downstream node inspects the deadline, calculates the <em>remaining</em> time budget, and automatically terminates processing instantly if the deadline is exceeded. This completely prevents zombie transactions from wasting system resources.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

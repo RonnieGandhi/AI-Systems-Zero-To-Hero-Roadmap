@@ -1,66 +1,9 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Stream Processing Basics";
-export const summary = "Stream processing computes aggregations and alerts over continuous event flows, using event-time windows and watermarks to handle out-of-order arrivals.";
-
-const tableWindows = [
-  {
-    "window": "Tumbling (Fixed-size)",
-    "mechanic": "Non-overlapping time brackets (e.g. every 5 minutes: [10:00, 10:05), [10:05, 10:10)).",
-    "use": "Hourly active user counts, summary billing aggregations."
-  },
-  {
-    "window": "Sliding (Overlapping)",
-    "mechanic": "Fixed duration evaluating at regular steps (e.g. 5-min window rolling every 1 min).",
-    "use": "Real-time system CPU spike trackers, sliding-window rate limiters."
-  },
-  {
-    "window": "Session (Dynamic)",
-    "mechanic": "Tiers grouped by user inactivity thresholds (e.g. closes after 30 mins idle).",
-    "use": "Analyzing website visitor navigation paths or user gaming sessions."
-  }
-];
-
-const tableUsage = [
-  {
-    "system": "Ride ETA calculator (illustrative)",
-    "engine": "Apache Flink (Streaming)",
-    "rationale": "Continuous GPS telemetry streams can be aggregated in windows to emit real-time driver ETA updates."
-  },
-  {
-    "system": "Financial fraud detector (illustrative)",
-    "engine": "Kafka Streams / Spark",
-    "rationale": "Evaluating transactions within sliding windows (for example 1 minute) to spot rapid multi-charge card usage."
-  }
-];
-
-const tableEngines = [
-  {
-    "engine": "Apache Flink",
-    "strength": "Stateful stream processing with event-time windows, watermarks, and checkpoint-based exactly-once semantics across failures.",
-    "tradeoff": "A separate cluster to operate, and best for complex joins, CEP, and sub-second analytics at scale."
-  },
-  {
-    "engine": "Kafka Streams",
-    "strength": "A library embedded in your JVM service with no extra cluster. It reads and writes Kafka topics directly, with EOS via idempotent producer and transactional commits.",
-    "tradeoff": "Tied to Kafka as source and sink, and less suited to multi-source joins or heavy stateful CEP than Flink."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Sub-second latency** (evaluate each event as it arrives instead of waiting for batch jobs)",
-    "cost": "**Stateful storage** (open windows and counters live in local RocksDB or similar, adding memory and recovery complexity)"
-  },
-  {
-    "benefit": "**Correct ordering under delay** (watermarks let late events land in the right window before it closes)",
-    "cost": "**Memory for open windows** (waiting for late data keeps window state in memory longer)"
-  }
-];
+export const summary = "Stateful stream processing maintains results over unbounded input. Event-time windows, watermarks, checkpoints, and sink semantics decide what a result means and what replay can duplicate; throughput alone does not define the design.";
 
 export const content: ConceptContent = {
   slug: "20-stream-processing-basics",
@@ -70,219 +13,104 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Define the time axis before drawing the topology",
+      icon: "⏱️",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Stream processing turns unbounded event flows into real-time aggregates such as windowed counts, joins, and alerts. We pick tumbling, sliding, or session windows based on what "current" means for the product.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Real-time processing engines (Apache Flink, Kafka Streams, Spark Structured Streaming) that aggregate and transform infinite message streams continuously.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Extracting analytical insights, metric counters, or fraud signals from event logs instantly as they occur.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Real-time GPS coordinate ETAs, live payment fraud alerts, and sliding-window system health trackers.</p>
-            </div>
-          </div>
+          <p>An event has at least two useful timestamps: when it occurred and when the processor observed it. Processing-time windows are easier to advance and useful for “requests arriving now.” Event-time windows answer “user activity during this interval,” even when devices reconnect late. Keep the original event timestamp and a unique event ID through enrichment; otherwise replay cannot reproduce the answer.</p>
+          <ContentTable headers={["Window", "Membership", "State and output behavior"]} rows={[
+            { Window: "Tumbling: 5 minutes", Membership: "Each event enters [10:00,10:05) or [10:05,10:10), never both", state: "One pane per active key; emit after the event-time frontier passes the end plus policy" },
+            { Window: "Sliding: 5 minutes every 1 minute", Membership: "An event can contribute to five panes", state: "More state and updates; evaluate on the one-minute slide, not whenever an event happens" },
+            { Window: "Session: 30-minute gap", Membership: "Nearby activity joins one session; a large gap starts another", state: "Late events can merge sessions, so corrections may need to replace earlier outputs" },
+            { Window: "Unbounded keyed state", Membership: "No artificial window; payment or vehicle state changes over time", state: "Expire by lifecycle/TTL only when absence has defined semantics" },
+          ]} />
+          <p>For example, a five-minute payment-velocity result evaluated every minute is a sliding window. A per-minute billing count is tumbling. Do not use a session window when the actual invariant is a durable trip lifecycle with explicit start and end events.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. A watermark is a completeness estimate, not a fact",
+      icon: "🌊",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Batch jobs answer &quot;what happened yesterday?&quot; Stream processors answer &quot;what is happening <em>now</em>?&quot; The hard part is not throughput, it is <strong>correctness under delay</strong>: events arrive out of order, clocks lie, and state must survive crashes. The <Link prefetch={false} href="/system-design/problems/16-distributed-stream-processing" className="content-internal-link">Distributed Stream Processing</Link> problem is the full Flink HLD, while this concept covers the primitives both Flink and Kafka Streams share.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🕰️ Event vs Processing Time</p>
-              <p className="concept-subsection">Event Time is when the update occurred on the client. Processing Time is when it reaches the server. Prefer Event Time for windowing so results do not depend on delivery delays.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🌊 Watermark advancement</p>
-              <p className="concept-subsection">A temporal anchor signal: 'We assume all events with Event Time &lt; T have arrived.' Advance watermarks to close windows and emit states.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🗄️ Stateful RocksDB Cache</p>
-              <p className="concept-subsection">Store running aggregate counters (e.g. click counts) inside local RocksDB key-value stores to enable fast local state updates without a network hop.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Stream processing differs from batch processing. Say whether you need sub-second latency (Flink or Kafka Streams) or whether micro-batch or minute-level latency is fine. Watermarks and late-arriving events trip people up, so mention allowed lateness if ordering matters.</p>
-          </div>
+          <p>A watermark <code>W</code> tells the event-time operator that it currently expects no events at or before <code>W</code>. Delayed mobile traffic can violate that expectation. An illustrative generator sets <code>W = max_observed_event_time - allowed_skew</code>, aggregated across input partitions; one idle partition can hold back the minimum unless idleness detection excludes it temporarily.</p>
+          <CodeBlock language="text" code={`key=user-42, five-minute tumbling window [10:00, 10:05)
+10:05:04 processing time: watermark=10:04:50 -> window remains open
+10:05:20 processing time: watermark=10:05:10 -> emit first result
+10:06:00 processing time: event(event_time=10:04:58) arrives
+
+If allowed lateness covers it: update state and emit a correction/retraction.
+If state has been purged: route to a late-data output and apply the stated repair policy.
+The watermark alone neither recovers the event nor proves it was absent.`} />
+          <p><strong>Allowed lateness</strong> is additional retained-state time after the first firing. It is different from watermark skew: skew delays the initial close; allowed lateness keeps closed-window state available for revisions. Set both from the delay distribution, state budget, and product correction contract. Very late events can go to a side output, durable dead-letter path, or batch reconciliation. Silently dropping them makes a lossy policy look like an exact aggregate.</p>
+          <p>Choose how a sink represents revisions. A keyed upsert such as <code>(metric, window_start, window_end, revision)</code> can replace a previous value. An append-only dashboard feed needs retractions or a visible correction event. Multiple updates are not automatically double counting; blindly summing every revision is.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Recovery is a consistent cut of state, input, and output",
+      icon: "📍",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Stream processing turns unbounded event logs into real-time aggregates and alerts using Flink, Kafka Streams, or Spark Streaming. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing real-time analytical systems where batch jobs (e.g. Spark/Hadoop running nightly) are too slow to drive immediate decisions.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Stale analytical dashboards, database locks from continuous aggregate writing, and lost telemetry insights.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Insight delivery speed, state consistency metrics, network resource conservation, and local storage utilization.</p>
-            </div>
-          </div>
+          <p>Stateless mapping can restart from a replayable partition with little coordination. Windowed aggregation also owns counters, timers, session state, and deduplication history. A local RocksDB backend makes large keyed state practical, but local disk alone is not a recovery guarantee when the worker disappears.</p>
+          <FlowList items={[
+            { title: "Take a checkpoint.", children: "Flink injects barriers into input streams. Operators snapshot state at a consistent barrier and persist it to durable storage; source positions belong to the same completed checkpoint." },
+            { title: "Publish within the guarantee.", children: "A transactional sink participates in the checkpoint protocol, or an idempotent sink deterministically replaces results. An external nontransactional call may already have happened." },
+            { title: "Restore the whole topology.", children: "After failure, Flink restores the last completed checkpoint and rewinds sources to its positions. Records after that checkpoint are processed again." },
+            { title: "Make replay converge.", children: "Deduplicate by stable identity where needed and make sink updates idempotent or transactional. Exactly-once state does not retract an email or card charge." },
+          ]} />
+          <p>Barrier alignment can pause faster input channels while a slower channel catches up; unaligned checkpoints can reduce alignment delay by including in-flight data, at the cost of larger checkpoint work. Backpressure slows barriers too. Monitor checkpoint duration, consecutive failures, and oldest completed age: continued processing on failed checkpoints increases replay after a crash.</p>
+          <p>Kafka Streams expresses related boundaries differently: source offsets, state-store changelogs, and transactional output can be committed together for consume-transform-produce flows. Flink&apos;s checkpointed state is not interchangeable with Kafka consumer offsets, and neither guarantees exactly-once effects in an arbitrary database.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Size the state and the slowest path, not just events/second",
+      icon: "📐",
       content: (
         <div className="stack-md">
-          <p>A streaming topology moves events from ingestion through transformation and aggregation to durable outputs and recovery state.</p>
-          <FlowList
-            items={[
-              { title: "Source.", children: "Consume from a Kafka partition with offset tracking." },
-              { title: "Parse and transform.", children: "Map, filter, and enrich with a join to reference data." },
-              { title: "Window.", children: "Use a tumbling, sliding, or session window for aggregates." },
-              { title: "Sink.", children: "Write results to a DB, cache, or downstream topic." },
-              { title: "Checkpoint.", children: "Take state backend snapshots for exactly-once recovery." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
+          <FormulaList items={[
+            { label: "Ingress payload bandwidth", formula: String.raw`B=R_{events}\times S_{event}` },
+            { label: "Approximate live window state", formula: String.raw`M\approx K_{active}\times P_{windows/key}\times S_{entry}\times RF_{state}` },
+            { label: "Catch-up when processing capacity exceeds arrivals", formula: String.raw`T=\frac{Backlog}{C-\lambda},\qquad C>\lambda` },
+          ]} />
+          <p>The state expression exposes what an event rate hides: active keys, overlapping panes, timers, and retained dedup entries. A five-minute window sliding each minute gives an event as many as five pane memberships. Checkpoint replication and serialization add more than the raw counter size. Use exact state for money and state machines; approximate cardinality or frequency only when the answer explicitly permits error.</p>
+          <p>Partition by user or vehicle when the operator needs keyed state. Parallelism is bounded by source partitions and key distribution; adding workers cannot split one ordered hot key. Additive aggregates can use local pre-aggregation or salted subkeys, but salting a per-user state machine destroys the ordering it needs.</p>
+          <p>A slow sink fills network buffers and propagates backpressure until sources stop consuming. The backlog remains in Kafka as lag rather than unbounded heap, but recovery and output freshness deteriorate. Scale the limiting operator or batch the sink; enlarging queues only delays the same failure. Poison events need a bounded retry and diagnosable side path so one record cannot block a partition forever.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Match the engine to ownership and latency",
+      icon: "🛠️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Event time vs processing time, window types, and stateful operators are what we compare:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Window types</strong>, meaning how infinite streams are bounded for aggregation:</li>
-          </ul>
-          <ContentTable headers={["Window Strategy", "Operational Mechanic", "Primary Use Case"]} rows={tableWindows} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Flink vs Kafka Streams</strong>, meaning when to name which in an interview:</li>
-          </ul>
-          <ContentTable headers={["Engine", "Strength", "Tradeoff"]} rows={tableEngines} />
-          <p className="concept-subsection"><strong>Exactly-once processing (EOS) summary:</strong> At-least-once delivery plus idempotent sinks is often enough. Exactly-once state updates require checkpointing operator state <em>and</em> input offsets together. Flink injects checkpoint barriers and replays from the last consistent snapshot on failure, while Kafka Streams commits output records and offsets in one Kafka transaction with <code>processing.guarantee=exactly_once_v2</code>. End to end, the sink must also be transactional or idempotent, otherwise external side effects can repeat after a replay. Watermarks are a Flink term, and Kafka Streams expresses the same idea with stream time and a grace period. Mention EOS when money or billing aggregates are at stake, since at-least-once plus idempotent counters suffices for dashboards.</p>
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say event time vs processing time when discussing windows, because interviewers probe whether you understand skewed clocks and late arrivals.</p>
-          </div>
+          <ContentTable headers={["Choice", "Operational shape", "Good boundary", "Cost or limit"]} rows={[
+            { Choice: "Flink", shape: "Dedicated stateful streaming cluster", good: "Complex event-time windows, joins, large state, checkpoint/savepoint operations", cost: "Cluster and state lifecycle to operate" },
+            { Choice: "Kafka Streams", shape: "Library embedded in JVM services", good: "Kafka-centered keyed transforms with state-store recovery and transactional topics", cost: "Kafka-centric sources/sinks; application deployment owns processing lifecycle" },
+            { Choice: "Spark Structured Streaming", shape: "Continuous or micro-batch execution on Spark", good: "Analytics that can use the Spark ecosystem and tolerate its chosen trigger latency", cost: "Do not claim identical low-latency/operator semantics to Flink" },
+            { Choice: "SQL batch", shape: "Scheduled scans over retained facts", good: "Minute/hour-old results, simple ownership, deterministic backfills", cost: "Not a live alerting path" },
+          ]} />
+          <p>See <Link prefetch={false} href="/system-design/technologies/flink-for-event-time-state" className="content-internal-link">Flink for Event-Time State</Link> and <Link prefetch={false} href="/system-design/technologies/kafka-as-replayable-log" className="content-internal-link">Kafka as a Replayable Log</Link> for their separate responsibilities. A broker retains input; a processor computes and checkpoints; an analytical store serves scans; Redis can hold hot derived results. Naming one product for all four hides the failure boundaries.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Apply the semantics to real outputs",
+      icon: "🧩",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Real-time insight trades vs late-data handling and operational complexity, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>The <Link prefetch={false} href="/system-design/problems/75-fraud-detection-system" className="content-internal-link">Fraud Detection System</Link> can key card activity by account and evaluate velocity over sliding event-time panes. Deduplication prevents retry-inflated counts. The final authorization still needs a bounded decision deadline: if the stream is late, fail according to risk policy rather than waiting indefinitely for a watermark.</p>
+          <p><Link prefetch={false} href="/system-design/problems/57-eta-calculation-service" className="content-internal-link">ETA Calculation</Link> and <Link prefetch={false} href="/system-design/problems/58-realtime-vehicle-tracking" className="content-internal-link">Vehicle Tracking</Link> need stale-location guards as well as aggregation. A delayed GPS point may belong in a historical trail but must not overwrite a newer current position. Event-time correctness is therefore not always “put it back into a window.”</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/38-user-analytics-pipeline" className="content-internal-link">User Analytics Pipeline</Link> combines streaming counters with durable historical data and batch repair. Approximate live distinct counts are acceptable only when labeled as estimates; exact billing or reconciliation uses exact retained facts. Replay should be rate-limited so a backfill does not starve live processing.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/16-distributed-stream-processing" className="content-internal-link">Distributed Stream Processing</Link> design walks through checkpoints, idle sources, late outputs, and recovery. Use <Link prefetch={false} href="/system-design/playbooks/event-time-and-aggregation" className="content-internal-link">Make Event-Time Answers Reproducible</Link> to choose the window and correction policy, and <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> to bound what the sink actually guarantees.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Late events, state explosion, and duplicate processing are the usual failures, so we name mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">🌩️ The Late-Event Window Closed Starvation</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A mobile client goes offline inside a subway. When it reconnects 1 hour later, it uploads coordinates. Because the event-time watermark advanced past that window, the streaming engine drops the late-arriving events, losing data.</p>
-            <p ><strong>Mitigation:</strong> Configure <strong>allowed lateness</strong> so closed windows accept late events for a grace period, or route very late events to a side output for manual reconciliation.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🚰 Backpressure from a Slow Operator or Sink</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> If one operator or the sink processes records more slowly than they arrive, its input buffers fill up. Without a control mechanism, memory grows without bound until workers crash.</p>
-            <p ><strong>Mitigation:</strong> Stream engines propagate backpressure upstream. In Flink, a full downstream buffer stops the upstream operator from sending, and ultimately the source slows its reads from Kafka, so the backlog sits safely in the log as consumer lag. Watch lag, find the slow operator, then scale it out or fix the sink. Checkpoints also slow down under backpressure, since barriers travel with the data. See <Link prefetch={false} href="/system-design/core-concepts/37-backpressure-and-load-shedding" className="content-internal-link">Backpressure and Load Shedding</Link> for the general patterns, including when to shed load instead.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 State Size Memory Bloat (OOM crashes)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Session windows tracking user states without strict expiry limits accumulate unbounded state, eventually exhausting local disk or memory and crashing the workers.</p>
-            <p ><strong>Mitigation:</strong> Set TTL on state entries, cap session idle timeouts, and checkpoint state to durable storage (e.g., S3) so workers can recover after restarts.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Metrics dashboards, fraud detection, and live leaderboards use stream processing:</p>
-          <ContentTable headers={["Production System", "Streaming Engine Selection", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Add stream processing when batch latency (hours) is too slow for the product SLA:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Stream Processing When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing telemetry monitors, ride ETA calculators, financial trade alerts, or sliding rate limiters.</li>
-              <li>Your latency requirement is seconds rather than hours, which rules out overnight batch engines.</li>
-              <li>You must evaluate event logs that arrive out-of-order due to variable mobile network latencies.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Stream processing sits on durable logs, event projections, and time-series sinks. The append-only event source that feeds most stream processors is <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>. The projection workers that rebuild read models are themselves a form of stream consumption, as described in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>. Aggregated counters usually land in a <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time-Series and Metrics Storage</Link> backend. For full end-to-end builds, the <Link prefetch={false} href="/system-design/problems/16-distributed-stream-processing" className="content-internal-link">Distributed Stream Processing</Link> problem walks Flink windows, watermarks, and EOS, and the <Link prefetch={false} href="/system-design/problems/75-fraud-detection-system" className="content-internal-link">Fraud Detection System</Link> problem applies sliding-window velocity checks to payment events.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Stream Processing Fault Tolerance: Chandy-Lamport Style Checkpointing</h3>
-          <p >To get <strong>exactly-once state updates</strong> under node failures, Flink uses asynchronous barrier snapshotting, a variation of the Chandy-Lamport distributed snapshot algorithm:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>The coordinator periodically triggers a checkpoint, and the sources inject a <strong>checkpoint barrier</strong> (a marker record) into each stream, recording their current offsets.</li>
-            <li>An operator with several inputs aligns barriers, meaning it holds back records from channels whose barrier already arrived until the barrier arrives on all of them.</li>
-            <li>The operator then snapshots its state (for example running click counters) and uploads it asynchronously to durable storage such as S3 or HDFS, while it keeps processing.</li>
-            <li>The operator forwards the barrier downstream, and the checkpoint completes once every operator and sink has acknowledged it.</li>
-            <li>If a worker crashes, Flink rolls back <em>all</em> operators to the last completed checkpoint and replays the source from the stored Kafka offsets.</li>
-          </ol>
-          <p >State is therefore exactly-once across failures, because every operator rewinds to one consistent cut of the stream. Output to external systems is exactly-once only if the sink is transactional (two-phase commit) or idempotent.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

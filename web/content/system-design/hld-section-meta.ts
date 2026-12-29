@@ -54,7 +54,7 @@ export const HLD_SECTION_META: Partial<Record<SectionType, HldSectionMeta>> = {
   "component-deep-dive": {
     title: "Component Deep Dives",
     icon: "⇌",
-    order: 50,
+    order: 70,
     defaultOpen: true,
     wrapperClass: "problem-section-default",
   },

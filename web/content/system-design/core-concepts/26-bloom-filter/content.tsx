@@ -1,47 +1,44 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, Formula, FormulaList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Probabilistic Data Structures";
-export const summary = "Bloom filters answer \"maybe in set\" or \"definitely not\" in fixed memory, which is useful for skipping disk I/O on negative lookups. Related structures estimate frequency (Count-Min Sketch) and cardinality (HyperLogLog).";
+export const summary = "Trade exact answers for bounded memory with Bloom membership filters, Count-Min frequency sketches, and HyperLogLog cardinality estimates—only where the error contract is safe.";
 
-const tableOperations = [
+const membershipOutcomes = [
   {
-    "operation": "Check 'Alice'",
-    "mechanic": "Checks bits 3, 7, and 11. All are set to 1.",
-    "result": "POSSIBLY in set (bits match, so it requires disk lookups to confirm)."
+    "Filter answer": "Any selected bit is 0",
+    "What it proves": "The key was never inserted into this intact filter. A false negative would require lost, stale, or corrupted filter state.",
+    "Next action": "Skip the SSTable, cache lookup, or exact seen-URL check.",
   },
   {
-    "operation": "Check 'Bob'",
-    "mechanic": "Checks bits 3, 5, and 11. Bit 5 is 0.",
-    "result": "DEFINITELY NOT in set (a single 0 bit absolute-vetoes existence)."
-  }
+    "Filter answer": "All selected bits are 1",
+    "What it proves": "The key may have been inserted, or unrelated keys may have set those bits.",
+    "Next action": "Consult authoritative state when correctness depends on membership; otherwise pay the speculative lookup.",
+  },
 ];
 
-const tableUsage = [
+const structureChoices = [
   {
-    "system": "LSM-Tree Engines (Cassandra / RocksDB)",
-    "application": "SSTable I/O Skipping",
-    "rationale": "Before executing expensive disk seeks on hundreds of SSTable files, check the local in-memory Bloom filter. If it returns 'No', skip reading that file, saving massive disk I/O."
+    Question: "Have I seen this key?",
+    Structure: "Bloom filter",
+    "Error and state cost": "False positives, no false negatives while state is intact; about 9.6 bits/key at 1% false positives.",
   },
   {
-    "system": "Web Crawler",
-    "application": "URL Crawled Tracking",
-    "rationale": "Tracks which URLs were already discovered and skips pages that are definitely already crawled. Sizing: 1 billion URLs at a 1 percent false positive rate need m = 9.585 bits per element, so about 9.6 billion bits, or about 1.2 GB of RAM."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Extreme Space Savings** (about 1.2 MB per million items at a 1 percent false positive rate, instead of storing the full keys)",
-    "cost": "**False Positives** (due to bit collisions, the filter occasionally says 'Yes' for non-existent items, forcing fallback seeks)"
+    Question: "How often did this key occur?",
+    Structure: "Count-Min Sketch",
+    "Error and state cost": "Collisions overcount, never undercount with nonnegative increments; fixed counter matrix.",
   },
   {
-    "benefit": "**Fast Lookups** (typically well under a microsecond for in-memory lookups, since K hash functions map to K bit array reads in O(K) time)",
-    "cost": "**No Delete Support** (clearing a bit to delete 'Alice' accidentally wipes out overlapping 'Bob' bits, requiring complex structures)"
-  }
+    Question: "How many distinct keys occurred?",
+    Structure: "HyperLogLog",
+    "Error and state cost": "Statistical relative error in either direction; fixed registers, mergeable across shards.",
+  },
+  {
+    Question: "Which exact keys or counts are authoritative?",
+    Structure: "Hash map, index, or database",
+    "Error and state cost": "Exact after normal storage semantics; memory grows with retained keys and values.",
+  },
 ];
 
 export const content: ConceptContent = {
@@ -52,221 +49,92 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
+      title: "1. Buy a cheap rejection, not an approximate fact",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">When you need to ask "have we seen this before?" millions of times per second and can tolerate false positives, a Bloom filter saves RAM. We never use it when false positives are unacceptable.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">A highly space-efficient, probabilistic data structure consisting of a bit array initialized to 0, coupled with multiple independent hash functions.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Filtering out non-existent keys at the memory layer, preventing expensive database and disk I/O seek operations.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">LSM-Tree SSTable seek optimizations, web crawler URL deduplication, and database query DDoS shields.</p>
-            </div>
-          </div>
+          <p>A Bloom filter is a bit array plus <Formula inline>k</Formula> hash mappings. Inserting a key sets its <Formula inline>k</Formula> bits; querying tests the same positions. Its value is the definite negative: one zero bit can avoid a disk seek or database query without storing the key itself.</p>
+          <p>The positive answer is only an admission hint. For an LSM read, a false positive merely wastes an SSTable lookup. For crawler deduplication, treating a false positive as “already crawled” silently drops a new URL, so a positive must be checked against the exact seen-URL store. Never use a probabilistic yes as proof of account existence, authorization, uniqueness, or payment ownership.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Put the exact check behind the filter",
+      icon: "↗",
       content: (
         <div className="stack-md">
-          <p className="mb-2">This article covers three related structures, namely <strong>Bloom filters</strong> (membership), <strong>Count-Min Sketch</strong> (frequency), and <strong>HyperLogLog</strong> (cardinality), all united by fixed memory and acceptable error. The slug says &quot;bloom-filter&quot; but the scope is broader, so name the right structure for the question.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🎯 Absolute Definite No</p>
-              <p className="concept-subsection">If any hash index bit evaluates to 0, the element is **definitively not** in the set. Zero false negatives guaranteed.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🎲 Probabilistic Maybe Yes</p>
-              <p className="concept-subsection">If all checked bits are 1, the element **might** be in the set. A slight chance of false positives exists due to hash index collisions.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🧹 Zero Bit Deletes</p>
-              <p className="concept-subsection">Because multiple elements share overlapping bits, you cannot 'delete' an item by setting its bits back to 0.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say false positives are possible but false negatives are not, because that is the contract. A classic use is Cassandra checking Bloom filters before disk seeks, while a CDN checks whether a URL was cached. Size it with the expected insertions and desired false-positive rate.</p>
-          </div>
+          <FlowList
+            items={[
+              { title: "Normalize the key.", children: "Canonicalize URLs or identifiers before hashing. Otherwise equivalent inputs occupy different bits and the same logical item can produce a false negative." },
+              { title: "Insert on the authoritative event.", children: "Set every selected bit when the key is admitted to the set. Keep the filter's definition aligned with the exact store: discovered, queued, and crawled are different sets." },
+              { title: "Test every selected bit.", children: "Stop at the first zero. If all are one, the answer is maybe-present, not present." },
+              { title: "Resolve a positive as required.", children: "A speculative cache or SSTable lookup can proceed directly; a decision that discards new work needs exact confirmation." },
+              { title: "Recover and rebuild.", children: "Persist or checkpoint the bit array where restart cost matters. Rebuild from authoritative keys after loss, then atomically swap generations." },
+            ]}
+          />
+          <ContentTable headers={["Filter answer", "What it proves", "Next action"]} rows={membershipOutcomes} />
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Size from insertions and tolerable waste",
+      icon: "∑",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Bloom filters answer "maybe yes or definitely no" in constant space, which is perfect for pre-filtering before expensive lookups. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing storage engines (LSM-trees), shielding API databases from random key 404 scans, or managing massive deduplication lists in RAM.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Catastrophic disk I/O seek storms for non-existent records, database connection pool exhaustion, and memory exhaustion.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Disk read conservation, RAM storage density boundaries, API endpoint latency distribution, and network resource capacity.</p>
-            </div>
-          </div>
+          <FormulaList
+            items={[
+              { label: "Bits required", formula: String.raw`m = -\frac{n\ln p}{(\ln 2)^2}` },
+              { label: "Optimal hash count", formula: String.raw`k = \frac{m}{n}\ln 2` },
+              { label: "Approximate false-positive rate", formula: String.raw`p \approx \left(1-e^{-kn/m}\right)^k` },
+            ]}
+          />
+          <p>At a 1% target, <Formula inline>{String.raw`m/n \approx 9.585`}</Formula> bits and <Formula inline>{String.raw`k \approx 7`}</Formula>. One million entries need about 1.20 MB; 100 billion need about 120 GB before allocator, replication, and sharding overhead. At 0.1%, the target rises to about 14.4 bits/key and ten hashes. These are raw bit-array sizes, not a promise about a particular product.</p>
+          <p>The optimal filter is roughly half filled with ones at design capacity. Inserting beyond <Formula inline>n</Formula> increases collision probability; it does not create a hard capacity error. Monitor actual insertions and estimated fill, then build a larger generation before accuracy misses the design target.</p>
+          <p>Two base hashes can derive the positions with <Formula inline>{String.raw`g_i(x)=h_1(x)+i h_2(x) \pmod m`}</Formula>. Use well-distributed non-cryptographic hashes unless adversarial inputs require keyed hashing; cryptographic strength alone does not fix poor sizing.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Deletion, expiration, and recovery change the structure",
+      icon: "△",
       content: (
         <div className="stack-md">
-          <p >Bloom filter usage has five steps. <strong>Step 1 (insert):</strong> hash the item k times and set the bits in the bit array. <strong>Step 2 (query):</strong> if any bit is 0, the item is definitely not present. <strong>Step 3 (maybe present):</strong> if all bits are 1, it could be a false positive. <strong>Step 4 (placement):</strong> a gateway or cache front rejects unknown keys before the DB. <strong>Step 5 (tune):</strong> the size m and hash count k trade memory against the false-positive rate.</p>
-          <AsciiDiagram diagram={diagram1} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Clarify false positives are OK for "maybe in cache" but not for "user exists in auth." Say where in the path you place the filter and what happens on positive.</p>
-          </div>
+          <ul className="list-disc pl-4 space-y-2">
+            <li><strong>Standard Bloom deletion is unsafe.</strong> Clearing one key's bits can clear bits shared by another key and introduce false negatives. Use a counting filter with overflow handling, a quotient/cuckoo-style alternative, or rebuild.</li>
+            <li><strong>Expiring sets need generations.</strong> Maintain active and building filters for time windows, rotate them, and query all generations that still represent live data. A single ever-growing filter cannot model a sliding set by itself.</li>
+            <li><strong>Missing updates invert the contract.</strong> A replica that misses inserts can return false negatives. Construct and replicate filters from the same ordered mutations as the exact set, or treat an uncertain filter as bypass-only until repaired.</li>
+            <li><strong>Sharding needs stable ownership.</strong> Partition by a canonical key and route insert and query identically. Resharding requires rebuilding or redistributing filters; checking only the wrong shard is not a valid global negative.</li>
+            <li><strong>Memory is still finite.</strong> A distributed filter consumes RAM and rebuild bandwidth. For a small working set or common positive lookups, an exact hash set may be simpler and faster overall.</li>
+          </ul>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Frequency and cardinality are different questions",
+      icon: "▦",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Space efficiency, no deletion in the standard form, and a tunable false-positive rate are what we compare, starting with what the bit array tells you on a lookup:</p>
-          <ContentTable headers={["Query Operation", "Bit Array Checked Mechanic", "Evaluation Outcome"]} rows={tableOperations} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Count-Min Sketch (CMS)</strong>: Answers &quot;how many times have we seen this key?&quot; via a 2D counter array, returning the <em>minimum</em> across probed counters because collisions only overcount. Use it for trending velocity and rate-limit thresholds when exact counts are unnecessary, as in the <Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">Top-K Rankings</Link> and <Link prefetch={false} href="/system-design/problems/43-trending-topics" className="content-internal-link">Trending Topics</Link> problems.</li>
-            <li><strong>HyperLogLog (HLL)</strong>: Estimates the distinct count (unique visitors, unique IPs) in roughly 12 KB with about 0.81% standard error. Redis <code>PFADD</code> and <code>PFCOUNT</code> are the interview-friendly example. Pair it with a Bloom filter, using one for membership and the other for cardinality.</li>
-          </ul>
+          <ContentTable headers={["Question", "Structure", "Error and state cost"]} rows={structureChoices} />
+          <p>A Count-Min Sketch increments one counter in each of <Formula inline>d</Formula> rows and returns the minimum selected counter. With nonnegative updates, collisions only inflate counts. For width <Formula inline>w</Formula> and depth <Formula inline>d</Formula>, a conventional bound is error at most <Formula inline>{String.raw`\varepsilon N`}</Formula> with probability at least <Formula inline>{String.raw`1-\delta`}</Formula>, using <Formula inline>{String.raw`w=\lceil e/\varepsilon\rceil`}</Formula> and <Formula inline>{String.raw`d=\lceil\ln(1/\delta)\rceil`}</Formula>.</p>
+          <p>That one-sided error is useful for finding heavy hitters, but it does not make approximate counts safe for billing or a strict rate limit: a collision can reject a customer who is actually below the threshold. Exact counters remain appropriate when their key space fits comfortably.</p>
+          <p>HyperLogLog hashes identifiers into registers and estimates cardinality from hash-prefix statistics. Standard error is approximately <Formula inline>{String.raw`1.04/\sqrt{m}`}</Formula> for <Formula inline>m</Formula> registers; 16,384 registers give about 0.81%. Redis documents a roughly 12 KB dense HLL representation, not a universal size for every implementation. Use it for reach or unique-visitor estimates, not exact financial reconciliation.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">O(1) membership tests trade exactness for memory, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
-        </div>
-      )
-    },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">False positives, no delete in the basic form, and rebuild on saturation are the usual pitfalls, so we name mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">🌩️ The False Positive Rate Degradation (Memory Saturation)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> As you insert more elements into a Bloom filter of fixed size *m*, the ratio of 1 bits in the array rises. Eventually, almost all bits are set to 1. The false positive rate degrades to 100%, causing the filter to approve all lookups, rendering it useless.</p>
-            <p ><strong>Mitigation:</strong> Monitor fill ratio and rebuild into a larger bit array when saturation pushes the false-positive rate too high (rebuild once the element count passes the capacity n the filter was sized for, since a correctly sized filter is already about 50% full at its design capacity).</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 The Cryptographic Hash Computation Penalty</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Utilizing slow cryptographic hash functions (e.g. SHA-256) inside Bloom filters chokes the CPU, adding unnecessary execution latency to every memory seek.</p>
-            <p ><strong>Mitigation:</strong> Use fast non-cryptographic hashes (MurmurHash3, xxHash), since cryptographic hashes add CPU cost with no benefit here.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Cache penetration defense, URL dedup, and distributed DB SSTable checks use Bloom filters:</p>
-          <ContentTable headers={["Production System", "Bloom Filter Application", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for Bloom filter when negative lookups are common and memory is tight:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think probabilistic structures when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li><strong>Bloom</strong>: Skip disk I/O on definite negatives (SSTable checks, crawler URL dedup, DDoS key shields).</li>
-              <li><strong>Count-Min Sketch</strong>: Approximate per-key frequency at fixed memory (trending, heavy-hitter detection).</li>
-              <li><strong>HyperLogLog</strong>: Unique visitor and distinct ID counts without storing every ID.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
+      title: "6. Repository designs put the error on different paths",
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p >Bloom filters connect to indexing, time-series storage, and distributed SSTable architecture. They complement the B-tree indexes in LSM engines from <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link>, and HyperLogLog handles approximate cardinality when the TSDB labels in <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time-Series and Metrics Storage</Link> explode. For full builds, the <Link prefetch={false} href="/system-design/problems/13-web-crawler" className="content-internal-link">Web Crawler</Link> problem uses a Bloom filter for billion-URL deduplication, the <Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">Top-K Rankings</Link> problem uses a Count-Min Sketch for approximate frequency, and the <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses per-SSTable Bloom filters to skip disk seeks.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> checks per-SSTable filters before sparse-index and data-block reads, where a false positive only wastes I/O. The <Link prefetch={false} href="/system-design/problems/13-web-crawler" className="content-internal-link">Web Crawler</Link> follows a filter positive with an exact Cassandra lookup so a new URL is not lost. Its roughly 120 GB filter is sharded infrastructure, not a single process's bit array.</p>
+          <p><Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">Top-K Rankings</Link> compares exact counters with Count-Min state and uses a candidate heap for the visible board; <Link prefetch={false} href="/system-design/problems/43-trending-topics" className="content-internal-link">Trending Topics</Link> applies the same approximate-frequency family to velocity. <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link> covers the disk structures these filters protect, while <Link prefetch={false} href="/system-design/technologies/redis-as-derived-state" className="content-internal-link">Redis as derived state</Link> covers native probabilistic counters and rebuildable state.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>The Kirsch-Mitzenmacher Optimization Trick</h3>
-          <p >To calculate <Formula inline>K</Formula> independent hashes per element, a naive Bloom filter implementation requires executing <Formula inline>K</Formula> independent hash function loops. If <Formula inline>K = 8</Formula>, computing 8 distinct hashes per key consumes valuable CPU cycles.</p>
-          <p className="font-semibold mb-2">The two-hash trick</p>
-          <p className="mb-2">Kirsch and Mitzenmacher mathematically proved that you can simulate <Formula inline>K</Formula> independent hash functions using only **two** hash calculations (e.g., <Formula inline>h_1(x)</Formula> and <Formula inline>h_2(x)</Formula>) via the following formula:</p>
-          <Formula>{String.raw`g_i(x) = (h_1(x) + i \times h_2(x)) \bmod m`}</Formula>
-          <p className="concept-subsection">By running a fast loop where <Formula inline>i</Formula> ranges from <Formula inline>0</Formula> to <Formula inline>K-1</Formula>, the system generates <Formula inline>K</Formula> highly uniform, collision-resistant index mappings with only two hash invocations, which cuts the hashing work from K calls to two.</p>
-
-          <h3>Worked Sizing Example</h3>
-          <p >For n expected elements and a target false positive rate p, the optimal bit count is m = -n ln p / (ln 2)^2 and the optimal hash count is k = (m/n) ln 2.</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>p = 1%</strong>: m/n = 4.605 / 0.4805 = about 9.6 bits per element, so k = 9.585 x 0.693 = about 7. One million items need about 1.2 MB.</li>
-            <li><strong>p = 0.1%</strong>: m/n = 6.908 / 0.4805 = about 14.4 bits per element, so k = 14.38 x 0.693 = about 10. One million items need about 1.8 MB.</li>
-          </ul>
-
-          <h3>Count-Min Sketch (Frequency Estimation)</h3>
-          <p >Where a Bloom filter answers &quot;is this key possibly in the set?&quot;, a **Count-Min Sketch** answers &quot;how many times have we seen this key?&quot; It is a 2D array of counters probed by multiple hash functions. On each event, every probed counter is incremented, and to estimate frequency you return the **minimum** across the probed counters.</p>
-          <p >The minimum matters because hash collisions only ever **overcount**, since a colliding key inflates a counter but never deflates it. The smallest probed counter is the tightest upper bound on the true count. You will never undercount, which makes Count-Min Sketch safe for rate-limiting and abuse detection thresholds.</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Trending / top-K detection</strong>: Track per-URL or per-hashtag event counts in a fixed-size sketch instead of a HashMap that grows unbounded.</li>
-            <li><strong>Heavy hitter monitoring</strong>: Combine with a min-heap of candidate top-K items, then re-estimate counts from the sketch to confirm which keys truly dominate traffic.</li>
-            <li><strong>CDN and edge analytics</strong>: Each edge node maintains a local sketch, and periodic merges produce global frequency estimates without shipping every raw event to a central aggregator.</li>
-          </ul>
-
-          <h3>HyperLogLog (Cardinality Estimation)</h3>
-          <p >HyperLogLog estimates **how many distinct elements** exist in a stream, which is the &quot;unique visitors&quot; (UV) problem, using roughly **12 KB of memory** regardless of whether the stream contains thousands or billions of unique IDs. It works by hashing each element and counting leading zeros in the hash, where the longest run of leading zeros observed across many buckets statistically correlates with cardinality.</p>
-          <p >Standard error is approximately **1.04 / √m** where m is the number of buckets, so with 16,384 buckets (the common default) you can expect about **0.81% standard error** (1.04 / 128, the figure Redis documents). That is accurate enough for dashboard UV counts, ad impression reach, and &quot;how many unique IPs hit this endpoint today?&quot; without storing every ID in a Set.</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Redis HyperLogLog</strong>: Native <strong>PFADD</strong> and <strong>PFCOUNT</strong> commands merge sketches across shards with <strong>PFMERGE</strong>, which is ideal for distributed unique-count aggregation.</li>
-            <li><strong>Database query optimization</strong>: Approximate COUNT(DISTINCT user_id) on billion-row event tables when an exact count is unnecessary for the product decision.</li>
-            <li><strong>Pair with Bloom filters</strong>: Use a Bloom filter for &quot;have we seen this key before?&quot; (membership) and HyperLogLog for &quot;how many unique keys total?&quot; (cardinality), as complementary tools in the same probabilistic toolkit.</li>
-          </ul>
-        </div>
-      )
-    }
-  ]
+  ],
 };

@@ -93,7 +93,10 @@ function ProblemContentInner({
     sections = at === -1 ? [...sections, depthSection] : [...sections.slice(0, at + 1), depthSection, ...sections.slice(at + 1)];
   }
 
-  const resolvedRelatedConcepts = allowRelatedConcepts ? (relatedConcepts ?? []) : [];
+  const mappedConceptSlugs = new Set(content.curriculum?.concepts.map((link) => link.slug) ?? []);
+  const resolvedRelatedConcepts = allowRelatedConcepts && view === "deep-dive"
+    ? (relatedConcepts ?? []).filter((concept) => !mappedConceptSlugs.has(concept.slug))
+    : [];
   if (resolvedRelatedConcepts.length > 0) {
     const meta = HLD_SECTION_META["related-concepts"]!;
     const relatedSection: NormalizedSection = {
@@ -138,7 +141,7 @@ function ProblemContentInner({
                 icon={sec.icon}
                 title={sec.title}
                 collapsible
-                defaultOpen={false}
+                defaultOpen={sec.defaultOpen}
                 hint="Traffic, storage, memory & bandwidth math"
                 cardClassName="capacity-card"
               >

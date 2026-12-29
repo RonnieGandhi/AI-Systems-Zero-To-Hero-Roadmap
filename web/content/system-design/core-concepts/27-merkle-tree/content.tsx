@@ -57,7 +57,7 @@ export const content: ConceptContent = {
               { title: "Freeze comparable views.", children: "Select a token range and snapshot/epoch on each replica. Writes continue into newer state rather than mutating hashes being compared." },
               { title: "Build or load both trees.", children: "Hash canonical leaves and their ancestors. This normally reads the covered local data even when no mismatch exists." },
               { title: "Compare roots, then children.", children: "Stop at equal hashes. Descend only unequal branches and batch sibling comparisons to avoid one network round trip per node." },
-              { title: "Resolve the differing bottom ranges.", children: "Exchange the necessary records and versions, not blindly the older or larger value. Apply the store's conflict rule and preserve tombstones." },
+              { title: "Resolve the differing bottom ranges.", children: "Exchange the necessary records and versions, not blindly the older or larger value. Apply the store&rsquo;s conflict rule and preserve tombstones." },
               { title: "Verify the repaired snapshot.", children: "Recompute affected hashes or the next epoch's root. A matching old root does not include writes that arrived during repair." },
             ]}
           />
@@ -85,7 +85,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p>To verify leaf <Formula inline>B</Formula> in a four-leaf tree, a server returns its data plus sibling hashes <Formula inline>{String.raw`H_A`}</Formula> and <Formula inline>{String.raw`H_{CD}`}</Formula>. The client computes:</p>
           <Formula>{String.raw`H_{AB}=H(H_A\parallel H_B),\qquad R'=H(H_{AB}\parallel H_{CD})`}</Formula>
-          <p>If <Formula inline>R'</Formula> equals a root the client already trusts, the supplied block is included at that position. The proof has about <Formula inline>{String.raw`\log_2N`}</Formula> hashes: one million leaves need about 20 SHA-256 hashes, or 640 raw bytes, plus the block and path metadata. The trusted root must come from an authenticated source; accepting both root and proof from the same untrusted server proves nothing.</p>
+          <p>If <Formula inline>{String.raw`R'`}</Formula> equals a root the client already trusts, the supplied block is included at that position. The proof has about <Formula inline>{String.raw`\log_2N`}</Formula> hashes: one million leaves need about 20 SHA-256 hashes, or 640 raw bytes, plus the block and path metadata. The trusted root must come from an authenticated source; accepting both root and proof from the same untrusted server proves nothing.</p>
           <p>A plain Merkle inclusion proof does not prove absence, freshness, or completeness of a mutable database. Sorted authenticated trees can support non-membership with boundary proofs, while transparency logs use separate consistency proofs between roots. State which guarantee you need rather than using “Merkle proof” as a catch-all.</p>
         </div>
       ),

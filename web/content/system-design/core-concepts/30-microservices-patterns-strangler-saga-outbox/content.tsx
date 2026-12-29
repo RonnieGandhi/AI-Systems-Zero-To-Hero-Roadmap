@@ -1,52 +1,26 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Microservices Patterns: Strangler, Saga, & Outbox";
-export const summary = "Three patterns for splitting monoliths safely. Strangler Fig routes traffic incrementally, Saga coordinates multi-service workflows with compensations, and Outbox publishes events atomically with local DB writes.";
+export const summary = "Move a live system across service boundaries with reversible routing, recoverable business workflows, and events committed atomically with authoritative state.";
 
-const tablePatterns = [
+const sagaStyles = [
   {
-    "pattern": "Strangler Fig Migration",
-    "mechanic": "API gateways steer requests incrementally from old monolith code to new microservices.",
-    "role": "Enables low-downtime, reversible migrations and isolates rewrite risks."
+    Style: "Orchestration",
+    "Where progress lives": "A durable orchestrator records the current step and invokes each participant.",
+    "Best fit / cost": "Long or branching workflows need visible state and timeouts; the orchestrator becomes another highly available component to operate.",
   },
   {
-    "pattern": "Saga Orchestration",
-    "mechanic": "Coordinates multi-step distributed transactions using compensating rollbacks.",
-    "role": "Maintains eventual consistency across microservice databases."
+    Style: "Choreography",
+    "Where progress lives": "Each participant reacts to domain events and emits the next fact.",
+    "Best fit / cost": "A short, stable chain avoids a central controller; end-to-end state, cycle prevention, and recovery become harder to see as the flow grows.",
   },
   {
-    "pattern": "Transactional Outbox",
-    "mechanic": "Saves updates and outbox events atomically inside the same local database transaction.",
-    "role": "Guarantees reliable, at-least-once outbound event delivery."
-  }
-];
-
-const tableUsage = [
-  {
-    "system": "Legacy Monolith Modernization",
-    "pattern": "Strangler Fig Migration",
-    "rationale": "An API gateway intercepts `/orders` endpoints, routing them to a new isolated microservice fleet, keeping `/users` pointing to the legacy app."
+    Style: "Single local transaction",
+    "Where progress lives": "One database commits all invariants atomically.",
+    "Best fit / cost": "Prefer it whenever one service owns the whole correctness boundary; do not introduce a saga to imitate transactions across an artificial service split.",
   },
-  {
-    "system": "Reliable E-Commerce Invoicing",
-    "pattern": "Transactional Outbox + Debezium CDC",
-    "rationale": "Order updates write to database orders and outbox event tables inside a single SQL transaction. CDC relay tails WAL logs to stream events to Kafka."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Decoupled Scaling** (allows development teams to deploy and scale independent microservices services autonomously)",
-    "cost": "**Operational Complexity** (managing distributed transactions, network latency hops, and cluster tracing requires significant tooling)"
-  },
-  {
-    "benefit": "**Incremental Rewrite Safeties** (Strangler Fig mitigates big-bang migration rewrite failures by testing routes incrementally)",
-    "cost": "**Data Synchronization Lags** (maintaining dual-write database syncs during modernizations adds data overhead)"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -57,201 +31,103 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
+      title: "1. Service boundaries create three different problems",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Microservices aren't a day-one choice, since they are how we decompose a monolith once team boundaries and scale demand it. Strangler fig, saga, and outbox are the patterns interviewers expect you to name.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Core architectural patterns designed to decouple monolithic databases and applications into independent, resilient microservices.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Enabling incremental code migrations, coordinating multi-service transactions without distributed locks (sagas give eventual consistency, not atomicity), and guaranteeing reliable system integration streams.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Monolith-to-microservices migrations, distributed e-commerce transactions, and outbox event streams.</p>
-            </div>
-          </div>
+          <p>A monolith split is not complete when code moves into repositories. Traffic must move without a high-risk cutover, business operations must survive partial completion, and other services must learn committed facts without a database/broker dual write. Strangler routing, sagas, and transactional outboxes address those problems independently.</p>
+          <p>Do not use all three by default. A route migration does not imply a saga; an internal one-database command does not need an outbox unless it publishes an event; and many cross-service reads need no distributed transaction at all. Split where ownership and independent scaling or deployment justify the operational cost, not where a class diagram happens to have a boundary.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Strangle by capability and data ownership",
+      icon: "↗",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Each pattern answers one question. Strangler answers how to migrate, saga answers how to keep a multi-service workflow consistent without distributed locks, and outbox answers how to update a database and publish an event without losing either one.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🌿 The Strangler Fig</p>
-              <p className="concept-subsection">Never execute a 'big bang' rewrite. Wrap the old monolith in an API gateway proxy, gradually strangling old features as new microservices replace them.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">⚖️ Sagas & Compensations</p>
-              <p className="concept-subsection">Avoid locking distributed transactions. Each service commits its own local transaction. On failure, fire compensating actions (semantic undos such as a refund) in reverse order. Intermediate states are visible to others, since sagas lack isolation.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">📬 Atomic Outbox Delivery</p>
-              <p className="concept-subsection">Avoid dual-write failures. Write database state updates and outbox events in a single SQL transaction, using CDC relays to publish events to Kafka.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Don't microservice everything because it sounds modern. Strangler fig for migration, saga for cross-service transactions, outbox for reliable events. Warn about distributed tracing and deployment complexity as costs.</p>
-          </div>
+          <p>Put a routing layer in front of the legacy application and move one coherent capability, such as order history, rather than arbitrary methods. Initially the gateway forwards everything to the monolith. After the replacement has its own contract and authoritative data, route a small cohort to it and compare correctness, latency, and business outcomes. Keep an immediate route rollback.</p>
+          <FlowList
+            items={[
+              { title: "Freeze the boundary contract.", children: "Translate legacy representations through an anti-corruption adapter so the new service does not inherit old table coupling." },
+              { title: "Backfill and verify.", children: "Copy historical records with checkpoints, then reconcile counts and representative values. Keep track of the source position from which ongoing changes must apply." },
+              { title: "Establish one write authority.", children: "CDC or events can keep a shadow read model current, but independent dual writes to old and new databases can diverge. Move write ownership deliberately." },
+              { title: "Shift reads and commands by cohort.", children: "Route internal traffic or a small tenant group first. Compare against legacy output where useful and make fallback obey the same authority rules." },
+              { title: "Retire the old path.", children: "Stop compatibility writes, archive obsolete code and data, and remove the route only after rollback requirements expire." },
+            ]}
+          />
+          <p>The hard part is state, not proxy configuration. If the new service writes while the old one remains authoritative, a simple traffic rollback can lose or reapply mutations. Rollback may require reverse synchronization or returning to the old path only for reads. Declare which behavior is actually reversible.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. A saga is a recoverable state machine",
+      icon: "↻",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Microservices patterns manage migration, consistency, and delivery across service boundaries. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Migrating legacy monolithic codebases to microservices, or building reliable transactional e-commerce checkout systems.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Dual-write data inconsistencies, high-risk migrations outages, tight code dependencies coupling, and lost transactional events.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Software release frequencies, deployment independence, transaction consistency boundaries, and migration safeties.</p>
-            </div>
-          </div>
+          <p>Each saga step commits locally and publishes or records enough state to continue. If payment authorization succeeds but inventory reservation fails, the workflow releases other reservations and voids or refunds authorization as appropriate. Compensation is a new business action; it cannot erase time or make the intermediate state unobservable.</p>
+          <ContentTable headers={["Style", "Where progress lives", "Best fit / cost"]} rows={sagaStyles} />
+          <p>Every participant needs idempotent commands, durable transition state, and explicit handling for timeout versus rejection. “Payment timed out” is pending until queried or reconciled, not permission to refund immediately. Steps that cannot be undone, such as sending a physical shipment, belong behind a pivot after which the workflow moves forward rather than pretending to roll back.</p>
+          <p>Sagas lack ACID isolation across services. Another request can observe stock reserved while payment is pending. Encode states such as <code>RESERVED</code> and <code>PAYMENT_PENDING</code> in APIs and queries, prevent illegal transitions, and use expiry or reconciliation workers for stalled workflows. A durable workflow engine can store timers and retry history, but participants still own their business invariants.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. The outbox removes one atomicity gap",
+      icon: "▣",
       content: (
         <div className="stack-md">
-          <p >These patterns solve different parts of the migration and delivery problem. <strong>Strangler:</strong> the proxy routes traffic so new features go to the new service while the old monolith shrinks. <strong>Saga:</strong> choreographed or orchestrated steps with compensations on failure. <strong>Outbox:</strong> an atomic local write plus an outbox row, where a relay publishes to the bus for reliable at-least-once delivery.</p>
-          <h3 className="font-semibold concept-subsection">Diagram A: Strangler Fig, Saga, and Transactional Outbox</h3>
-          <AsciiDiagram diagram={diagram1} />
-          <h3 className="font-semibold concept-subsection">Diagram B: Service mesh sidecar (optional, for mTLS only)</h3>
-          <p className="mb-2">Diagram A holds the three patterns, with the outbox as the critical path for reliable events. Service mesh sidecars (Envoy) are optional infrastructure for mTLS and observability, so mention them briefly and do not over-index unless the interviewer asks about zero-trust networking.</p>
-          <AsciiDiagram diagram={diagram2} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Warn vs the distributed monolith, where separate repos that must deploy together are microservices theater. Strangler lets you prove value incrementally.</p>
-          </div>
+          <CodeBlock language="sql" code={`BEGIN;
+UPDATE orders SET status = 'PAID' WHERE id = $1 AND status = 'PAYMENT_PENDING';
+INSERT INTO outbox_events (event_id, aggregate_id, event_type, payload)
+VALUES ($2, $1, 'OrderPaid', $3);
+COMMIT;`} />
+          <p>The business mutation and event row commit in one local transaction. A CDC relay can then read committed outbox rows from the WAL and publish them to Kafka, avoiding both “database committed but event lost” and “event published for a rolled-back order.” A polling publisher is also possible when its locking, batching, and database load are acceptable.</p>
+          <p>Publication is asynchronous and normally at least once. A relay may publish, crash, and publish the same row again. Give every event a stable ID and schema version, key it by aggregate when per-entity ordering matters, and make consumers deduplicate or apply a monotonic transition. Broker idempotence within one producer session does not replace end-to-end consumer deduplication.</p>
+          <p>The outbox does not atomically commit the database and broker, and it does not guarantee any particular delivery latency. Alert on the oldest unpublished row and CDC position lag. Delete rows only after durable capture plus a safety window, with retention sufficient for replay and recovery needs.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Compose the patterns around committed facts",
+      icon: "⛓",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Compare incremental migration with a full rewrite, and saga choreography with orchestration, across migration, distributed workflow, and reliable events:</p>
-          <ContentTable headers={["Design Pattern", "Core Execution Mechanic", "Primary Architectural Role"]} rows={tablePatterns} />
+          <p>A checkout can persist an order and <code>OrderCreated</code> outbox event in one transaction. An orchestrator consumes that committed fact, reserves inventory, authorizes payment with a stable command key, and records each result. Its own state change and the next command event use the same outbox discipline. A strangler migration can then move the order read API independently without changing the workflow&rsquo;s authority.</p>
+          <p>Use <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> to compare this with coordinated atomic commitment. Use the <Link prefetch={false} href="/system-design/playbooks/ordered-facts-and-derived-views" className="content-internal-link">ordered-facts and derived-views playbook</Link> for consumer checkpoints, replay, and projection consistency. The event is a durable fact about a transition; downstream search, analytics, and notification state remains derived.</p>
+          <p><Link prefetch={false} href="/system-design/technologies/postgresql-for-authoritative-state" className="content-internal-link">PostgreSQL for authoritative state</Link> supplies the local transaction and WAL boundary, <Link prefetch={false} href="/system-design/technologies/kafka-as-replayable-log" className="content-internal-link">Kafka as a replayable log</Link> distributes the committed event, and <Link prefetch={false} href="/system-design/technologies/temporal-for-durable-workflows" className="content-internal-link">Temporal for durable workflows</Link> is one way to persist saga execution and timers. The tools do not remove the need for business idempotency.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. The failure cases define the design",
+      icon: "⚠",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Independent deployability trades vs distributed complexity, so we articulate both:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <ul className="list-disc pl-4 space-y-2">
+            <li><strong>Migration skew:</strong> old and new code interpret a shared schema differently. Expand contracts compatibly, migrate writers and readers in phases, then contract only after old versions disappear.</li>
+            <li><strong>Compensation failure:</strong> retry a safe compensation with the same command identity, retain the saga in a compensating state, and expose manual reconciliation after the retry policy is exhausted.</li>
+            <li><strong>Duplicate event:</strong> a consumer processes the effect and crashes before saving its checkpoint. Deduplicate event IDs in the same local transaction as the consumer&rsquo;s state change where possible.</li>
+            <li><strong>Outbox backlog:</strong> relay downtime grows table storage and delays every projection. Capacity-plan the backlog, partition cleanup, and replay so recovery traffic does not starve new writes.</li>
+            <li><strong>Distributed monolith:</strong> services sharing tables and requiring synchronized deployment inherit distributed failures without independent ownership. Rejoin boundaries or establish real contracts rather than adding more infrastructure.</li>
+          </ul>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">The distributed monolith, saga compensation gaps, and outbox relay lag are the usual pitfalls, so we volunteer them:</p>
-          <div >
-            <span className="font-bold text-accent">🌩️ The Database Outbox Table Bloat</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> In high-throughput databases (thousands of writes/sec), if the background outbox event relay crashes, the local `outbox` table continues accumulating events rapidly, eventually bloating database disks and degrading queries.</p>
-            <p ><strong>Mitigation:</strong> Implement automated, high-speed purging or partition truncation of processed records (`WHERE published = true`) in the outbox table. Because a relay can crash after publishing but before marking a row, delivery is at-least-once, so consumers must be idempotent (dedupe on the event id).</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 The API Gateway Routing Latency Hop</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Introducing centralized API gateways or sidecar proxies (Envoy) adds extra network serialization and deserialization hops to every request, raising baseline tail latencies (P99).</p>
-            <p ><strong>Mitigation:</strong> Deploy lightweight, high-performance C++ sidecars, terminating SSL at edge layers and utilizing high-concurrency gRPC protocols for internal communication.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Legacy modernization, e-commerce checkout, and event-driven architectures use these patterns:</p>
-          <ContentTable headers={["Modernization Scenario", "Pattern Selection", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for strangler when migrating live traffic, and for saga or outbox when cross-service writes must be reliable:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Microservices Patterns When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing legacy codebase modernizations where rewriting the entire monolith at once is too risky.</li>
-              <li>You must coordinate multi-step workflows spanning different service databases while maintaining consistency.</li>
-              <li>You need to publish transactional events to message brokers without introducing dual-write failure points.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
+      title: "7. Follow the repository's transaction boundaries",
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p >Microservices patterns connect to distributed transactions, event streaming, and observability. Saga orchestration and choreography are covered in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>, so this page does not re-explain it. The outbox and CDC projection path, where CQRS without event sourcing is the common case, is detailed in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>. The outbox relay publishes to the topics described in <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>, and cross-service request correlation comes from <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Observability and Distributed Tracing</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/22-ecommerce-platform" className="content-internal-link">E-Commerce Platform</Link> problem is a checkout saga with compensations, and the <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> problem is a Debezium outbox relay in production.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/22-ecommerce-platform" className="content-internal-link">E-Commerce Platform</Link> uses durable order states, payment compensation, and outbox events; cancellation after inventory commit requires restocking rather than releasing an expired reservation. The <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> keeps ambiguous provider outcomes pending for reconciliation instead of treating every timeout as a retryable failure.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> shows WAL capture, safe outbox cleanup, replay-safe sinks, and ordering limits across tables. <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link> distinguishes event-derived read models from the outbox itself, and <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Observability and Distributed Tracing</Link> supplies the cross-service context needed to debug all three patterns.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>The Anti-Corruption Layer (Domain Boundary Protection)</h3>
-          <p >When strangling a legacy monolith, the new microservice must often query legacy tables to fetch user attributes. However, legacy datastores frequently feature convoluted schemas that violate the clean, modern domain model of the new microservice.</p>
-          <p className="font-semibold mb-2">Solution: Anti-Corruption Layer (ACL)</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Place a dedicated <strong>Anti-Corruption Layer</strong> adapter between the legacy system and the new microservice.</li>
-            <li>When the new microservice requests a profile:
-              <CodeBlock language="http" code="GET /users/123   # New service request, returns clean JSON" />
-            </li>
-            <li>The ACL catches the query, maps it to complex legacy calls, translates messy relational table layouts into a clean JSON structure, and returns it.</li>
-          </ol>
-          <p >This prevents legacy domain models from leaking into and corrupting the new microservice codebase, protecting domain boundaries during modernizations.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

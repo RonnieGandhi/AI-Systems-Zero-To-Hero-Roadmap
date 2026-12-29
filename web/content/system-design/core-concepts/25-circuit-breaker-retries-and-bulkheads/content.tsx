@@ -115,7 +115,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <Formula>{String.raw`L = \lambda W`}</Formula>
-          <p>Little's law gives mean in-flight work <Formula inline>L</Formula> from arrival rate <Formula inline>{String.raw`\lambda`}</Formula> and latency <Formula inline>W</Formula>. At 200 calls/s and 50 ms latency, about 10 calls are in flight. A limit of 20 provides burst headroom while ensuring a dependency that slows to 500 ms cannot hold more than 20 callers. Size from observed percentiles and bursts, then verify under load; doubling the mean is a starting example, not a universal setting.</p>
+          <p>Little&rsquo;s law gives mean in-flight work <Formula inline>L</Formula> from arrival rate <Formula inline>{String.raw`\lambda`}</Formula> and latency <Formula inline>W</Formula>. At 200 calls/s and 50 ms latency, about 10 calls are in flight. A limit of 20 provides burst headroom while ensuring a dependency that slows to 500 ms cannot hold more than 20 callers. Size from observed percentiles and bursts, then verify under load; doubling the mean is a starting example, not a universal setting.</p>
           <p>A semaphore is cheap and limits concurrency in the current process. A separate thread pool also isolates queued work and scheduling, at higher memory and context-switch cost; it still cannot forcibly abandon arbitrary stuck code. Network connection limits protect sockets but not application queues. Keep limits per dependency so recommendations cannot consume the payment pool, and reserve capacity for control and health traffic.</p>
         </div>
       ),

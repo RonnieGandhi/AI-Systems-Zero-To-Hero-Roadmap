@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAllProblems, getAllCoreConcepts, getCategoryLabel } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
+import { getAllCurriculumGuides } from "@/lib/curriculum-content";
 import {
   buildProblemSummary,
   extractSearchAliases,
@@ -36,6 +37,21 @@ export async function GET() {
       companies: [],
       tags: [],
     }));
+
+    const curriculumGuides: SearchDocument[] = (["technologies", "playbooks"] as const).flatMap((kind) =>
+      getAllCurriculumGuides(kind).map((item) => ({
+        id: `${kind}-${item.slug}`,
+        slug: item.slug,
+        title: item.title,
+        summary: item.summary,
+        category: kind === "technologies" ? "Technology Field Guide" : "Design Playbook",
+        type: kind,
+        url: `/system-design/${kind}/${item.slug}`,
+        aliases: extractSearchAliases(item.title, item.slug),
+        companies: [],
+        tags: [],
+      })),
+    );
 
     const lldProblems: SearchDocument[] = getAllMachineCodingProblems().map((item) => ({
       id: `lld-prob-${item.slug}`,
@@ -155,7 +171,7 @@ export async function GET() {
     return NextResponse.json(
       {
         success: true,
-        items: [...hldProblems, ...coreConcepts, ...lldProblems, ...designPatterns, ...sheets],
+        items: [...hldProblems, ...coreConcepts, ...curriculumGuides, ...lldProblems, ...designPatterns, ...sheets],
       },
       {
         headers: {

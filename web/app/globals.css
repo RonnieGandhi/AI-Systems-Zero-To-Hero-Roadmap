@@ -5783,3 +5783,164 @@ ul.minute-cut-list li::before,
     grid-column: 1;
   }
 }
+
+/* HLD reading intent: the full answer first, exhaustive engineering on demand. */
+.content-view-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 0.25rem 0 1.25rem;
+}
+
+.content-view-option {
+  min-width: 0;
+  padding: 0.85rem 1rem;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.content-view-option:hover {
+  border-color: var(--primary);
+}
+
+.content-view-option-active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary), transparent 92%);
+  color: var(--text-primary);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.content-view-label,
+.content-view-description {
+  display: block;
+}
+
+.content-view-label {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.content-view-description {
+  margin-top: 0.2rem;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 560px) {
+  .content-view-switcher {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Authored HLD architecture graphs: component responsibilities are first-class. */
+.architecture-figure {
+  position: relative;
+  margin: 1rem 0 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  --architecture-bg: #f8fafc;
+  background: var(--architecture-bg);
+  --architecture-ink: #18313a;
+  --architecture-muted: #48606b;
+  --architecture-node: #ffffff;
+  --architecture-border: #7d9aa5;
+  --architecture-line: #426d7b;
+}
+
+html[data-theme="dark"] .architecture-figure,
+.architecture-modal {
+  --architecture-bg: #0b1414;
+  --architecture-ink: #e1f0ef;
+  --architecture-muted: #aec6c7;
+  --architecture-node: #162828;
+  --architecture-border: #4e7d82;
+  --architecture-line: #83bdc0;
+}
+
+.architecture-inline {
+  overflow-x: auto;
+  line-height: 0;
+}
+
+.architecture-inline svg {
+  display: block;
+  width: 100%;
+  min-width: 680px;
+  height: auto;
+}
+
+@media (min-width: 1100px) {
+  .architecture-inline svg { min-width: 0; }
+}
+
+.architecture-canvas { fill: var(--architecture-bg); }
+.architecture-title { fill: var(--architecture-ink); font: 700 20px var(--font-sans), sans-serif; }
+.architecture-edge { fill: none; stroke: var(--architecture-line); stroke-width: 1.8; }
+.architecture-edge-dashed { stroke-dasharray: 7 5; }
+.architecture-edge-dotted { stroke-dasharray: 2 5; }
+.architecture-edge-label { fill: var(--architecture-muted); font: 12px var(--font-sans), sans-serif; paint-order: stroke; stroke: var(--architecture-bg); stroke-width: 5px; stroke-linejoin: round; }
+.architecture-node-box { fill: var(--architecture-node); stroke: var(--architecture-border); stroke-width: 1.4; }
+.architecture-node-storage .architecture-node-box,
+.architecture-node-cdb .architecture-node-box { stroke-width: 2.2; }
+.architecture-node-cache .architecture-node-box { stroke-dasharray: 5 3; }
+.architecture-node-label { fill: var(--architecture-ink); font: 700 15px var(--font-sans), sans-serif; }
+.architecture-node-responsibility { fill: var(--architecture-muted); font: 12.5px var(--font-sans), sans-serif; }
+.architecture-figure figcaption { padding: 0.7rem 0.85rem; border-top: 1px solid var(--line); color: var(--text-secondary); font-size: 0.77rem; line-height: 1.55; }
+.architecture-expand { position: absolute; z-index: 1; top: 0.55rem; right: 0.55rem; width: 2rem; height: 2rem; border: 1px solid var(--architecture-border); border-radius: 6px; background: var(--architecture-node); color: var(--architecture-ink); cursor: pointer; }
+.architecture-modal { position: fixed; inset: 0; z-index: 110; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--architecture-bg); color: var(--architecture-ink); }
+.architecture-toolbar { display: flex; gap: 0.5rem; padding: 0.65rem; border-bottom: 1px solid var(--architecture-border); }
+.architecture-toolbar button { min-width: 2.2rem; min-height: 2.2rem; padding: 0.2rem 0.6rem; border: 1px solid var(--architecture-border); border-radius: 6px; color: var(--architecture-ink); background: var(--architecture-node); cursor: pointer; }
+.architecture-toolbar button:last-child { margin-left: auto; }
+.architecture-modal-viewport { overflow: auto; padding: 1rem; }
+.architecture-modal-viewport svg { display: block; max-width: none; }
+
+.curriculum-guide-grid,
+.curriculum-application-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 1rem;
+}
+
+.curriculum-guide-card,
+.curriculum-application {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+}
+
+.curriculum-guide-card:hover,
+.curriculum-application:hover { border-color: var(--primary); }
+.curriculum-guide-card h2 { font-size: 1.1rem; }
+.curriculum-guide-card p,
+.curriculum-application span { color: var(--text-secondary); font-size: 0.88rem; line-height: 1.65; }
+.curriculum-guide-card strong { margin-top: auto; color: var(--primary); font-size: 0.8rem; }
+.curriculum-guide-number { color: var(--primary); font: 0.8rem var(--font-mono), monospace; }
+.curriculum-applications { margin-top: 2.5rem; }
+.curriculum-applications h2 { margin: 0.35rem 0 1rem; font-size: 1.35rem; }
+
+.build-this-answer {
+  margin: 0 0 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-panel), transparent 8%);
+}
+.build-this-answer summary { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.85rem 1rem; cursor: pointer; font-weight: 700; }
+.build-this-answer summary small { color: var(--text-secondary); font-size: 0.78rem; font-weight: 400; line-height: 1.5; }
+.build-this-answer-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 1.25rem; padding: 0 1rem 1rem; border-top: 1px solid var(--line); }
+.build-this-answer-groups section { padding-top: 0.85rem; }
+.build-this-answer-groups h2 { font-size: 0.8rem; margin-bottom: 0.55rem; }
+.build-this-answer-groups ul { list-style: none; padding: 0; }
+.build-this-answer-groups li { margin-bottom: 0.75rem; }
+.build-this-answer-groups li p { margin-top: 0.2rem; color: var(--text-secondary); font-size: 0.76rem; line-height: 1.5; }

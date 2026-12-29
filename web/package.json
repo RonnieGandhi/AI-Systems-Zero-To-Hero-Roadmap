@@ -30,7 +30,10 @@
     "validate:metadata-sync": "tsx scripts/validate-metadata-sync.ts",
     "check:article": "tsx scripts/check-article.ts",
     "validate:lld-depth": "tsx scripts/validate-lld-depth.ts",
-    "report:content-formatting": "tsx scripts/report-content-formatting.ts"
+    "report:content-formatting": "tsx scripts/report-content-formatting.ts",
+    "validate:content-versions": "tsx scripts/validate-content-versions.ts",
+    "export:architecture-diagrams": "tsx scripts/export-architecture-diagrams.ts",
+    "validate:curriculum": "tsx scripts/validate-curriculum.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

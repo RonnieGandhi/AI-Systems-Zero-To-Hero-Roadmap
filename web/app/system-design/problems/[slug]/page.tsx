@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const problem = getProblemBySlug(slug);
   if (!problem) return {};
   const pageTitle = `${problem.title} – System Design Walkthrough`;
-  const pageDesc = `${problem.title} system design deep dive — architecture, database schema, api contract, component details, fault tolerance, and trade-offs.`;
+  const pageDesc = `${problem.title}: a complete 45-minute system design answer with requirements, capacity, architecture, API contracts, data model, failures, and justified trade-offs.`;
   const pageUrl = `https://thedesignround.com/system-design/problems/${slug}`;
   const keywords = generateSEOKeywords(problem.title, "hld", [slug, ...(problem.tags || [])]);
 

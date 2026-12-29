@@ -1,52 +1,58 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1, diagram2 } from "./ascii";
 
 export const title = "CAP Theorem & Consistency Models";
-export const summary = "During a network partition you trade consistency for availability (or the reverse). PACELC extends that tradeoff to latency vs consistency in normal operation.";
+export const summary = "Translate each product invariant into a read/write contract. CAP constrains operation during a partition. linearizability, session guarantees, and conflict handling describe what clients observe the rest of the time.";
 
-const tableCapOptions = [
+const contractRows = [
   {
-    "option": "CP (Consistency + Partition)",
-    "partition_behavior": "Reject writes / returns error to block stale updates.",
-    "use": "Financial ledgers, key coordination registries (Consul, ZooKeeper)."
+    Contract: "Linearizable",
+    "Client-visible rule": "Each operation takes effect at one point between its invocation and completion, in real-time order",
+    "Where it earns its cost": "Lease ownership, seat reservation, balance checks",
+    "What it does not solve": "A multi-step business workflow or an arbitrary client-side merge",
   },
   {
-    "option": "AP (Availability + Partition)",
-    "partition_behavior": "Accept write updates on active node, then sync later asynchronously.",
-    "use": "Social timeline updates, chat histories, shopping carts (Dynamo-style stores such as Cassandra and Riak)."
-  }
+    Contract: "Sequential / causal",
+    "Client-visible rule": "Preserve program order. causal models preserve dependencies while allowing unrelated concurrent operations to differ in order",
+    "Where it earns its cost": "Conversation history, comments, collaborative operations",
+    "What it does not solve": "Real-time freshness by itself. sequential consistency is weaker than linearizability",
+  },
+  {
+    Contract: "Read-your-writes / monotonic reads",
+    "Client-visible rule": "A session sees its own successful mutations and does not move backward to older values",
+    "Where it earns its cost": "Profile edits, settings, a user reopening their own document",
+    "What it does not solve": "Immediate visibility to other users or uniqueness across writers",
+  },
+  {
+    Contract: "Eventual convergence",
+    "Client-visible rule": "If updates stop and delivery/repair completes, replicas converge. there is no universal staleness deadline",
+    "Where it earns its cost": "Search documents, counters that reconcile, derived feeds",
+    "What it does not solve": "A correct merge rule, authorization, or prevention of over-selling",
+  },
 ];
 
-const tableConsistencyModels = [
+const operationRows = [
   {
-    "model": "Linearizable (Strong)",
-    "behavior": "All reads return the absolute latest committed write globally.",
-    "overhead": "High (every operation needs cross-node coordination such as a consensus round or a quorum round trip)"
+    Operation: "Reserve the last seat",
+    "Partition response": "Refuse or leave pending unless the authoritative owner can commit",
+    Reason: "Two accepted reservations cannot be merged into one physical seat",
   },
   {
-    "model": "Eventual Consistency",
-    "behavior": "Reads can return stale data temporarily, and replicas eventually sync.",
-    "overhead": "Minimal (zero blocking, asynchronous updates)"
+    Operation: "Add an item to a cart",
+    "Partition response": "Accept independent versions and merge item sets or quantities using product rules",
+    Reason: "Losing shopper intent is usually worse than a merge anomaly. a deleted item can reappear under naïve union",
   },
   {
-    "model": "Causal Consistency",
-    "behavior": "Operations that are causally related are seen in correct order.",
-    "overhead": "Moderate (requires tracking dependencies, for example with vector clocks or dependency metadata)"
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Linearizable Consistency** (guarantees a single global state, entirely eliminating race conditions or out-of-order logs)",
-    "cost": "**High Latency / Downtime** (during network partition splits, CP systems reject writes or block queries, stalling users)"
+    Operation: "Discover a changed product",
+    "Partition response": "Serve the last indexed document and show backlog/freshness separately",
+    Reason: "Search is derived state. checkout must re-read authoritative price and stock",
   },
   {
-    "benefit": "**High Availability (AP)** (system accepts writes on any isolated node partition, ensuring zero downtime for customers)",
-    "cost": "**Stale Reads & Write Conflicts** (clients can read stale states, and conflicting writes require complex reconciliation)"
-  }
+    Operation: "Register a lock owner",
+    "Partition response": "Only the quorum-connected side advances ownership. the resource also checks a fencing token",
+    Reason: "A paused old owner can outlive its lease and still attempt a write",
+  },
 ];
 
 export const content: ConceptContent = {
@@ -57,241 +63,93 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
-      content: (
-        <div className="stack-md">
-          <p className="mb-3">CAP comes up the moment you draw more than one database box. During a network partition you must choose consistency or availability, and PACELC reminds us that even without a partition, latency and consistency still trade off.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">During a network partition in a distributed system, you can guarantee Consistency (CP) OR Availability (AP), but not both.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Guide your trade-offs around database scaling, distributed locking, and partition resilience during network splits.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Designing microservices state stores, selecting distributed datastores, and defining consistency SLAs.</p>
-            </div>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Partitions are inevitable, so your design must state what happens to reads and writes when the network splits:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">⚡ PACELC Extension</p>
-              <p className="concept-subsection">CAP only applies when there is a partition (P). Else (E), you must balance Latency (L) against Consistency (C).</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🤝 Quorum overlap</p>
-              <p className="concept-subsection">Tune consistency dynamically: if your read set must overlap your write set (R + W &gt; N), a read sees the latest acknowledged write. This is not full linearizability, since concurrent operations, sloppy quorums and failed writes can still surface surprises.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🕰️ Vector Clock Timestamps</p>
-              <p className="concept-subsection">In eventual AP networks, use logical vector clocks to trace dependencies and resolve concurrent write conflicts.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Don&apos;t recite &ldquo;pick two of three&rdquo; and stop. Interviewers want to hear which operations are CP vs AP in your design. A shopping cart can be AP while the payment ledger stays CP. Mention PACELC if they push on normal-operation latency.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-3",
-      title: "3. Why It Matters in HLD",
+      title: "1. Start with the invariant, not a database label",
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="mb-2">CAP is not a trivia question, because it forces us to state what happens to reads and writes during a partition. We use three lenses:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Whiteboarding stateful multi-datacenter clusters, distributed locks, or high-throughput shopping databases.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Double-spend bank records, microservices sync deadlocks, and stale data propagation in critical payment paths.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Partition fault survivability, predictable read latencies, write performance throughput, and data convergence safety.</p>
-            </div>
-          </div>
+          <p>Consistency is a contract about operations, not a permanent property of a product badge. PostgreSQL can serve stale asynchronous-replica reads. a Dynamo-style store can request quorum responses without becoming generally linearizable. Ask what must never happen, then trace the exact read and write that enforce it.</p>
+          <p>&ldquo;No double spend&rdquo. means the spend must atomically observe and update the authoritative balance under a suitable isolation protocol. Routing that check to a lagging replica defeats it. &ldquo;The shopper never loses an add&rdquo. points the other way: accept work on both sides of a partition and reconcile intent later. The same checkout can therefore be AP for cart edits, unavailable for final inventory reservation, and asynchronous for search.</p>
+          <ContentTable headers={["Operation", "Partition response", "Reason"]} rows={operationRows} />
+          <p>This is the useful CAP decision. Do not declare an entire architecture CP or AP and move on. identify the operation that becomes unavailable, the operation that may return old state, and the operation that can safely finish later.</p>
         </div>
-      )
+      ),
+    },
+    {
+      type: "section-2",
+      title: "2. A partition exposes an impossible pair of promises",
+      icon: "✂️",
+      content: (
+        <div className="stack-md">
+          <p>Suppose replicas A and B cannot communicate. A client writes <code>x=2</code> to A. Before that update can reach B, another client reads B. If B returns <code>x=1</code>, the read is stale. If B must never return stale data, it cannot answer until communication recovers. No retry policy or extra replica changes that information gap.</p>
+          <p>CAP&apos;s consistency condition is <strong>linearizability</strong>, not merely &ldquo;the copies eventually match.&rdquo. Its availability condition is a response for every request received by a non-failing node, not an attractive uptime percentage. Partition tolerance is the environment being assumed, not a third feature to toggle. Slow networks make the boundary operationally uncomfortable: a timeout cannot distinguish a crashed peer from a delayed one.</p>
+          <p>PACELC adds the normal-operation question: when there is no partition, do you still wait for synchronous or remote coordination to obtain stronger consistency, or return sooner from local state? Cross-region synchronous commits put WAN delay on the write path. asynchronous regional replicas remove that wait but retain a nonzero recovery point.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/88-service-discovery" className="content-internal-link">Service Discovery</Link> design illustrates why both views matter. Raft protects registry mutations with a majority, while clients continue routing from cached instance lists when the registry loses quorum. The control-plane write is CP. the caller experience deliberately degrades to stale, locally available data.</p>
+        </div>
+      ),
+    },
+    {
+      type: "section-3",
+      title: "3. Write the client contract more precisely than “strong” or “weak”",
+      icon: "📜",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Contract", "Client-visible rule", "Where it earns its cost", "What it does not solve"]} rows={contractRows} />
+          <p>Read-your-writes is often enough for a settings page. Store the write position returned by the primary, then route the next read to a replica that has applied at least that position. use a session token or primary fallback if that cannot be checked quickly. Sticky sessions alone are insufficient when connections migrate or a replica falls behind.</p>
+          <p>Causal consistency is about dependencies, not wall-clock order. If reply B was written after seeing comment A, every reader should see A before B. Version vectors or dependency metadata can capture that relationship. A Lamport timestamp provides an order compatible with causality but cannot, by itself, prove two operations were concurrent.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/82-google-docs-collaborative-editing" className="content-internal-link">Collaborative Editing</Link> design separates these concerns: local echo feels immediate, one document owner orders operations, a quorum log makes acknowledged edits durable, and OT/CRDT rules make concurrent edits converge. &ldquo;Eventual consistency&rdquo. alone would specify none of those mechanisms.</p>
+        </div>
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Quorum overlap is arithmetic, not a linearizability certificate",
+      icon: "🧮",
       content: (
         <div className="stack-md">
-          <p>Evaluate quorum overlap and the CP or AP choice for each operation when a partition occurs.</p>
-          <FlowList
-            items={[
-              { title: "Normal path.", children: <>The client writes to W nodes and reads from R nodes, and when R + W &gt; N, reads see the latest write.</> },
-              { title: "Partition hits.", children: "The network splits replicas into minority and majority camps." },
-              { title: "CP choice.", children: "Minority-side writes fail, so clients get errors but no stale commits." },
-              { title: "AP choice.", children: "Both sides accept writes, and reconciliation happens after the heal." },
-              { title: "Name per operation.", children: "The cart is AP and the payment ledger is CP, which gives mixed models in one system." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-
-          <h3>CAP Under Network Partition</h3>
-          <p >When the network splits, replicas cannot talk, so the system must choose whether minority-side writes fail (CP) or continue with later reconciliation (AP):</p>
-          <AsciiDiagram diagram={diagram2} />
+          <p>For a fixed set of N replicas, wait for W write acknowledgements and R read responses. With strict replica sets, the intersection inequality is straightforward:</p>
+          <FormulaList items={[
+            { label: "Nonempty read/write intersection", formula: String.raw`R+W>N\quad\Longrightarrow\quad |Q_R\cap Q_W|\ge R+W-N` },
+            { label: "Common N=3 choice", formula: String.raw`R=2,\ W=2\quad\Longrightarrow\quad |Q_R\cap Q_W|\ge1` },
+          ]} />
+          <p>The shared replica can supply the newest version <strong>if the read protocol requests and compares versions correctly</strong>. This improves read-after-write visibility. it does not order concurrent operations in real time. A failed write may have reached some replicas without the client knowing, another writer may race the read, and replicas can apply responses at different times.</p>
+          <p>Sloppy quorum changes another assumption. A substitute node can accept a write and hold a hint for an unavailable home replica. The W acknowledgements then need not come from the same fixed N-node set used by a later read, so the simple intersection proof no longer applies. Hinted handoff, read repair, and anti-entropy are still required.</p>
+          <p>The repository&apos;s <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> uses N=3, R=2, W=2 as one tunable Dynamo-style choice, not as a promise of universal linearizability. For a replicated state machine, stronger semantics instead come from quorum consensus, log ordering, leadership rules, and an appropriate read path.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Healing requires a conflict policy with product semantics",
+      icon: "🩹",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We place the design on the CAP and consistency spectrum, choosing the weakest level that satisfies the product invariant:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li>During a partition, CP systems reject minority writes, while AP systems accept and reconcile later:</li>
-          </ul>
-          <ContentTable headers={["Option Profile", "Partition Behavior", "Primary Use Case"]} rows={tableCapOptions} />
-          
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li>Consistency models sit on a spectrum from linearizable to eventual, so name the weakest level that satisfies your invariant:</li>
-          </ul>
-          <ContentTable headers={["Consistency Model", "Behavioral Contract", "Performance Overhead"]} rows={tableConsistencyModels} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Do not recite &ldquo;pick two of three&rdquo; and stop. Say which operations are CP vs AP in your design, because that single move separates memorization from engineering judgment.</p>
-          </div>
+          <FlowList items={[
+            { title: "Detect history.", children: "Carry version metadata with the value. Dotted version vectors or vector clocks can distinguish an ancestor from concurrent siblings. wall-clock timestamps alone cannot." },
+            { title: "Choose a merge.", children: "Replace a register, union a set, sum independent counter increments, or return siblings for application resolution. The merge must match what the user intended." },
+            { title: "Repair every copy.", children: "Read repair handles touched keys. hinted handoff covers short replica absence. anti-entropy compares larger ranges and repairs missed or diverged state." },
+            { title: "Keep authority checks live.", children: "A converged cached value must not override a newer authorization, price, stock, or deletion decision at the point of use." },
+          ]} />
+          <p>Last-write-wins is simple and bounded in metadata, but it deliberately discards a concurrent update. Clock skew can make the discarded value surprising. a hybrid logical clock improves timestamp ordering, not the business wisdom of discarding intent. Deletions need tombstones and retention long enough for repair, or an old replica can resurrect a value.</p>
+          <p>A shopping-cart union is not universally safe either. If a user removes an item while another partitioned device adds it, the product must decide whether removal or addition wins. That decision is more useful than claiming the cart has &ldquo;eventual consistency&rdquo. and leaving the merge unspecified. The <Link prefetch={false} href="/system-design/problems/67-shopping-cart-system" className="content-internal-link">Shopping Cart</Link> design likewise defines explicit guest-cart merge semantics rather than treating Redis as the consistency answer.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Make degraded behavior observable and bounded",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Strong consistency and high availability pull apart during partitions. We state both sides:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
-        </div>
-      )
-    },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">CAP misunderstandings are common interview traps, so we dispel them and name real failure modes:</p>
-          <div >
-            <span className="font-bold text-accent">📚 Common CAP Misinterpretations</span>
-            <p className="concept-subsection mb-2"><strong>Myth:</strong> &quot;Pick CP or AP once for the whole system.&quot; <strong>Reality:</strong> CAP applies per operation during a partition, so a shopping cart can be AP while the payment ledger stays CP.</p>
-            <p className="mb-2"><strong>Myth:</strong> &quot;NoSQL is always AP and SQL is always CP.&quot; <strong>Reality:</strong> PostgreSQL with synchronous replicas is CP, while Cassandra with QUORUM reads can be tuned toward stronger consistency.</p>
-            <p ><strong>Myth:</strong> &quot;CAP means you abandon consistency or availability forever.&quot; <strong>Reality:</strong> The tradeoff binds only while the partition persists, and once the network heals, both can return.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🌩️ Split-Brain (Dual Leaders)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A partition can leave two halves each believing they are the leader, both accepting writes and diverging state.</p>
-            <p ><strong>Mitigation:</strong> Require quorum (majority) for leadership and writes so only the larger partition stays writable.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">☠️ Last-Write-Wins Clock Skew</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Resolving conflicts by wall-clock timestamp can drop newer writes when clocks drift between nodes.</p>
-            <p ><strong>Mitigation:</strong> Use vector clocks, which detect concurrent writes so they can be merged instead of silently dropped, rather than raw system time. Lamport timestamps give a consistent order but cannot tell concurrent writes apart.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Production systems mix CP and AP by domain, and we cite these patterns to show nuance. Real designs keep coordination stores CP while user-facing writes may accept eventual convergence:</p>
+          <p>For every critical operation, record the failure response: reject, accept as pending, serve stale, or enqueue for later reconciliation. &ldquo;Available&rdquo. without that qualification hides whether a user received an old price, an uncommitted reservation, or a durable result.</p>
           <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Distributed Locking (CP)</strong>: Systems like ZooKeeper or Raft consensus engines reject updates if quorum fails, protecting critical single-owner locks.</li>
-            <li><strong>Dynamic Shopping Carts (AP)</strong>: The Amazon Dynamo paper describes a cart that accepts writes on either side of a partition to prioritize sales, tracks versions with vector clocks, and merges conflicting carts at read time (so a deleted item can occasionally reappear).</li>
+            <li><strong>Track actual lag:</strong> replica apply position and age, read-your-write violations, conflict/sibling counts, hinted-handoff backlog, and time since successful anti-entropy.</li>
+            <li><strong>Bound derived state:</strong> TTLs or freshness SLIs limit exposure but do not create a consistency guarantee. Fail closed when stale authorization would disclose data.</li>
+            <li><strong>Do not equate durability with freshness:</strong> a quorum write can preserve an acknowledged edit while a follower still returns an older view. Synchronous replication and linearizable reads are separate decisions.</li>
+            <li><strong>Test the ambiguous case:</strong> a timeout may conceal a committed write. Retry with the same idempotency key and reconcile from recorded state rather than issuing a new logical operation.</li>
           </ul>
+          <p>Use <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication and Leader Election</Link> to design the ownership and recovery path, and <Link prefetch={false} href="/system-design/core-concepts/42-transaction-isolation-and-mvcc" className="content-internal-link">Transaction Isolation and MVCC</Link> for anomalies inside one database. Those mechanisms answer different questions from CAP.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for CAP framing when multi-region sync or consensus backbones enter the design:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think CAP & Consistency When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing multi-region database sync topologies.</li>
-              <li>You must choose between strongly-consistent consensus backbones (Raft/ZooKeeper) and highly-available Cassandra clusters.</li>
-              <li>You are architecting system configurations where data conflicts (like concurrent seat reservations) are catastrophic.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Consistency choices tie to durability, membership, and sharding. Before a write can be acknowledged by a quorum, each node has to persist it locally, which is the job of <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL and Data Durability</Link>. Deciding which nodes are even alive to form that quorum during a partition depends on the membership view spread by the <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link>. And the ring that places keys across the masterless nodes of an AP wide-column database is built on <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <p >In interviews, default to eventual consistency unless the problem involves money, inventory counts, or booking finite resources like seats and tickets. Many systems mix models, because product copy can lag while stock and payments cannot.</p>
-
-          <h3>Sloppy Quorums vs Strict Quorums</h3>
-          <p >To maximize availability, Dynamo-style systems (the Dynamo paper, Riak) use <strong>sloppy quorums</strong> combined with <strong>hinted handoff</strong>. Cassandra also has hinted handoff, but its normal consistency levels still count only the real replicas, so only consistency level ANY accepts a write that is held purely as a hint:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Under normal operations, writes map to strict replica nodes on the hash ring.</li>
-            <li>If primary replica nodes are down during a partition, the write is accepted by a neighboring node on the ring.</li>
-            <li>The neighboring node saves a <strong>hint</strong> (metadata block) in its local database storage.</li>
-            <li>Once the network partition heals and the primary replica returns online, the neighbor hands off the updates asynchronously.</li>
-          </ol>
-          <p >This boosts system write availability under high partition degradation, at the cost of temporary read staleness.</p>
-
-          <h3>PACELC: Beyond the Binary CAP Choice</h3>
-          <p >CAP only describes behavior <strong>during a network partition</strong>. PACELC extends the lens to normal operation: if there is a <strong>P</strong>artition, choose <strong>A</strong> or <strong>C</strong>, and <strong>E</strong>lse (no partition), choose <strong>L</strong>atency or <strong>C</strong>onsistency. Cassandra and the original Dynamo design lean toward low latency even when the network is healthy (classified PA/EL), so reads may return slightly stale replicas to avoid waiting on more replicas or cross-region round trips. Systems such as Spanner choose consistency in both branches (PC/EC) and pay latency for it.</p>
-
-          <h3>Consistency Levels on a Spectrum</h3>
-          <p >Interviewers rarely want a single word answer. Place your design on this ladder and justify the trade-off:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Strong / linearizable</strong>: Reads reflect the latest successful write globally. Needed for bank balances, inventory locks. Cost: higher latency, lower availability under partition.</li>
-            <li><strong>Causal</strong>: If operation A happened before B, all readers see that order. Good for social comments and collaborative docs without paying for global linearizability on every read.</li>
-            <li><strong>Read-your-writes</strong>: A user always sees their own updates immediately, while other users may lag. Session stickiness or routing reads to the write leader achieves this cheaply.</li>
-            <li><strong>Eventual</strong>: Replicas converge after writes stop, which is acceptable for like counts, view counters, and CDN cache propagation when product tolerates seconds of skew.</li>
-          </ul>
-          <p >Strong signal: name the <strong>weakest consistency level that still satisfies the product invariant</strong>, not the strongest level you know how to spell.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

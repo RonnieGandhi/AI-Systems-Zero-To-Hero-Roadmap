@@ -1,55 +1,52 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Replication, Failover, & Leader Election";
-export const summary = "Replication adds read capacity and failover, but the choice between synchronous and asynchronous replication, plus how leader election works, determines how much data you might lose or how stale reads can get.";
+export const summary = "A safe failover joins an acknowledgement policy, an ordered replication history, quorum-based leadership, and fencing. Replication alone neither guarantees recovery nor makes replica reads fresh.";
 
-const tableReplication = [
+const acknowledgementRows = [
   {
-    "type": "Synchronous",
-    "behavior": "Primary blocks write acknowledgments until secondaries write to disk.",
-    "pros": "Zero data loss window during primary crashes.",
-    "cons": "Write latencies increase, and if a secondary node fails, all writes block."
+    Policy: "Asynchronous primary → standby",
+    "Before the client ACK": "Primary persists locally. a standby need not have received or applied the change",
+    "Failure exposure": "Recently acknowledged changes absent from the promoted standby are lost",
+    "Good fit": "Read replicas, derived data, workloads that explicitly accept an RPO",
   },
   {
-    "type": "Asynchronous",
-    "behavior": "Primary acknowledges write instantly, then syncs secondaries in the background.",
-    "pros": "Ultra-low write latency and highly available.",
-    "cons": "Data loss window if primary crashes before secondaries sync."
+    Policy: "Synchronous standby",
+    "Before the client ACK": "Configured standbys confirm the required durable WAL position, according to engine settings",
+    "Failure exposure": "RPO≈0 for the covered commit and failure model. an unavailable required standby can block commits",
+    "Good fit": "Ledgers and control state where acknowledged loss is unacceptable",
   },
   {
-    "type": "Semi-Synchronous",
-    "behavior": "Primary blocks until at least one secondary acknowledges the write.",
-    "pros": "Protects against single node failures without blocking on all secondaries.",
-    "cons": "Moderate latency penalty."
-  }
+    Policy: "Replicated state machine",
+    "Before the client ACK": "A majority accepts the ordered log entry and it is committed under the protocol",
+    "Failure exposure": "Minority cannot commit. progress requires a majority and correct leadership/log rules",
+    "Good fit": "etcd, Consul, coordination metadata, per-partition replicated logs",
+  },
 ];
 
-const tableElectionAlgorithms = [
+const failoverRows = [
   {
-    "algo": "Raft Consensus",
-    "heartbeat": "Strict leader heartbeats prevent follower election timeouts.",
-    "safety": "Followers only vote for candidates with logs at least as up-to-date as theirs."
+    "Failure window": "Detection",
+    "Wrong simplification": "One missed heartbeat means the primary is dead",
+    "Engineering response": "Use timeouts beyond normal pauses and network RTT. randomize election timers. avoid simultaneous campaigns",
   },
   {
-    "algo": "Paxos / Multi-Paxos",
-    "heartbeat": "Proposers retry with higher ballot numbers on timeout.",
-    "safety": "Quorum agreement on a single chosen value per slot."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Synchronous Data Safety** (guarantees secondaries store identical blocks before client return, ensuring zero lost updates)",
-    "cost": "**Write Availability Risk** (if a secondary is slow or down, synchronous replication can block all writes)"
+    "Failure window": "Promotion",
+    "Wrong simplification": "The longest-running or lowest-lag-number replica is automatically safe",
+    "Engineering response": "Compare durable log positions and eligibility, reconcile history, then publish a new term/epoch",
   },
   {
-    "benefit": "**Asynchronous Write Performance** (acknowledges client writes instantly, keeping request loops fast and available)",
-    "cost": "**Replication Lag & Stale Reads** (secondaries lag behind master, resulting in temporary read staleness across regions)"
-  }
+    "Failure window": "Cutover",
+    "Wrong simplification": "Updating DNS completes failover",
+    "Engineering response": "Refresh clients/proxies, respect TTLs and pooled connections, warm state, and reject old-owner writes",
+  },
+  {
+    "Failure window": "Return of old primary",
+    "Wrong simplification": "It resumes accepting writes after its network recovers",
+    "Engineering response": "Observe the newer term, step down, discard/repair divergent uncommitted work, catch up, and rejoin as follower",
+  },
 ];
 
 export const content: ConceptContent = {
@@ -60,220 +57,104 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Replication copies history. failover changes who owns it",
+      icon: "🧬",
       content: (
         <div className="stack-md">
-          <p className="mb-3">When you need the database to survive a node crash, replication and failover are the first tools you reach for. One leader accepts writes, replicas catch up behind it, and an election picks a new leader when heartbeats stop.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Replication clones database states to backup servers. Failover promotes a replica when the primary fails, coordinated by leader election protocols (Raft/Paxos).</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Ensure high availability, survive hardware crashes, and scale read query throughput globally.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Primary-replica database clusters, stateful messaging pools, and decentralized consensus networks.</p>
-            </div>
-          </div>
+          <p>Do not draw a primary and two replicas without specifying what travels between them. Physical replication ships WAL or log entries and reproduces engine state. logical replication decodes selected row changes and is useful for migrations, selective subscribers, and heterogeneous consumers. Read replicas add query capacity, but they are not automatically promotable or equivalently durable.</p>
+          <p>A single-leader database gives each key one write serialization point. The leader appends the mutation to its <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL</Link>, replicas receive and apply that history, and the acknowledgement rule determines how much of it must survive elsewhere before the client hears success. A multi-leader or leaderless design additionally needs conflict resolution and per-key consistency rules. calling every replica a &ldquo;master&rdquo. does not supply them.</p>
+          <p>Failover is a distributed-state transition, not a process restart. The system must detect loss of useful leadership, choose an eligible replacement, establish a new epoch, redirect clients, and stop the previous owner from writing. Each step can fail independently.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. The ACK line is the recovery point",
+      icon: "📉",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We picture one leader accepting writes while replicas catch up, either synchronously or asynchronously, and failover promoting a replica when the leader disappears:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🚦 Replication Latency Bounds</p>
-              <p className="concept-subsection">Balance consistency: pick Synchronous for financials, and choose Asynchronous for read-heavy social profiles.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🗳️ Majority Quorum (N/2 + 1)</p>
-              <p className="concept-subsection">Leader election require consensus agreement from over 50% of the cluster nodes to prevent partitioned updates.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔄 Heartbeat Monitors</p>
-              <p className="concept-subsection">Deploy strict periodic heartbeat signals to monitor master health. Trigger failover sweeps when nodes drop heartbeats.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Choose synchronous or asynchronous replication from the recovery point objective. Synchronous replication avoids committed-data loss but adds write latency. Asynchronous replication reduces latency but allows stale reads. Quorums and fencing prevent split-brain writes.</p>
-          </div>
+          <ContentTable headers={["Policy", "Before the client ACK", "Failure exposure", "Good fit"]} rows={acknowledgementRows} />
+          <p>With asynchronous replication, an upper bound on current data loss exists only while replication lag itself is bounded and measured. If the last durable primary position is <code>L</code> and the best eligible standby has applied <code>A</code>, the exposed history is <code>L-A</code>, not a reassuring average lag in seconds.</p>
+          <p>Synchronous replication can deliver RPO=0 for its configured failures, but read the exact engine semantics: received, flushed, and applied are different standby acknowledgements. Correlated zone loss, a replica that was removed from the synchronous set, or a later backup restore changes the failure model. Also, promoting a zero-loss standby does not guarantee zero downtime.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link> keeps posting in one primary region with a synchronous standby and sends asynchronous copies elsewhere for statements and analytics. That is a deliberate split: the acknowledged posting has a tight RPO, while a derived read is allowed to lag.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Majority works because majorities intersect",
+      icon: "🗳️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Replication is how we survive node death without losing the product. We frame the design around three lenses:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing active-passive database tiers, highly-available queues, or resilient coordination rings.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Single-point-of-failure downtimes, permanent data losses from disk crashes, and split-brain dual leaders conflicts.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Continuous uptime SLAs, disaster recovery speeds, read throughput capacity, and state consensus stability.</p>
-            </div>
-          </div>
+          <FormulaList items={[
+            { label: "Voting quorum", formula: String.raw`q=\left\lfloor\frac{N}{2}\right\rfloor+1` },
+            { label: "Crash failures tolerated", formula: String.raw`f=\left\lceil\frac{N}{2}\right\rceil-1,\qquad N=2f+1` },
+          ]} />
+          <p>Any two majorities share at least one member. A candidate must obtain a majority vote, and a committed entry must be accepted by a majority, so a later election can learn about earlier committed history. The protocol must still prevent a stale candidate from winning: Raft&apos;s RequestVote includes term and log recency, and a voter grants at most one vote per term.</p>
+          <p>Five members require three and tolerate two failures. four also require three and tolerate only one. Adding a fourth voter increases coordination without improving failure tolerance. Spread members across independent failure domains: five nodes on one power supply are one failure domain, not a resilient quorum.</p>
+          <p>During a 3/2 network split, only the three-member side can elect and commit. The minority may expose stale reads if its API permits them, but it must not advance the authoritative log. The <Link prefetch={false} href="/system-design/problems/119-kubernetes-control-plane" className="content-internal-link">Kubernetes Control Plane</Link> uses a 2+2+1 etcd layout across three zones: losing either two-member zone leaves three voters.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Raft elects a leader, then repairs a prefix-compatible log",
+      icon: "🪵",
       content: (
         <div className="stack-md">
-          <p >The replication path has five stages. <strong>Step 1 (write path):</strong> the client sends a mutation to the primary leader. <strong>Step 2 (replicate):</strong> the leader streams WAL entries to followers, where sync waits for the required replicas to acknowledge and async acknowledges immediately. <strong>Step 3 (read path):</strong> route analytics to replicas and state whether stale reads are acceptable. <strong>Step 4 (heartbeat loss):</strong> followers miss leader heartbeats and start an election. <strong>Step 5 (failover):</strong> a new leader is promoted, and a proxy or DNS cuts traffic over to the survivor.</p>
-          <AsciiDiagram diagram={diagram1} />
+          <FlowList items={[
+            { title: "Time out.", children: "A follower that receives no valid leader communication for a randomized election timeout becomes a candidate, increments its term, and votes for itself." },
+            { title: "Compare logs.", children: "Peers vote only if the candidate is eligible and its last log term/index is at least as up to date as theirs under Raft's comparison. A majority elects one leader for that term." },
+            { title: "Establish authority.", children: "The new leader sends AppendEntries heartbeats. A leader or candidate observing a higher term reverts to follower. an isolated leader must not continue quorum-backed commits." },
+            { title: "Reconcile history.", children: "AppendEntries carries prev_log_index and prev_log_term. On mismatch, the leader moves backward and replaces conflicting uncommitted follower suffixes before normal replication proceeds." },
+            { title: "Serve fresh reads deliberately.", children: "A committed write does not make every follower immediately current. Linearizable reads need a protocol such as leader ReadIndex or a follower catch-up check. plain follower reads can be stale." },
+          ]} />
+          <p>A leader normally commits entries from its current term by counting replicas and advances earlier-term entries indirectly through that commit. This detail prevents an old-term entry that happens to sit on a majority from being mistaken for safely committed under every possible subsequent history.</p>
+          <p>Paxos-family protocols provide quorum agreement without requiring Raft&apos;s exact leader/log design. ZooKeeper uses ZAB for leader-based atomic broadcast. They are not interchangeable names for &ldquo;three nodes.&rdquo. The <Link prefetch={false} href="/system-design/problems/84-distributed-consensus-raft-paxos" className="content-internal-link">Distributed Consensus</Link> design covers the state machine. ordinary database HA can often use a mature failover manager instead of implementing consensus.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. A lease without fencing is only a hint",
+      icon: "⛔",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Synchronous vs asynchronous replication, and Raft vs Paxos, are the two tables we walk through on the whiteboard:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li>Sync replication blocks until replicas persist, while async acknowledges immediately, so your RPO and RTO follow from this choice:</li>
-          </ul>
-          <ContentTable headers={["Type Model", "Behavioral Mechanic", "Durability Benefit", "Latency Cost"]} rows={tableReplication} />
+          <p>A quorum can elect one leader while an old leader is paused, isolated, or still holding client connections. Leases and heartbeats reduce accidental overlap, but a GC pause can outlast a TTL. The final write must therefore carry an epoch that the resource can check.</p>
+          <CodeBlock language="text" code={`coordination store: grant owner=A, fencing_token=41
+coordination store: grant owner=B, fencing_token=42  # A's lease expired
 
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li>Production clusters use Raft or Paxos-family consensus for leader election. Both need a majority quorum to make progress:</li>
-          </ul>
-          <ContentTable headers={["Consensus Algorithm", "Liveness Heartbeat", "Safety Validation"]} rows={tableElectionAlgorithms} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">State your RPO out loud: synchronous replication means RPO is roughly 0 but higher write latency, while async is faster but readers may lag. If they ask about split-brain, mention quorum and fencing.</p>
-          </div>
+A -> storage: write(record, token=41)  # reject: highest seen token is 42
+B -> storage: write(record, token=42)  # accept and retain token 42`} />
+          <p>The token must be monotonically increasing and validated by the system whose state is being protected. A lock service merely handing out tokens while the storage accepts every write does not fence anything. For cache rebuild deduplication, losing an advisory lock is usually harmless. for ledger mutation or exclusive job ownership, it is not.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/29-distributed-lock-manager" className="content-internal-link">Distributed Lock Manager</Link> makes this distinction explicit. <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">ZooKeeper Coordination</Link> provides ordered ownership primitives. protecting an external resource still requires the consumer&apos;s fencing behavior.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Replica reads need a position, not a hope",
+      icon: "🔭",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Read scaling and write durability trade off vs each other, so we name both sides:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>Read scaling introduces a second contract. A user writes at primary LSN 900 and immediately reads a replica at LSN 850: the mutation disappears. Cache or return the user&apos;s own result, route that session to the primary, or make the replica wait until its replay position reaches 900. Keep the position in the write response so this does not depend on timing guesses.</p>
+          <p>Monitor bytes/entries behind, oldest unapplied timestamp, apply throughput, and replication-slot retention separately. A standby that is receiving WAL but cannot apply it is still stale. A disconnected standby may also force the primary to retain unbounded WAL unless retention and rebuild policy are explicit.</p>
+          <p>Non-voting observers or asynchronous read replicas scale reads without enlarging the voting quorum. Adding voting members can make commits slower and does not proportionally increase write throughput, because one leader still serializes log proposals.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Measure failover as a sequence of loss windows",
+      icon: "🧪",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Failover interviews pivot to RPO and RTO, split-brain, and flapping, so we bring these up first:</p>
-          <div >
-            <span className="font-bold text-accent">⏱️ RPO &amp; RTO Framing</span>
-            <p className="concept-subsection mb-2"><strong>RPO (Recovery Point Objective):</strong> How much data you can lose in a failure. Synchronous replication gives an RPO of roughly 0, while async replication gives an RPO equal to whatever WAL had not yet reached a replica. That is usually small but unbounded when lag grows.</p>
-            <p ><strong>RTO (Recovery Time Objective):</strong> How fast you must restore service. Leader election, DNS or proxy cutover, and replica catch-up together set the floor, so state why your replication mode matches the product SLA.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">📉 Replica Lag &amp; Stale Reads</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Async replicas trail the primary by replication lag. Routing reads to lagging secondaries returns stale balances, inventory counts, or session state.</p>
-            <p ><strong>Mitigation:</strong> Monitor replication lag (for example <code>Seconds_Behind_Source</code> in MySQL 8.0.22 and later, or <code>pg_stat_replication</code> lag columns in PostgreSQL), route critical reads to the primary or a caught-up replica, or use read-your-writes routing after mutations.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🌩️ Split-Brain (Dual Masters)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> After a partition, the minority side may promote a new leader while the old leader still accepts writes, and both paths corrupt shared state.</p>
-            <p ><strong>Mitigation:</strong> Leaders must hold quorum (a majority, floor(N/2) + 1). Raft-style systems can enable a check-quorum rule so a leader that cannot reach a majority steps down, and fencing tokens stop a stale leader from corrupting shared state.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">☠️ Flapping Failover</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Aggressive heartbeat timeouts trigger elections on brief network blips, demoting a recovering primary and causing unnecessary churn.</p>
-            <p ><strong>Mitigation:</strong> Use conservative failover thresholds, jittered election timeouts, and warmup before returning a node to the write path.</p>
-          </div>
+          <ContentTable headers={["Failure window", "Wrong simplification", "Engineering response"]} rows={failoverRows} />
+          <p><strong>RTO</strong> is the sum of detection, election/promotion, routing convergence, and any required catch-up or warm-up. Aggressive timers shorten one term but create flapping elections during routine pauses. Pre-vote, jitter, conservative timeouts, and an already-warm standby reduce churn without pretending failure detection is instantaneous.</p>
+          <p>Exercise the ugly cases: isolate an old leader while clients can still reach it. pause a lock holder beyond its lease. kill the coordinator after a client commit. fill a replica&apos;s disk. and reintroduce a node with divergent uncommitted history. Verify both acknowledged-data survival and the absence of writes from stale owners.</p>
+          <p>Replication protects availability and recovery, not every disaster. Backups and restore drills cover logical corruption that faithfully replicated to every copy. <Link prefetch={false} href="/system-design/core-concepts/38-multi-region-and-disaster-recovery" className="content-internal-link">Multi-Region and Disaster Recovery</Link> addresses regional loss and its separate RPO/RTO.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">These production patterns show replication and election in the wild:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Relational DB Failovers (PostgreSQL/MySQL)</strong>: High Availability setups utilize ZooKeeper or Consul to monitor database nodes, executing DNS updates to point traffic to the newly promoted replica.</li>
-            <li><strong>Kafka partition Leadership (KRaft)</strong>: Uses integrated Raft quorum metadata to coordinate partition leader promotions inside broker clusters without an external ZooKeeper dependency. Replica sets for the data itself are still managed through Kafka's in-sync replica (ISR) mechanism, and the Raft quorum only holds cluster metadata.</li>
-          </ul>
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Think replication when HA SLAs or read scaling force multiple database nodes:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Replication & Election When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing systems with extreme 99.999% high availability targets (SLA).</li>
-              <li>You must scale relational database read volumes globally (using Asynchronous secondary replicas).</li>
-              <li>You are architecting custom distributed state coordinators where single-active master states must be guaranteed.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Replication connects to durability, consistency trade-offs, and failure detection. The segments that a leader streams to its secondaries are exactly the records described in <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL and Data Durability</Link>. The decision of whether a read may lag or must be fresh is the write-latency-vs-read-staleness trade covered by <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>. And the decentralized way a cluster notices that a node has crashed, which triggers the election in the first place, is the job of the <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Consensus Leader Election Mechanics (Raft Protocol)</h3>
-          <p >In a Raft-based consensus cluster (e.g. etcd, Consul), leader election operates inside a strict logical state machine:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Nodes operate in one of three states: <strong>Leader</strong>, <strong>Follower</strong>, or <strong>Candidate</strong>.</li>
-            <li>The Leader sends periodic <strong>heartbeats</strong> (empty <code>AppendEntries</code> RPCs) to followers to maintain authority.</li>
-            <li>If a Follower stops receiving heartbeats for a randomized <strong>election timeout</strong> (the Raft paper suggests 150 to 300 ms, while etcd defaults to 1000 ms), it becomes a <strong>Candidate</strong>.</li>
-            <li>The Candidate increments its <strong>term</strong> counter, votes for itself, and sends <code>RequestVote</code> RPCs to all other nodes.</li>
-            <li>A node grants its vote if the candidate's term is at least its own, it has not already voted in that term, and the candidate's log is at least as up-to-date as its own.</li>
-            <li>If the Candidate receives votes from a majority quorum (floor(N/2) + 1 nodes), it becomes <strong>Leader</strong> and immediately begins broadcasting heartbeats.</li>
-          </ol>
-          <p >The randomized election timeout window is critical to prevent split votes where multiple candidates divide the quorum equally.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

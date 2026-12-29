@@ -2,6 +2,7 @@ import { getAllProblems, getAllSheets, getAllCoreConcepts } from "@/lib/content"
 import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
 import { ProblemSidebarClient, type SidebarProblem, type SidebarSheet } from "./problem-sidebar-client";
 import { coreConceptCategory } from "@/lib/core-concept-categories";
+import { getAllCurriculumGuides } from "@/lib/curriculum-content";
 
 interface ProblemSidebarProps {
   round: "system-design" | "machine-coding";
@@ -11,6 +12,7 @@ interface ProblemSidebarProps {
 export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps) {
   let problems: SidebarProblem[] = [];
   let sheets: SidebarSheet[] = [];
+  let curriculumStart = 0;
 
   if (round === "system-design") {
     const all = getAllProblems();
@@ -23,23 +25,23 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
       targetLevel: p.targetLevel,
       readTime: p.readTime,
     }));
-    
+
     const allSheets = getAllSheets();
     sheets = allSheets.map(s => ({
       key: s.key,
       name: s.name,
       problemIds: s.problemIds
     }));
-    
-    // Add Core Concepts sheet and problems
+
+    // Design Primitives and guide sheets precede problem sheets.
     const allCoreConcepts = getAllCoreConcepts();
-    sheets.push({ key: "divider-1", name: "───", problemIds: [] });
+    curriculumStart = sheets.length;
     sheets.push({
       key: "core-concepts",
-      name: "Core Concepts",
+      name: "Design Primitives",
       problemIds: allCoreConcepts.map(c => c.id)
     });
-    
+
     allCoreConcepts.forEach(c => {
       problems.push({
         id: c.id,
@@ -51,6 +53,20 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
         readTime: 10,
       });
     });
+
+    for (const kind of ["technologies", "playbooks"] as const) {
+      const guides = getAllCurriculumGuides(kind);
+      sheets.push({ key: kind, name: kind === "technologies" ? "Technology Field Guides" : "Design Playbooks", problemIds: guides.map((guide) => `${kind}:${guide.slug}`) });
+      guides.forEach((guide) => problems.push({
+        id: `${kind}:${guide.slug}`,
+        slug: guide.slug,
+        title: guide.title,
+        category: kind === "technologies" ? "Technology Field Guide" : "Design Playbook",
+        type: kind,
+        difficulty: "easy",
+        readTime: 10,
+      }));
+    }
   } else if (round === "machine-coding") {
     const all = getAllMachineCodingProblems();
     problems = all.map(p => ({
@@ -60,23 +76,22 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
       category: p.category || "Uncategorized",
       difficulty: p.difficulty,
     }));
-    
+
     const allSheets = getAllMachineCodingSheets();
     sheets = allSheets.map(s => ({
       key: s.key,
       name: s.name,
       problemIds: s.itemIds
     }));
-    
+
     // Add Design Patterns sheet and problems
     const allDesignPatterns = getAllMachineCodingDesignPatterns();
-    sheets.push({ key: "divider-1", name: "───", problemIds: [] });
     sheets.push({
       key: "design-patterns",
       name: "Design Patterns",
       problemIds: allDesignPatterns.map(p => p.id)
     });
-    
+
     allDesignPatterns.forEach(p => {
       problems.push({
         id: p.id,
@@ -86,6 +101,11 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
         type: "design-pattern"
       });
     });
+  }
+
+  if (round === "system-design") {
+    const curriculum = sheets.splice(curriculumStart);
+    sheets = [...curriculum, ...sheets];
   }
 
   return (

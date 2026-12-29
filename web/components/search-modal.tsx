@@ -66,7 +66,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
     if (activeTab === "Problems") {
       results = results.filter((i) => i.type === "hld-problem" || i.type === "lld-problem");
     } else if (activeTab === "Concepts") {
-      results = results.filter((i) => i.type === "core-concept" || i.type === "design-pattern");
+      results = results.filter((i) => i.type === "core-concept" || i.type === "technologies" || i.type === "playbooks" || i.type === "design-pattern");
     } else if (activeTab === "Sheets") {
       results = results.filter((i) => i.type === "sheet");
     }

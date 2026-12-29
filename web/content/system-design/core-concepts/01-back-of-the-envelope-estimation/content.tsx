@@ -1,106 +1,44 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, FlowList, FormulaList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Back-of-the-Envelope Estimation";
-export const summary = "Interviewers do not expect exact numbers. They want quick math that ties user scale to QPS, storage, and bandwidth so your design choices rest on real constraints.";
+export const summary = "Turn product behavior into peak request rates, concurrency, working-set size, and network flow. Keep only the calculations that change an architectural decision.";
 
-const tableHardwareLimits = [
+const quantityRows = [
   {
-    "metric": "RAM Random Access",
-    "value": "~100 ns",
-    "use": "In-memory cache lookups, where L1/L2 cache hits land around 1 to 10 ns"
+    Quantity: "Request rate",
+    Derivation: "Daily operations / 86,400, then apply an explicit peak factor",
+    Decision: "CPU, connection pools, queue ingress, and database operation rates",
   },
   {
-    "metric": "SSD Sequential Read",
-    "value": "~500 MB/s (SATA SSD)",
-    "use": "Disk I/O budget for log replay, SSTable scans, cold storage reads. NVMe drives reach several GB/s"
+    Quantity: "Concurrent work",
+    Derivation: "Arrival rate x mean time in the system (Little's law)",
+    Decision: "Sockets, worker slots, memory, and timeout behavior",
   },
   {
-    "metric": "Same-Datacenter RTT",
-    "value": "~0.5 to 1 ms",
-    "use": "Microservice hop budget, where 10 chained RPCs add roughly 5 to 10 ms of overhead"
+    Quantity: "Working set",
+    Derivation: "Distinct hot objects x bytes per cached object",
+    Decision: "Cache RAM and whether a cache can improve the hit rate",
   },
   {
-    "metric": "Cross-Region RTT",
-    "value": "~50 to 150 ms",
-    "use": "Justifies async replication, regional read replicas, and CDN edge caching"
+    Quantity: "Network flow",
+    Derivation: "Requests per second x response bytes x 8",
+    Decision: "NIC and egress budget; CDN, batching, or compression",
   },
   {
-    "metric": "Single App Server Throughput",
-    "value": "~1,000 QPS (typical)",
-    "use": "1M QPS ÷ 1K QPS/server ≈ 1,000 servers before caching and batching"
+    Quantity: "Stored bytes",
+    Derivation: "Records x record bytes x retention x replication",
+    Decision: "Disk, backup, and recovery capacity",
   },
-  {
-    "metric": "Seconds in a Day",
-    "value": "86,400",
-    "use": "Convert daily volume to average QPS (always state peak multiplier separately)"
-  },
-  {
-    "metric": "1 Million Requests/Day",
-    "value": "~12 QPS avg",
-    "use": "Small-scale sanity check: 1M / 86,400 is about 12, so a single node handles this easily"
-  },
-  {
-    "metric": "1 Billion Requests/Day",
-    "value": "~11,574 QPS avg",
-    "use": "Forces load balancing and horizontal scaling, with peak (5x) around 58K QPS"
-  }
 ];
 
-const tableAnchors = [
-  {
-    "metric": "Seconds in a Day",
-    "value": "86,400",
-    "use": "Direct QPS conversions"
-  },
-  {
-    "metric": "1 MB (Mega)",
-    "value": "1 Million Bytes",
-    "use": "Media asset payloads"
-  },
-  {
-    "metric": "1 GB (Giga)",
-    "value": "1 Billion Bytes",
-    "use": "Bulk database storage volumes"
-  },
-  {
-    "metric": "Standard Replication",
-    "value": "3x (Default)",
-    "use": "Storage overhead calculation"
-  }
-];
-
-const tableUsage = [
-  {
-    "problem": "Twitter Timeline Egress",
-    "usage": "Proving that a 20 GB/s egress bandwidth cannot come from one server, forcing CDN + edge planning"
-  },
-  {
-    "problem": "YouTube Video Upload",
-    "usage": "Calculating raw daily ingress bandwidth to justify a chunked, asynchronous transcoding queue"
-  },
-  {
-    "problem": "Distributed Cache Sizing",
-    "usage": "Determining RAM size required to cache the top 20% hot-read keys (Pareto Principle)"
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Quantitative Grounding** (proves your whiteboard architecture is feasible and sizing matches real physical limits)",
-    "cost": "**Estimation Delays** (spending too long on simple arithmetic distracts from the core high-level design details)"
-  },
-  {
-    "benefit": "**Early Bottleneck Detection** (QPS and bandwidth math surfaces CDN, cache, or shard needs before you over-build)",
-    "cost": "**False Precision** (rounding errors compound, so state assumptions explicitly and sanity-check vs hardware anchors)"
-  },
-  {
-    "benefit": "**Interview Signal** (numbers justify why you added Redis or rejected a single-server design)",
-    "cost": "**Scope Creep** (deep-diving storage math on a 45-minute problem can crowd out API and consistency discussion)"
-  }
+const anchorRows = [
+  { Anchor: "1 million operations/day", Value: "about 11.6 average operations/s", Caution: "Average is not peak" },
+  { Anchor: "1 GB/s", Value: "8 Gbps, before protocol overhead", Caution: "Networks use bits; payloads use bytes" },
+  { Anchor: "Same-datacenter network hop", Value: "often sub-millisecond to a few ms", Caution: "Measure the actual path, including TLS and queues" },
+  { Anchor: "Cross-region round trip", Value: "often tens to more than 100 ms", Caution: "A synchronous chain pays this repeatedly" },
+  { Anchor: "Application throughput per instance", Value: "no universal QPS constant", Caution: "Benchmark with the real payload and dependency mix" },
 ];
 
 export const content: ConceptContent = {
@@ -111,220 +49,132 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Calculate constraints, not a node count",
+      icon: "🧮",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Before you draw boxes on the whiteboard, spend two minutes on napkin math. Interviewers want to see that your cache, CDN, and shard decisions rest on real constraints rather than guesswork.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Quick arithmetic you run on the whiteboard to approximate QPS, storage, memory, and bandwidth from a few assumptions (DAU, actions per user, payload size).</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Ground your design choices for caches, CDNs, and shards in numbers that prove the architecture can handle the stated scale.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Sizing cache clusters, planning database capacity, and estimating whether origin bandwidth can serve traffic without a CDN.</p>
-            </div>
-          </div>
+          <p>An estimate earns its place by eliminating a design or exposing its first bottleneck. &quot;One million users&quot; is not a load model: a million registered accounts, a million daily viewers, and a million simultaneous connections demand different systems.</p>
+          <p>Start with user actions. Write the read and write rates separately, attach bytes to each path, and name the peak assumption. Then convert the result into a constraint such as <strong>19K redirects/s</strong>, <strong>1,000 requests in flight</strong>, or <strong>5 Tbps of media egress</strong>. Only after that should Redis, more instances, or shards appear.</p>
+          <ContentTable headers={["Quantity", "Derivation", "Decision"]} rows={quantityRows} />
+          <p>Round enough to keep the arithmetic moving, but do not erase an order of magnitude. Record assumptions that need validation: peak-to-average ratio, payload distribution, cache hit rate, and retention. A precise result built on an invented hit rate is worse than a defensible range.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Daily volume and simultaneous work are different clocks",
+      icon: "⏱️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We keep three anchors in our back pocket. They cover most interview math without reaching for a calculator:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">⏱️ The 86,400 Anchor</p>
-              <p className="concept-subsection">There are 86,400 seconds in a day. Divide daily volume by that to get average QPS, then multiply by 3 to 10x for peak load and state both numbers.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🗄️ Storage Durability (3x)</p>
-              <p className="concept-subsection">Raw data size is not your storage bill. Multiply by a 3x replication factor (or whatever RF your design uses) before comparing against disk limits.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">📈 Headroom Safety Buffer</p>
-              <p className="concept-subsection">Add 30 to 50% headroom on top of peak estimates so a traffic spike does not immediately exhaust capacity.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">State the assumptions, use approximate values, and stop when the order of magnitude is clear. Add precision only when it changes the design.</p>
-          </div>
+          <p>Daily volume answers how often work arrives. Concurrency answers how much unfinished work the system must hold. Little&apos;s law connects them for a stable system:</p>
+          <FormulaList
+            items={[
+              { label: "Average request rate", formula: String.raw`\lambda_{avg}=\frac{\text{operations per day}}{86{,}400}` },
+              { label: "Peak request rate", formula: String.raw`\lambda_{peak}=\lambda_{avg}\times\text{measured or assumed peak factor}` },
+              { label: "Mean in-flight work", formula: String.raw`L=\lambda\times W` },
+            ]}
+          />
+          <p>If 20K requests/s each spend an average of 50 ms in the application, the application holds about <strong>20,000 x 0.05 = 1,000 requests</strong>. That informs worker and connection budgets. It does not say 1,000 servers are required.</p>
+          <p>Use the same distinction for streaming: registered viewers do not determine bandwidth; concurrent viewers and bitrate do. For a queue, also compute drain time. Arriving at 10K jobs/s while workers complete 8K jobs/s adds 7.2M jobs/hour regardless of how large the queue is.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">When the interviewer drops a scale number such as 100M DAU or 1B messages per day, this is where we prove the design is not hand-waving. We frame the discussion around three lenses:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">When the interviewer asks how many DB instances or how large the Redis cluster should be.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Designs that look plausible on a diagram but cannot survive real traffic, plus over-provisioned hardware and surprise scaling failures.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Decisions backed by numbers, balanced infrastructure spend, and clear justification when you add a cache, CDN, or shard.</p>
-            </div>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
-      content: (
-        <div className="stack-md">
-          <p>Work through the diagram from left to right, carrying each estimate into the next sizing decision.</p>
-          <FlowList
-            items={[
-              { title: "Gather inputs.", children: "State DAU, actions per user per day, and average payload size." },
-              { title: "Calculate average QPS.", children: "Divide daily volume by 86,400 and round aggressively." },
-              { title: "Calculate peak QPS.", children: "Multiply by your peak factor of 3 to 10x and say both the average and the peak." },
-              { title: "Size the app tier.", children: "Divide peak QPS by roughly 1,000 QPS per server." },
-              { title: "Estimate storage and bandwidth.", children: "Multiply daily write volume by bytes per record (and by the replication factor) for storage, and multiply peak QPS by bytes per response for egress bandwidth, then convert Gbps to GB/s before comparing to disk or NIC limits." },
-              { title: "Add headroom.", children: "Layer 30 to 50% buffer on top and call out the first component that breaks." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Check the estimate against the proposed hardware. A 500 GB working set should not lead to an unjustified 50-node Redis cluster.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">These reference numbers are useful for quick estimates:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>The Core Numerical Anchors</strong>: Round numbers to keep whiteboard math fast:</li>
-          </ul>
-          <ContentTable headers={["Metric", "Approximation Value", "System Design Use Case"]} rows={tableAnchors} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Modern Hardware Limits (Interview Cheat Sheet)</strong>: Round numbers that anchor latency and capacity math on the whiteboard:</li>
-          </ul>
-          <ContentTable headers={["Metric", "Approximation Value", "System Design Use Case"]} rows={tableHardwareLimits} />
-        </div>
-      )
-    },
-    {
-      type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Napkin math buys credibility, but it has a cost. We name the trade-off openly so the interviewer knows we are not cargo-culting formulas:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
-        </div>
-      )
-    },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Common estimation mistakes include the following:</p>
-          <div >
-            <span className="font-bold text-accent">👾 Bit vs Byte Confusion</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Network bandwidth is measured in bits per second (Gbps) while storage is in bytes (GB). Mixing the two gives an 8x error and under-provisions links.</p>
-            <p ><strong>Mitigation:</strong> Convert egress to bytes (divide by 8) before comparing against storage I/O or server throughput limits.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🛑 Designing for Average Load Only</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Sizing for average QPS ignores peak hours. Product launches, morning feed checks, or game releases can run 3 to 10x above average and take the system down.</p>
-            <p ><strong>Mitigation:</strong> Always compute peak QPS with a multiplier and size queues and autoscaling to absorb that burst.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🧩 Sharding Before Doing the Math</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A large DAU number tempts candidates to propose dozens of shards immediately. A 10M-user app with 5 writes per user per day is only about 580 average write QPS, which a single PostgreSQL primary with read replicas often handles.</p>
-            <p ><strong>Mitigation:</strong> Compute QPS and storage first. Shard only when a single node&apos;s write throughput, disk I/O, or RAM ceiling is provably exceeded, not because the user count sounds big.</p>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">These are the design decisions where a two-minute calculation changes the architecture, not just the slide deck:</p>
-          <ContentTable headers={["Whiteboard Problem", "Estimation Driving Decision"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Use estimation when the prompt sounds like one of these:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Estimation When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>The evaluator starts the interview with a scale metric (e.g., &ldquo;Design YouTube at 100M active daily users&rdquo;).</li>
-              <li>You must justify routing static media files away from primary databases to edge CDNs.</li>
-              <li>You need to decide whether a database table can fit completely inside a single Redis cache node&apos;s RAM.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
+      title: "3. URL Shortener: the read ratio changes the design",
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p >Estimation touches almost every other building block, so whenever we add a cache, CDN, or shard we link the decision back to the numbers that justified it. The read QPS and working-set size you calculate feed directly into sizing the layers covered in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>. When storage cost dominates the estimate, the tier choices in <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Storage Types: Block, File, and Object</Link> decide where that data physically lives. And once the math shows a single node cannot absorb the write throughput or hold the dataset, <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link> is how you split it horizontally.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Worked Example: Twitter Timeline Bandwidth (30s Speed Run)</h3>
-          <p >Assumptions: 300M DAU, each user loads timeline 30x/day, returning 20 tweets per query. Average tweet JSON size = 2 KB.</p>
+          <p>Use the stated assumptions in <Link prefetch={false} href="/system-design/problems/01-url-shortener" className="content-internal-link">URL Shortener</Link>: 100M new mappings/month, a 100:1 read-to-write ratio, and 500 bytes stored per mapping. Approximate a month as 30 days.</p>
           <FormulaList
             items={[
-              { label: "Daily Reads", formula: String.raw`300\mathrm{M} \times 30 = 9\ \text{Billion Reads/day}` },
-              { label: "Average Read QPS", formula: String.raw`9\mathrm{B} / 86{,}400 \approx 104{,}166\ \mathrm{QPS}` },
-              { label: "Peak QPS (5x multiplier)", formula: String.raw`\approx 520{,}833\ \mathrm{QPS}` },
-              { label: "Egress Bandwidth", formula: String.raw`520{,}833\ \mathrm{QPS} \times 20\ \text{tweets} \times 2\ \mathrm{KB} = 20.8\ \mathrm{GB/s}\ (\text{or } \approx 166\ \mathrm{Gbps})` },
+              { label: "Average writes", formula: String.raw`\frac{100\mathrm{M}}{30\times86{,}400}\approx38\ \mathrm{writes/s}` },
+              { label: "Average redirects", formula: String.raw`38\times100\approx3{,}800\ \mathrm{reads/s}` },
+              { label: "Illustrative 5x peak", formula: String.raw`3{,}800\times5=19{,}000\ \mathrm{reads/s}` },
+              { label: "Raw annual growth", formula: String.raw`100\mathrm{M}\times12\times500\ \mathrm{B}=600\ \mathrm{GB}` },
             ]}
           />
-          <p ><strong>Design conclusion:</strong> ~20 GB/s egress cannot be served from database nodes directly. You need a geographically distributed CDN edge and precomputed Redis timelines to shield internal services.</p>
+          <p>The decision is now clear: optimize a read-heavy lookup, not a massive write pipeline. Five years produces about 3 TB of raw mapping data before indexes, replication, backups, and overhead. Those additions belong in the storage budget; silently multiplying only the final disk number by three does not, because cache replicas and database replicas serve different purposes.</p>
+          <p>The arithmetic also warns against premature decomposition. Thirty-eight average writes/s does not justify a write cluster. Peak redirect traffic and its hot-key distribution are the interesting problems.</p>
         </div>
-      )
-    }
-  ]
+      ),
+    },
+    {
+      type: "section-4",
+      title: "4. Cache the distinct hot set, not the entire dataset",
+      icon: "🔥",
+      content: (
+        <div className="stack-md">
+          <p>Total storage tells you little about cache RAM. Estimate unique objects requested during the cache&apos;s effective lifetime, then apply a realistic hit-sharing assumption. Repeated reads of one short link need one cached entry, not one entry per read.</p>
+          <FormulaList
+            items={[
+              {
+                label: "Cache footprint",
+                formula: String.raw`M_{cache}=\text{distinct hot keys}\times(\text{value}+\text{key}+\text{metadata})`,
+                note: "Include allocator and object overhead in a production measurement; value size alone understates RAM.",
+              },
+            ]}
+          />
+          <p>Suppose 10M distinct mappings from a month are hot. At 500 payload bytes each, their values occupy 5 GB. That is a lower bound, not a promise that 5 GB of Redis is enough. Keys, expiration metadata, allocator fragmentation, replication, and headroom all consume additional memory.</p>
+          <p>A small cache can still be effective when popularity is skewed, but the often-quoted 80/20 split is a hypothesis to measure, not a law. Model miss traffic too: <code>origin QPS = request QPS x (1 - hit rate)</code>. A falling hit rate can overload the database before cache CPU looks saturated. The eviction and admission choices are covered in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>.</p>
+        </div>
+      ),
+    },
+    {
+      type: "section-5",
+      title: "5. Follow bytes on each network path",
+      icon: "🌐",
+      content: (
+        <div className="stack-md">
+          <p>Do not attach one &quot;bandwidth&quot; number to the whole diagram. Ingress, service-to-service traffic, cache replication, client egress, and origin misses are separate flows.</p>
+          <p>In the <Link prefetch={false} href="/system-design/problems/15-video-streaming-platform" className="content-internal-link">Video Streaming Platform</Link>, an illustrative 1M concurrent viewers at 5 Mbps produce:</p>
+          <FormulaList
+            items={[
+              { label: "Edge egress", formula: String.raw`1\mathrm{M}\times5\ \mathrm{Mbps}=5\ \mathrm{Tbps}=625\ \mathrm{GB/s}` },
+              { label: "Origin-bound flow at 5% misses", formula: String.raw`5\ \mathrm{Tbps}\times0.05=250\ \mathrm{Gbps}=31.25\ \mathrm{GB/s}` },
+            ]}
+          />
+          <p>The origin calculation is logical miss traffic before request coalescing or shielding; it is not a measured bill. The edge number argues for distributed delivery, while the miss number sizes the origin path. A 5% hit-rate error matters enormously here.</p>
+          <p>Also multiply large responses by fan-out where appropriate. Sending a 2 KB update to 100K sockets creates 200 MB of application egress per event before framing and TLS overhead. Batching ten updates into one response reduces per-request work, not the payload bytes.</p>
+        </div>
+      ),
+    },
+    {
+      type: "section-6",
+      title: "6. Let the arithmetic cross a decision boundary",
+      icon: "🧭",
+      content: (
+        <div className="stack-md">
+          <p>Convert each estimate into a falsifiable statement. &quot;Add a cache because traffic is large&quot; is not one. &quot;At 19K peak lookups/s with a repeated hot set, use a cache and cap miss admission so a cold start cannot send the full rate to storage&quot; is.</p>
+          <ul className="list-disc pl-5 space-y-2">
+            <li><strong>One dependency exceeds its measured budget:</strong> improve its query, batch work, or add capacity. Do not assume a fixed &quot;1,000 QPS per server&quot; rule.</li>
+            <li><strong>Reads repeat a bounded working set:</strong> evaluate a cache. Unique scans gain little and can evict useful entries.</li>
+            <li><strong>Bytes dominate near users:</strong> evaluate a <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN</Link>. A CDN does not reduce origin bytes for uncacheable, unique responses.</li>
+            <li><strong>Arrivals burst but processing can lag:</strong> use a bounded queue. Check that mean service capacity exceeds mean arrivals or the backlog grows forever.</li>
+            <li><strong>One primary exceeds write, storage, or recovery limits:</strong> evaluate <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">partitioning</Link>. Include cross-shard transactions and hot keys in the cost.</li>
+          </ul>
+          <p>Size at a target utilization, not at 100%: <code>instances = peak demand / (benchmarked instance capacity x target utilization)</code>. Then check failure headroom: losing one zone or a share of the fleet must not push survivors past their limit.</p>
+        </div>
+      ),
+    },
+    {
+      type: "section-7",
+      title: "7. Keep the failure case inside the units",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <p>Most bad estimates are dimensional errors or hidden synchrony, not weak mental arithmetic.</p>
+          <ContentTable headers={["Anchor", "Value", "Caution"]} rows={anchorRows} />
+          <ul className="list-disc pl-5 space-y-2">
+            <li><strong>Tail latency changes concurrency:</strong> Little&apos;s law uses mean residence time, but a dependency stall can make that mean grow sharply. Recalculate with degraded latency and bounded queues.</li>
+            <li><strong>Replicas multiply work:</strong> a primary and two replicas mean three copies of write I/O. They do not triple write capacity.</li>
+            <li><strong>Retries create new load:</strong> a failed request retried twice can generate three attempts. Budget retry amplification and use deadlines, jitter, and idempotency.</li>
+            <li><strong>Averages hide skew:</strong> evenly spread QPS can still concentrate on one celebrity key, time bucket, or region. Estimate the hot partition separately.</li>
+            <li><strong>Compression is not free:</strong> it reduces bytes but consumes CPU and may delay flushing a stream. State which resource you are trading.</li>
+          </ul>
+          <p>Stop when another decimal place would not change the architecture. The useful output is a short list of constraints, sensitive assumptions, and the first resource expected to saturate.</p>
+        </div>
+      ),
+    },
+  ],
 };

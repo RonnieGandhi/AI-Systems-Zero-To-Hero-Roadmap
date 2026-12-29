@@ -1,67 +1,36 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Network Protocols: HTTP, gRPC, WebSocket, DNS";
-export const summary = "Your protocol choice locks in latency, connection model, and client compatibility. Reach for HTTP on public APIs, gRPC inside the VPC, and WebSocket or SSE when the server must push.";
+export const summary = "Design the request, stream, and recovery behavior before naming a protocol. HTTP, gRPC, WebSocket, SSE, and DNS solve different parts of that path and impose different failure modes.";
 
-const tableSseVsWebsocket = [
+const streamRows = [
   {
-    "dimension": "Direction",
-    "websocket": "Bidirectional (Full-duplex)",
-    "sse": "Server to client only"
+    Property: "Traffic direction",
+    WebSocket: "Client and server frames in both directions",
+    SSE: "Server events to the client; submissions use another request/channel",
   },
   {
-    "dimension": "Transport Protocol",
-    "websocket": "TCP persistent (HTTP Upgrade)",
-    "sse": "Standard HTTP (Long-lived stream)"
+    Property: "Wire format",
+    WebSocket: "Text or binary application frames",
+    SSE: "UTF-8 event stream with named events and IDs",
   },
   {
-    "dimension": "Client Reconnection",
-    "websocket": "Manual client logic",
-    "sse": "Built-in (EventSource auto-retry)"
+    Property: "Browser recovery",
+    WebSocket: "Application-defined reconnect and resume protocol",
+    SSE: "EventSource reconnects and sends Last-Event-ID after the server assigned event IDs; the server must implement replay",
   },
   {
-    "dimension": "Data Serialization",
-    "websocket": "Binary or Text (JSON)",
-    "sse": "UTF-8 Text only (needs Base64 for binary)"
-  }
-];
-
-const tableDnsUse = [
-  {
-    "use": "**Public REST API**",
-    "problem": "HTTP/JSON at the edge for browser and third-party clients, with cacheable GETs at the CDN"
+    Property: "Delivery guarantee",
+    WebSocket: "Ordered bytes on a live connection, not durable application delivery",
+    SSE: "Same; replay requires a server buffer or persistent event history",
   },
   {
-    "use": "**Internal gRPC mesh**",
-    "problem": "Binary Protobuf RPC between services inside the VPC for low-latency typed contracts"
+    Property: "Good fit",
+    WebSocket: "Chat commands, collaborative input, game input plus server updates",
+    SSE: "LLM tokens, feed badges, progress, notifications",
   },
-  {
-    "use": "**Live push (WebSocket / SSE)**",
-    "problem": "Persistent channels for chat, live scores, or streaming AI tokens without polling overhead"
-  },
-  {
-    "use": "**Geo-routing (DNS)**",
-    "problem": "Return different IPs based on the client's physical DNS resolver location"
-  },
-  {
-    "use": "**Disaster Failover (DNS)**",
-    "problem": "Reroute user traffic to a backup region (restricted by client TTL caching delays)"
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**gRPC Binary Serialization** (Protocol Buffers over HTTP/2 streams are typically much smaller and cheaper to parse than the same data as JSON)",
-    "cost": "**No Native Browser Access** (requires Envoy or gRPC-Web gateway proxy integration)"
-  },
-  {
-    "benefit": "**WebSocket Persistent Push** (full-duplex delivery over one open connection, with no per-message request and header overhead or polling)",
-    "cost": "**Memory-Heavy State** (holding 1M open TCP sockets consumes many gigabytes of server RAM across kernel and application buffers)"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -72,232 +41,122 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Draw the lifetime of one interaction",
+      icon: "🛰️",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Every design interview eventually asks which protocol sits on the wire. We pick HTTP, gRPC, WebSocket, or SSE based on who the client is, how long the connection lives, and whether the browser has to speak it natively.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Application-layer protocols (HTTP, gRPC, WebSocket) plus DNS for naming and routing. Each one encodes different latency, connection, and client constraints.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Match the transport to payload size, connection lifetime, and who needs to speak the protocol (browser vs internal service).</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Microservice RPC, real-time push platforms, and public geo-located traffic routing.</p>
-            </div>
-          </div>
+          <p>A protocol choice becomes defensible when you can trace one operation through it. Who initiates? Must the response be cached? Does it last 20 ms or two hours? What happens after a disconnect? Which side applies backpressure?</p>
+          <FlowList
+            items={[
+              { title: "Resolve and connect.", children: "DNS or a service registry selects an endpoint; TCP or QUIC and TLS establish a secure transport. Geo-DNS, Anycast, and service discovery are different mechanisms." },
+              { title: "Enter through a public contract.", children: "Browsers and third parties commonly use HTTP resource APIs. Static GET responses can terminate at a CDN; authenticated commands continue to the application." },
+              { title: "Make internal calls explicit.", children: "A gateway may call services through gRPC. Propagate identity, trace context, and a deadline rather than hiding a distributed call behind a local-looking method." },
+              { title: "Branch long-lived delivery.", children: "Open WebSocket or SSE only where updates justify a held connection. Keep durable history and reconnect recovery behind it." },
+            ]}
+          />
+          <p>This combination is normal: one product can use DNS for entry, HTTP at its edge, gRPC internally, and SSE for generation progress. &quot;REST versus WebSocket&quot; is rarely a whole-system choice.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. HTTP semantics are more important than JSON",
+      icon: "🌐",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We pick the wire protocol from who talks to whom and how long the connection stays open:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🌐 Public HTTP Edge Gateway</p>
-              <p className="concept-subsection">Serve REST/JSON at the public API boundary to maximize public firewall compliance, client ease-of-use, and CDN caching compatibility.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">⚡ Internal gRPC Microservices</p>
-              <p className="concept-subsection">Use gRPC (HTTP/2 binary streams) inside your private VPC network to maximize microservices performance and enforce strict type contracts.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔌 Persistent Bidirectional Push</p>
-              <p className="concept-subsection">Avoid heavy client HTTP polling loop overhead by establishing durable, stateful TCP WebSocket channels for instant push events.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Choose the transport from the traffic pattern. SSE and HTTP polling cover many server-to-client updates without extra browser libraries. WebSockets are more useful for bidirectional workloads such as chat, gaming, and collaborative editing.</p>
-          </div>
+          <p>HTTP supplies methods, status codes, headers, content negotiation, cache controls, and authentication conventions. JSON is merely a common representation. A safe, cacheable <code>GET</code> can be reused by browsers, CDNs, and crawlers; a non-idempotent <code>POST</code> needs an application idempotency strategy when retries can repeat its effect.</p>
+          <p>Statelessness means each request carries its authorization and context, not that the server holds no durable data. Connection pooling, sessions in a database, and downstream state still exist. Protocol choice does not eliminate them.</p>
+          <p>HTTP/1.1 allows limited concurrent requests per connection, so browsers open multiple connections. HTTP/2 multiplexes streams over one TCP connection, removing application-level head-of-line blocking between requests, but TCP packet loss can still stall all streams. HTTP/3 uses QUIC over UDP so loss recovery is per stream; it does not remove congestion or application queueing.</p>
+          <p>Use long polling when updates are infrequent and simplicity matters. Holding many HTTP requests still consumes connections and server state, and each timeout/reconnect creates another request. For high-rate server updates, a persistent stream is cleaner.</p>
+          <p>Cursor pagination, error envelopes, idempotency keys, and version compatibility belong to the API contract. They are not supplied by HTTP or gRPC automatically; see <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link>.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. gRPC makes internal calls typed—and distributed",
+      icon: "⚙️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Wire protocol choice shapes latency, caching, and operational complexity before we pick databases. We frame the decision around three constraints:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing microservices RPC meshes, low-latency mobile endpoints, push notifications, or geo-located entry endpoints.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">High client HTTP polling spikes, payload parsing CPU overhead, connection handshake renegotiation latencies, and DNS staleness.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Payload bandwidth economy, connection handshake speeds, service contract safety, and geo-located entry path latency.</p>
-            </div>
-          </div>
+          <p>gRPC normally runs over HTTP/2 and encodes messages with Protocol Buffers. Its advantage is a versioned interface with generated clients, deadlines, metadata, and unary or streaming methods. Binary encoding often reduces parsing and payload cost, but the gain depends on the message; do not replace JSON solely because &quot;binary is faster.&quot;</p>
+          <CodeBlock
+            language="protobuf"
+            code={`service Redirects {
+  rpc Resolve(ResolveRequest) returns (ResolveResponse);
+}
+
+message ResolveRequest {
+  string short_code = 1;
+}
+
+message ResolveResponse {
+  string destination_url = 2;
+  int64 mapping_version = 3;
+}`}
+          />
+          <p>Field numbers are part of the compatibility contract: reserve removed numbers rather than reusing them. Optional fields and unknown-field handling let old and new deployments coexist. Schema rules are covered in <Link prefetch={false} href="/system-design/core-concepts/36-data-serialization-and-schema-evolution" className="content-internal-link">Data Serialization and Schema Evolution</Link>.</p>
+          <p>Browsers cannot directly speak ordinary gRPC. gRPC-Web uses a proxy-compatible protocol subset; alternatively expose HTTP/JSON and translate at the gateway. Also avoid one hidden TCP bottleneck: HTTP/2 multiplexing means an L4 load balancer sees a long-lived connection, not individual RPCs. Use client-side/L7 balancing, periodic connection rebalancing, or a proxy that understands streams.</p>
+          <p>Every call needs a deadline and cancellation propagation. Ten sequential internal calls multiply tail latency and retry risk; batch or parallelize independent calls, and put a bound on fan-out.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. A push channel needs a recovery protocol",
+      icon: "🔌",
       content: (
         <div className="stack-md">
-          <p >The request lifecycle has four stages. <strong>Step 1 (DNS):</strong> the client resolves a geo-routed or Anycast name to the nearest edge PoP. <strong>Step 2 (edge entry):</strong> HTTP/REST or WebSocket hits the API gateway, while static assets may short-circuit at the CDN. <strong>Step 3 (internal hop):</strong> the gateway translates to gRPC over HTTP/2 inside the VPC for typed, multiplexed service calls. <strong>Step 4 (push path):</strong> if the product needs live updates, show where the persistent WebSocket or SSE channel branches off. The decision tree below compares polling with persistent connections.</p>
-          <AsciiDiagram diagram={diagram2} />
-          
-          <h3>Protocol Decision Tree</h3>
-          <p >Systematically analyze connection dynamics to pick the correct application protocol:</p>
-          <AsciiDiagram diagram={diagram1} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Draw HTTP at the public edge and gRPC inside the mesh. That single sentence signals senior judgment. Reserve WebSockets for bidirectional workloads, since SSE plus polling covers more than candidates expect.</p>
-          </div>
+          <p>WebSocket upgrades an HTTP request to persistent framed communication. SSE keeps an HTTP response open and writes a defined text event format. Neither turns transient socket delivery into a durable mailbox.</p>
+          <ContentTable headers={["Property", "WebSocket", "SSE"]} rows={streamRows} />
+          <p>For <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Chat</Link>, output flows mostly from model to browser, so SSE is sufficient and works through ordinary HTTP infrastructure. Assign each chunk an event ID and retain a short replay buffer. On reconnect, <code>Last-Event-ID</code> identifies the gap; if it has expired, reconcile against the same generation rather than starting another assistant turn.</p>
+          <p>For <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Real-Time Chat</Link>, clients also send messages, typing signals, and read cursors, making WebSocket useful. Persist a message and its conversation sequence before acknowledging it. Reconnect supplies the last synced sequence and reads missing history from durable storage; Pub/Sub notification is only the fast path.</p>
+          <p>Subscribe to live events before backfilling a gap, buffer the new events briefly, then deduplicate during the handoff. Backfill first and subscribe second creates a loss window. The broader delivery comparison is in <Link prefetch={false} href="/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling" className="content-internal-link">Real-Time Delivery</Link>.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Capacity moves from requests to held state",
+      icon: "📈",
       content: (
         <div className="stack-md">
-          <p className="mb-2">After the boxes are drawn, we anchor the discussion in protocol characteristics, and each row is a talking point:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>HTTP/REST</strong>: Stateless text format (JSON), native browser integration, robust CDN edge caching compatibility.</li>
-            <li><strong>gRPC (HTTP/2)</strong>: Strongly-typed binary Protobuf contracts, full unary and bidirectional streaming support, and connection multiplexing.</li>
-            <li>WebSocket and SSE both push from server to client, so choose based on direction and browser constraints:</li>
+          <p>Polling costs requests per unit time; streaming costs live connections plus events per unit time. Estimate both before choosing. Ten million idle sockets may be cheap in messages but expensive in memory, file descriptors, load-balancer state, and recovery work.</p>
+          <p>If one connection consumes an illustrative 64 KB across kernel and application buffers, 100K connections require about <strong>6.4 GB</strong> before other application state. That number must be measured for the runtime and TLS configuration; it is not a protocol constant.</p>
+          <ul className="list-disc pl-5 space-y-2">
+            <li><strong>Half-open connections:</strong> TCP keepalive alone can miss application failure promptly. Use heartbeats and expiration, then remove stale session registry entries.</li>
+            <li><strong>Slow consumers:</strong> bound per-socket buffers. Drop or coalesce ephemeral updates, disconnect abusive clients, or fall back to resync; unbounded queues exhaust the gateway.</li>
+            <li><strong>Gateway failure:</strong> reconnect with exponential backoff and jitter. Otherwise tens of thousands of clients create a synchronized handshake and history-read surge.</li>
+            <li><strong>Ordered transport:</strong> TCP prevents reordering on one connection, not duplicate business effects across retries. Use event IDs, command IDs, and idempotent processing.</li>
+            <li><strong>Large payloads:</strong> keep files off WebSocket control frames. Upload to object storage and send a reference so media bytes do not block small control messages.</li>
           </ul>
-          <ContentTable headers={["Dimension", "WebSocket", "SSE"]} rows={tableSseVsWebsocket} />
+          <p>The <Link prefetch={false} href="/system-design/problems/83-video-conferencing-zoom" className="content-internal-link">Video Conferencing</Link> design deliberately uses reliable WebSocket signaling but UDP/SRTP media. A late video packet is often useless; waiting for ordered retransmission would add avoidable delay.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. DNS changes endpoint selection, not application consistency",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Every protocol trades simplicity for performance. We articulate the price before committing:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>A recursive resolver answers a name query, often from cache. Geo-DNS returns an address based on routing policy and information visible to the resolver. That may represent the resolver&apos;s location rather than the device&apos;s, especially with public DNS. EDNS Client Subnet can provide more location information where supported, at a privacy and cache-efficiency cost.</p>
+          <p>TTL is a caching instruction, not a distributed lease. Resolvers, operating systems, and applications can retain answers beyond the intended interval, and already established connections do not move when a record changes. DNS failover therefore drains traffic gradually; it cannot guarantee a 30-second cutover merely because the TTL is 30 seconds.</p>
+          <p>Anycast is different: several sites advertise the same IP through BGP, and network routing selects a reachable announcement. It can steer connection setup to a nearby edge and withdraw a failed site, but BGP path selection is not guaranteed to minimize user latency. Existing routes and connection behavior still matter.</p>
+          <p>Inside a service mesh, prefer a service registry or xDS endpoint updates for rapid health-based removal. The <Link prefetch={false} href="/system-design/problems/110-api-gateway-kong" className="content-internal-link">API Gateway</Link> keeps the last valid routing snapshot if its control plane fails; configuration changes pause while existing data-plane traffic continues. Public DNS is not a substitute for that control loop.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Make the choice at each boundary",
+      icon: "✅",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Connection-heavy designs fail in predictable ways, so we name these before the interviewer probes WebSocket scale:</p>
-          <div >
-            <span className="font-bold text-accent">🔌 WebSocket TCP Connection Leak (RAM Exhaustion)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Each open WebSocket connection locks server RAM (often tens of KB once kernel and application buffers are counted, so 1M sockets means tens of GB). Failing to implement dead connection cleanup lets stale inactive sockets consume gigabytes of heap memory.</p>
-            <p ><strong>Mitigation:</strong> Enforce strict application heartbeats (ping/pong commands) and deploy rate limiters on concurrent open sockets per user.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 DNS Failover Staleness (TTL Pitfalls)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Using DNS routing to failover to backup datacenters is restricted by client, ISP, and OS caching. Mismatched TTL policies mean traffic continues routing to offline servers well past the TTL, because some resolvers and clients ignore or extend it.</p>
-            <p ><strong>Mitigation:</strong> Configure short TTL values (~30s) or utilize Anycast routing to handle IP failovers transparently behind the same DNS address.</p>
-          </div>
+          <p>Use HTTP for public request/response contracts and cacheable resources. Choose gRPC where controlled clients benefit from typed schemas, streaming, and efficient service integration. Use SSE for server-dominated streams, WebSocket for frequent two-way interaction, and polling when updates are rare enough that connection state is unnecessary.</p>
+          <p>Then specify the failure behavior: deadline and retry ownership for RPC, resumption cursor for a stream, heartbeat and buffer limits for sockets, and stale-route behavior for DNS. Without those details, a protocol label is only a transport preference.</p>
+          <p>Finally, place security and flow control outside the acronym. TLS, authorization, quotas, payload limits, backpressure, idempotency, and observability determine whether the interaction survives production. The gateway mechanisms are in <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy Patterns</Link> and <Link prefetch={false} href="/system-design/core-concepts/37-backpressure-and-load-shedding" className="content-internal-link">Backpressure and Load Shedding</Link>.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">These production patterns show how wire protocol and routing choices combine in real systems. Public HTTP sits at the edge, gRPC runs inside the mesh, WebSocket handles push, and DNS appears only where geo-steering or failover is needed:</p>
-          <ContentTable headers={["Use Case", "Problem Solved"]} rows={tableDnsUse} />
-          <p >For error envelopes, idempotency keys, webhook HMAC, and versioning policy at the API surface rather than the transport layer, see <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Match the prompt to a protocol axis before defaulting to REST or WebSockets:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Network Protocols When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing heavy microservices internal service meshes (gRPC).</li>
-              <li>You must push bi-directional live stats or game data to browser clients (WebSocket).</li>
-              <li>You are building public API gateways, web services, or developer-facing platforms (HTTP/REST).</li>
-              <li>You need to route global customer traffic to the geographically nearest web cluster PoP (DNS Anycast).</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Transport choice is only half the story, and these concepts cover the gateway, steering, and edge layers that sit around it. Once the wire protocol is settled, <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link> defines the error envelopes, idempotency, pagination, and webhook contracts that live at the API layer. <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy Patterns</Link> handles TLS termination and path routing at the gateway, while <Link prefetch={false} href="/system-design/core-concepts/14-load-balancing-algorithms" className="content-internal-link">Load Balancing Algorithms</Link> decides how traffic is steered at L4 (TCP) vs L7 (HTTP). Finally, <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link> caches static assets at the network edge so the origin never absorbs that load.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Geography and RTT</h3>
-          <p >Light in fiber sets a floor on latency, so a New York to London round trip is at least roughly 55 ms and about 70 to 80 ms in practice before your code even runs. If users are global and you need low latency, you need regional deployments or edge caching with a CDN, not just a faster algorithm on one server.</p>
-
-          <h3>HTTP/2 Multiplexing Mechanics</h3>
-          <p >Under standard HTTP/1.1, browsers typically open about 6 concurrent TCP connections per host, and each connection handles one request at a time. Additional requests wait in a queue (head-of-line blocking at the request level). gRPC runs on <strong>HTTP/2</strong>, which uses a single persistent TCP connection per server and splits data into interleaved binary frames over many independent logical streams. This removes request-level head-of-line blocking and the cost of opening many connections, although a lost TCP packet still stalls every stream on that connection (HTTP/3 over QUIC addresses that).</p>
-          
-          <h3>DNS Anycast Routing Internals</h3>
-          <p >For public, high-volume entryways, systems deploy <strong>Anycast routing</strong>. Instead of DNS returning different IPs depending on geographic locations, a single Anycast IP address is advertised globally via BGP (Border Gateway Protocol) routers. The global network automatically routes the client's TCP packets to the geographically closest datacenter announcing that IP (closest in BGP terms, which usually but not always means lowest latency). This cuts the round trips of connection setup because the TCP and TLS handshakes terminate at a nearby edge.</p>
-
-          <h3>API Design for Interviews</h3>
-          <p >Protocol choice at the wire layer (HTTP vs gRPC vs WebSocket) is only half the story. Interviewers also probe how you shape the API contract itself, and how a <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy</Link> gateway sits in front to terminate TLS, route versioned paths, and translate public REST into internal gRPC.</p>
-
-          <h4>REST vs GraphQL vs RPC</h4>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>REST</strong>: Resource-oriented URLs, cache-friendly GETs, simple for public third-party APIs. Weak when clients need wildly different field subsets from the same entity (over-fetching).</li>
-            <li><strong>GraphQL</strong>: Single endpoint, client-specified field selection. Excellent for mobile clients with bandwidth constraints. Cost: query complexity limits, harder CDN caching, N+1 resolver risk without DataLoader batching.</li>
-            <li><strong>RPC (gRPC / JSON-RPC)</strong>: Action-oriented method calls with strict schemas. Best for internal microservice meshes where both sides control the contract. Requires a gateway proxy (Envoy, gRPC-Web) for browser clients.</li>
-          </ul>
-          <p >Interview signal: the public edge runs REST or GraphQL behind an API gateway proxy, while internal service-to-service traffic runs gRPC over a private mesh.</p>
-
-          <h4>Cursor Pagination vs Offset</h4>
-          <p >Offset pagination (<strong>?offset=10000&amp;limit=20</strong>) degrades on large tables because the database must scan and discard 10,000 rows before returning the next page. <strong>Cursor pagination</strong> encodes the last seen sort key into an opaque token and queries with an indexed predicate like <strong>WHERE id &gt; :cursor ORDER BY id LIMIT 20</strong>, which seeks straight into the index so the cost stays roughly flat regardless of page depth. The trade-off is that cursors cannot jump to an arbitrary page number such as page 47 of search results.</p>
-          <CodeBlock language="http" code={"# Offset (slow at depth)\nGET /posts?offset=10000&limit=20\n\n# Cursor (stable cost)\nGET /posts?cursor=eyJpZCI6MTIzfQ&limit=20\n# resolves to: SELECT * FROM posts WHERE id > 123 ORDER BY id LIMIT 20"} />
-
-          <h4>Idempotency Keys</h4>
-          <p >Network retries make duplicate POST requests inevitable. Clients send a unique <strong>Idempotency-Key</strong> header, and the API gateway or service stores the key-to-response mapping in Redis for a bounded window such as 24 hours. A retry with the same key returns the cached response instead of creating a second payment or order. Critical for payment and booking APIs where exactly-once semantics matter at the business layer.</p>
-
-          <h4>API Versioning: URL vs Header</h4>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>URL path</strong> (<strong>/v2/users</strong>): Explicit, easy to route at the reverse proxy layer, visible in access logs. Most common in public REST APIs.</li>
-            <li><strong>Header</strong> (<strong>Accept: application/vnd.myapp.v2+json</strong>): Keeps URLs stable and is useful when the resource path stays the same but the response shape evolves. Harder to debug from logs alone.</li>
-          </ul>
-          <p >Either approach works. State your choice and note that the reverse proxy can route <strong>/v1/*</strong> to legacy pods and <strong>/v2/*</strong> to new deployments, which lets you run both versions side by side during migration (see <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy Patterns</Link>).</p>
-
-          <p className="concept-subsection">For structured error envelopes, webhook delivery, batch APIs with partial success, and long-running job contracts, see <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link>. This section focuses on wire protocol and pagination mechanics at the transport layer.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

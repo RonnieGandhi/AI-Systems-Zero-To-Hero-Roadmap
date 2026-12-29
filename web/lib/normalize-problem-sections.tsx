@@ -96,13 +96,13 @@ export function applySectionMeta(sections: Section[]): Section[] {
 
 export function normalizeProblemSections(
   sections: Section[],
-  options?: { isSystemDesign?: boolean }
+  options?: { isSystemDesign?: boolean; preserveTitles?: boolean }
 ): NormalizedSection[] {
   const isSystemDesign = options?.isSystemDesign ?? true;
 
   const sorted = isSystemDesign ? sortProblemSections(sections) : sections;
   const grouped = groupComponentDeepDives(sorted);
-  const withMeta = isSystemDesign ? applySectionMeta(grouped) : grouped;
+  const withMeta = isSystemDesign && !options?.preserveTitles ? applySectionMeta(grouped) : grouped;
 
   return withMeta.map((section) => ({
     ...section,

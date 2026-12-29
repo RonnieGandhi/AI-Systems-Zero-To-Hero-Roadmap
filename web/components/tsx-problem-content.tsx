@@ -17,6 +17,7 @@ import { RichText } from "@/components/rich-text";
 import { ProblemCtas } from "./problem-ctas";
 import { QuickCardView } from "./quick-card";
 import { VariantBanner } from "./variant-banner";
+import { BuildThisAnswer } from "./build-this-answer";
 import { PageFeedback } from "./page-feedback";
 import { CommentsSection } from "./comments-section";
 
@@ -28,7 +29,7 @@ type Props = {
   relatedConcepts?: readonly RelatedConceptItem[];
   /** Controls how `#N` references resolve (defaults to system-design). */
   section?: LinkSection;
-  /** Controls whether the Level Expected (Entry/Senior/Staff) toggle is shown. Defaults to true only for HLD problem articles. */
+  /** Show the HLD Interview / Engineering Deep Dive switcher. */
   showDepthToggle?: boolean;
 };
 
@@ -49,28 +50,22 @@ function ProblemContentInner({
   section: LinkSection;
   showDepthToggle?: boolean;
 }) {
-  const { depth } = useDepth();
+  const { view } = useDepth();
 
   const isHldProblem = showDepthToggle ?? (section === "system-design" && Boolean(content?.seniorDepth));
 
-  const seniorDepth = content.seniorDepth;
-  // Pass depth to seniorDepthToSections if needed, or filter here.
-  // Actually, we can just filter the sections based on depth.
-  let seniorSections = seniorDepth ? seniorDepthToSections(seniorDepth) : [];
+  const selected = isHldProblem && content.versions
+    ? content.versions[view]
+    : { sections: content.sections, quickCard: content.quickCard };
+  // The full supplementary material belongs to Engineering Deep Dive only.
+  const seniorSections = content.seniorDepth && (!isHldProblem || !content.versions || view === "deep-dive")
+    ? seniorDepthToSections(content.seniorDepth)
+    : [];
 
-  if (isHldProblem) {
-    if (depth === "entry") {
-      // Hide all senior sections except maybe preamble (which has scope)
-      seniorSections = seniorSections.filter(s => s.type === "preamble");
-    } else if (depth === "senior") {
-      // Hide staff-only sections
-      seniorSections = seniorSections.filter(s => s.type !== "design-evolution");
-    }
-  }
-
-  const merged = mergeWithSeniorDepth(content.sections, seniorSections);
+  const merged = mergeWithSeniorDepth(selected.sections, seniorSections);
   let sections = normalizeProblemSections(merged, {
     isSystemDesign: section === "system-design",
+    preserveTitles: Boolean(content.versions),
   });
 
   if (content.lldDepth && section === "machine-coding") {
@@ -124,7 +119,8 @@ function ProblemContentInner({
         <div className="prose-layout problem-content-layout flex-1 min-w-0">
           {isHldProblem && <DepthToggle />}
           <ProblemCtas />
-          {content.quickCard && <QuickCardView card={content.quickCard} />}
+          {isHldProblem && view === "interview" && content.curriculum && <BuildThisAnswer curriculum={content.curriculum} />}
+          {selected.quickCard && <QuickCardView card={selected.quickCard} />}
           {content.variantOf && (
             <VariantBanner variant={content.variantOf} area={section === "machine-coding" ? "machine-coding" : "system-design"} />
           )}
@@ -171,7 +167,7 @@ function ProblemContentInner({
           </div>
         </div>
         <TableOfContents
-          key={isHldProblem ? depth : "default"}
+          key={isHldProblem ? view : "default"}
           initialItems={sections.map((sec, i) => ({
             id: `toc-${sec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
             title: sec.title,

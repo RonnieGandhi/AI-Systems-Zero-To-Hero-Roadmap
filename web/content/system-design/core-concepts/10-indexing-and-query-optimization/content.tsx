@@ -1,81 +1,41 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Indexing and Query Optimization";
-export const summary = "Indexes turn full table scans into tree lookups. Match index columns to your query patterns before reaching for sharding or more hardware.";
+export const summary = "Design an access path that reads approximately the rows it returns, in the required order. Verify the optimizer plan and account for write amplification, heap fetches, stale statistics, and pagination before adding infrastructure.";
 
-const tableIndexTypes = [
+const structureRows = [
   {
-    "type": "**B+Tree** (General purpose)",
-    "lookup": "O(log N)",
-    "range": "Excellent (linked leaves)",
-    "use_case": "Standard SQL/NoSQL primary/secondary indexes"
+    Structure: "B+Tree",
+    "Best access": "Equality, ordered ranges, prefix search, sorted pagination",
+    Cost: "O(log N) descent plus matching entries. random page maintenance on writes",
+    "HLD example": "Chat history, orders by customer, unique idempotency key",
   },
   {
-    "type": "**Hash** (Point lookup)",
-    "lookup": "O(1) average",
-    "range": "None (unordered keys)",
-    "use_case": "Equality-only lookups, such as in-memory hash tables and PostgreSQL or MySQL MEMORY hash indexes"
+    Structure: "Hash",
+    "Best access": "Exact equality only. no useful key order",
+    Cost: "Average O(1), with collision and resize behavior depending on implementation",
+    "HLD example": "Session/token lookup, in-memory order map",
   },
   {
-    "type": "**Covering** (Index-only)",
-    "lookup": "O(log N)",
-    "range": "Excellent",
-    "use_case": "Queries reading ONLY the indexed columns (zero disk row seek)"
+    Structure: "Inverted",
+    "Best access": "Token/label to posting-list or bitset lookup, intersections and ranking",
+    Cost: "Indexing pipeline, segment merges, cardinality and freshness lag",
+    "HLD example": "Product search, logs, time-series label matching",
   },
   {
-    "type": "**Inverted** (Full-text)",
-    "lookup": "Token-based",
-    "range": "N/A",
-    "use_case": "Search engines like Elasticsearch (Lucene) and PostgreSQL GIN"
+    Structure: "Spatial cells / R-tree",
+    "Best access": "Nearby candidates and bounding regions",
+    Cost: "Cell size/coverage, hot dense cells, exact distance and fresh location filtering",
+    "HLD example": "Driver dispatch, nearby places, geofences",
   },
   {
-    "type": "**Geospatial** (R-Tree, GiST, or S2/Geohash cells)",
-    "lookup": "Roughly O(log N)",
-    "range": "Proximity",
-    "use_case": "Location queries near coords (PostGIS, Uber, MongoDB)"
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Drastically Faster Reads** (swaps slow full table scans for O(log N) lookups)",
-    "cost": "**Slower Writes** (every INSERT/UPDATE/DELETE must update all secondary indexes)"
+    Structure: "LSM + SSTable indexes",
+    "Best access": "Append-heavy writes with sorted immutable files and key/range pruning",
+    Cost: "Compaction write amplification and multiple levels/files on reads",
+    "HLD example": "Kafka-like logs, metrics blocks, write-heavy KV",
   },
-  {
-    "benefit": "**Efficient Range Queries & ORDER BY** (linked leaf nodes keep data physically sorted)",
-    "cost": "**Memory & Disk Overhead** (large indexes consume RAM buffer space and storage)"
-  },
-  {
-    "benefit": "**Covering Index Optimization** (serves select queries entirely from index metadata)",
-    "cost": "**Maintenance Overhead** (indexes require periodic defragmentation/rebuilding)"
-  }
-];
-
-const tableUsage = [
-  {
-    "problem": "WhatsApp Message Timeline",
-    "usage": "Composite index on `(chat_thread_id, timestamp)` for rapid chat histories"
-  },
-  {
-    "problem": "Uber Driver Dispatch Proximity",
-    "usage": "Geospatial index (S2 / Geohash cells) to find nearby drivers in milliseconds"
-  },
-  {
-    "problem": "E-commerce Faceted Search",
-    "usage": "Inverted index (Elasticsearch) to filter product catalogs by color, size, price"
-  },
-  {
-    "problem": "Instagram Feed Timeline Generation",
-    "usage": "Index on `(user_id, created_at DESC)` for cursor-based user home timelines"
-  },
-  {
-    "problem": "API Idempotency Key Validation",
-    "usage": "Unique B+Tree or Hash index on `(idempotency_key)` to intercept duplicate requests"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -86,251 +46,127 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Optimize rows examined before rows returned",
+      icon: "🔍",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Before you add Redis or shard the database, ask whether the right index would fix the slow query. Indexing is how you turn full table scans into millisecond lookups, and also how you accidentally slow down every write.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">An index is a secondary database access path built on top of primary tables.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Accelerating read query speeds by replacing slow full table disk scans with tree traversals. A B+Tree is wide, with hundreds of keys per node, so it is usually only a few levels deep even for hundreds of millions of rows.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Filtering rows (WHERE), sorting datasets (ORDER BY), joining tables, and resolving point lookups.</p>
-            </div>
-          </div>
+          <p>A useful index narrows the search space before the database touches row payloads. Without one, a predicate may scan a million-row table to return twenty messages. With a suitable B+Tree, the engine descends a shallow, high-fanout tree, seeks to the first matching leaf, and scans only the matching range.</p>
+          <FormulaList items={[
+            { label: "Index seek and return", formula: String.raw`T\approx O(\log N+M),\qquad M=\text{matching entries read}` },
+            { label: "Scan efficiency signal", formula: String.raw`\text{excess work}\propto \frac{\text{rows examined}}{\max(1,\text{rows returned})}` },
+          ]} />
+          <p>The formula is not a latency promise. Cold pages, random heap fetches, lock waits, spills, network transfer, and poor estimates dominate real queries. A selective index that returns half the table can lose to a sequential scan. the optimizer uses statistics and cost estimates to make that choice.</p>
+          <p>At HLD level, write the query beside every proposed index. &ldquo;Add an index on user_id&rdquo. says nothing about sort order, pagination, selectivity, or whether the read lands on the right shard. Local indexes also do not repair a missing global routing key. <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">partitioning</Link> comes first.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Compose the key around equality, order, and range",
+      icon: "🧱",
       content: (
         <div className="stack-md">
-          <p className="mb-2">An index is a sorted lookup structure, so design columns to match the WHERE and ORDER BY clauses you actually run:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🔍 Secondary Access Path</p>
-              <p className="concept-subsection">Instead of reading millions of database rows sequentially from disk, follow a tree branch directly to the row pointer in O(log N) steps.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">⚖️ Write & Memory Tax</p>
-              <p className="concept-subsection">Indexes are not free. Every added index slows database mutations because the engine must update both the raw table and the index tree.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">⛓️ Left-to-Right Sort Order</p>
-              <p className="concept-subsection">Composite (multi-column) indexes are sorted hierarchically. They only support queries matching from left to right (leftmost prefix rule).</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Check the query plan before adding a cache. A lookup without a suitable index can scan every row, while a B-tree index reduces the search. Composite index column order must match the filters and sort order.</p>
-          </div>
+          <p>A B+Tree on <code>(A,B,C)</code> is ordered by A, then B inside equal A, then C inside equal A and B. It can seek on A or A,B. A predicate only on B normally cannot use that ordering for a direct seek, although engine-specific skip scans exist.</p>
+          <CodeBlock language="sql" code={`-- newest page in one conversation
+SELECT message_id, sender_id, body, conversation_seq, sent_at
+FROM messages
+WHERE conversation_id = :conversation
+  AND (conversation_seq, message_id) < (:last_seq, :last_message_id)
+ORDER BY conversation_seq DESC, message_id DESC
+LIMIT 50;
+
+-- seek once, then read the next 50 entries in index order
+CREATE INDEX messages_history
+  ON messages (conversation_id, conversation_seq DESC, message_id DESC);`} />
+          <p>Equality columns normally lead. The sort column follows them so results emerge in the requested order. a range column usually comes after equalities because later columns cannot narrow the same contiguous seek. This is a guideline, not a replacement for a plan: multiple ranges, grouping, index direction, and engine rewrites change the best layout.</p>
+          <p>The cursor includes a unique tie-breaker. Filtering only <code>conversation_seq &lt. last_seq</code> skips other messages at the same sequence if a page ended between them. For ascending feeds, reverse the comparison and directions.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Real-Time Chat</Link> design applies the same locality in Cassandra: conversation ID and a bounded sequence bucket select a partition, while clustering order serves recent messages. A relational composite index and Cassandra partition/clustering key are different mechanisms solving related access problems.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Cover the result, not the whole table",
+      icon: "📦",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Indexes are how we turn full table scans into point lookups, but every index taxes writes. We frame the discussion around three lenses:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Query latencies spike, reads heavily outnumber writes, or database queries scan more than a small fraction of rows.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Full table scans, database disk I/O exhaustion, high query response variance, and CPU starvation.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Time to First Byte (TTFB), index-only reads (covering index), and stable response times under heavy concurrent loads.</p>
-            </div>
-          </div>
+          <p>A secondary index often stores the search columns plus a row identifier. If the query requests other columns, every match can require another heap or clustered-primary-key lookup. A covering index includes the selected columns too, allowing an index-only result when the engine can use it.</p>
+          <CodeBlock language="sql" code={`-- narrow, frequent inbox projection
+SELECT conversation_id, last_message_seq, updated_at
+FROM user_conversations
+WHERE user_id = :uid
+  AND (updated_at, conversation_id) < (:cursor_time, :cursor_id)
+ORDER BY updated_at DESC, conversation_id DESC
+LIMIT 30;
+
+CREATE INDEX inbox_page ON user_conversations
+  (user_id, updated_at DESC, conversation_id DESC)
+  INCLUDE (last_message_seq);`} />
+          <p>Do not append every column &ldquo;just in case.&rdquo. Wide indexes consume buffer-pool memory and increase mutation work. PostgreSQL index-only scans can still consult table pages when the visibility map is not sufficiently current. covering does not literally guarantee zero heap access in every execution.</p>
+          <p>Clustered storage determines the main row layout. InnoDB&apos;s primary index contains the row and secondary entries carry the primary key. PostgreSQL tables are heaps and secondary indexes point to row locations. Long primary keys therefore inflate every InnoDB secondary index. This is physical layout, not a claim that one engine is universally faster.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Match the structure to retrieval semantics",
+      icon: "🗂️",
       content: (
         <div className="stack-md">
-          <p>Trace a query from parsing through index selection, while accounting for the write cost of maintaining indexes.</p>
-          <FlowList
-            items={[
-              { title: "Parse.", children: "SQL arrives at the optimizer." },
-              { title: "Plan.", children: "The optimizer chooses an index seek or a sequential scan based on selectivity and stats." },
-              { title: "Seek through the index.", children: <>A B-tree traversal to matching rows runs in <code>O(log n)</code> instead of <code>O(n)</code>.</> },
-              { title: "Use a covering index.", children: <>If all <code>SELECT</code> columns live in the index, skip the heap fetch.</> },
-              { title: "Account for the write path.", children: <>Every <code>INSERT</code> and <code>UPDATE</code> maintains index pages, so name the write amplification.</> },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
+          <ContentTable headers={["Structure", "Best access", "Cost", "HLD example"]} rows={structureRows} />
+          <p>Full-text search is not a B+Tree <code>LIKE &apos;%term%&apos;</code> problem. An inverted index maps terms to documents and supports Boolean filters, postings intersection, and relevance scoring. The <Link prefetch={false} href="/system-design/problems/22-ecommerce-platform" className="content-internal-link">E-commerce Platform</Link> treats Elasticsearch as a denormalized discovery model fed by CDC. stale &ldquo;in stock&rdquo. facets never authorize checkout.</p>
+          <p>Geospatial retrieval returns candidates, not the final answer. S2/geohash/H3-style cells bound the nearby set, after which exact distance, road suitability, freshness, and availability filter it. Dense city centers can make one cell hot. See <Link prefetch={false} href="/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2" className="content-internal-link">Geospatial Indexing</Link> and the <Link prefetch={false} href="/system-design/problems/19-ride-hailing-uber" className="content-internal-link">Ride-Hailing</Link> design.</p>
+          <p>Metrics systems commonly invert labels into series-ID sets and intersect them, then prune blocks by time. The <Link prefetch={false} href="/system-design/problems/86-time-series-database" className="content-internal-link">Time-Series Database</Link> also caps cardinality: indexing every request ID can create more series metadata than useful samples.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Use small indexes for predicates and derived values",
+      icon: "✂️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">These index types and optimizer behaviors are what we cite when sizing read vs write cost:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Clustered Index</strong>: Stores the table rows inside the primary key B+Tree itself, so rows are kept in key order (maximum one per table, as in InnoDB or SQL Server). PostgreSQL has no clustered index, since its tables are heaps.</li>
-            <li><strong>Non-Clustered Index</strong>: A separate tree storing secondary keys pointing to primary key addresses.</li>
-            <li><strong>Partial Index</strong>: Indexes only rows matching a predicate (e.g. <code>WHERE status = 'ACTIVE'</code>), which stays smaller and faster for filtered hot paths.</li>
-            <li><strong>Covering Index</strong>: Includes all columns in the <code>SELECT</code> clause so the engine never touches the heap, which enables index-only scans.</li>
-            <li><strong>Leftmost Prefix Rule</strong>: A composite index on <code>(A, B, C)</code> helps queries that filter on <code>A</code>, or on <code>A, B</code>, and so on. A query on <code>B</code> alone usually cannot use it efficiently (a few engines have skip-scan, but do not count on it).</li>
-            <li><strong>Index type matrix</strong>, matching structure to query pattern:</li>
-          </ul>
-          <ContentTable headers={["Type", "Lookup", "Range", "Use Case"]} rows={tableIndexTypes} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">When you propose an index, say what query it serves and what write cost you accept. "Add an index on user_id" without naming the SELECT is half an answer.</p>
-          </div>
+          <p>A partial index stores only rows matching a stable predicate, such as unpublished outbox rows or active reservations. It fits a hot queue when completed rows vastly outnumber pending ones. The query must imply the index predicate. arbitrary changing filters will not use it.</p>
+          <CodeBlock language="sql" code={`CREATE INDEX outbox_pending ON outbox (created_at, outbox_id)
+WHERE published_at IS NULL;
+
+-- A plain email index does not store this expression's values:
+SELECT user_id FROM users WHERE lower(email) = lower(:email);
+CREATE UNIQUE INDEX users_email_normalized ON users (lower(email));`} />
+          <p>Functional indexes make a specific expression searchable, but every write now computes and maintains it. Normalize at write time instead when one canonical representation serves many queries and uniqueness rules. Either way, state the collation/case semantics. lowercasing is not a universal solution to internationalized identifiers.</p>
+          <p>Foreign keys and uniqueness deserve deliberate indexes too. PostgreSQL does not automatically index the referencing side of a foreign key, so a child lookup or cascading delete can scan. A unique index is also a concurrency mechanism: it arbitrates duplicate idempotency claims instead of merely speeding a SELECT.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Deep OFFSET and live rankings break cheap pages",
+      icon: "📄",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Indexes accelerate reads but slow writes, so we articulate the trade-off:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p><code>LIMIT 50 OFFSET 50000</code> still locates and discards 50,000 qualifying entries before returning the page. Keyset pagination seeks after the last returned sort tuple, keeping work proportional to page size. Sign or encode the cursor so clients cannot silently change its ordering or model version.</p>
+          <p>Keyset works when the ordering is stable enough between requests. New rows ahead of the cursor do not disturb the next older page. A live relevance score can change every item&apos;s position, so a score cursor can still skip or duplicate results. Ranked feeds need a snapshot/generation cursor over a bounded candidate list or explicit session state. the <Link prefetch={false} href="/system-design/problems/06-news-feed-system" className="content-internal-link">News Feed</Link> distinguishes this from ordinary chronological pagination.</p>
+          <p>Stable ordering needs a unique final key such as <code>(created_at DESC, id DESC)</code>. Without it, equal timestamps make page boundaries nondeterministic. Cursors do not make authorization optional: re-check visibility when serving a cached or snapshotted result.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Prove the plan, then budget the writes",
+      icon: "🧪",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Missing indexes and over-indexing both kill production systems, so we name the failure modes:</p>
-          <div className="stack-md">
-            <div >
-              <span className="font-bold text-accent">🚫 Leftmost Prefix Rule Violation</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> A developer builds a composite index on <code>(first_name, last_name)</code> but queries with <code>WHERE last_name = 'Smith'</code>. The optimizer usually cannot seek on that index and falls back to a full scan.</p>
-              <p ><strong>Mitigation:</strong> Ensure query patterns align from left to right with indexed columns, or add separate indexes tailored to individual filters.</p>
-            </div>
-
-            <div >
-              <span className="font-bold text-accent">🐢 OFFSET Pagination Bottleneck</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> Standard pagination query <code>LIMIT 20 OFFSET 50000</code> gets progressively slower. The database must traverse and discard 50,000 index entries to read the target 20.</p>
-              <p ><strong>Mitigation:</strong> Switch to cursor-based pagination (keyset pagination): <code>WHERE id &gt; :last_seen_id ORDER BY id LIMIT 20</code> to seek straight to the starting key (sort on a unique column, or add one as a tie-breaker).</p>
-            </div>
-
-            <div >
-              <span className="font-bold text-accent">❌ Wrapping Columns in Functions</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> Querying <code>WHERE LOWER(email) = 'user@example.com'</code> on an indexed <code>email</code> column usually cannot use a plain index on <code>email</code>, because the index stores the raw values rather than the function output.</p>
-              <p ><strong>Mitigation:</strong> Query with exact casing matching the index, or construct a specialized functional index: <code>CREATE INDEX ... ON users (LOWER(email))</code>.</p>
-            </div>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">These patterns show where indexing changes the architecture conversation:</p>
-          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for index discussion when point lookups or sort-heavy queries dominate the hot path:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Database Indexing When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>Slow queries show high <code>rows_examined</code> in comparison to <code>rows_sent</code>.</li>
-              <li>Your database reads far outnumber mutations (e.g. system read-heavy metadata lookup).</li>
-              <li>A high volume of queries perform filters, aggregations, or strict sorting.</li>
-              <li>You face relational joins (foreign key columns usually need an index to avoid slow join scans, and PostgreSQL does not create one automatically).</li>
-              <li>You must guarantee domain integrity (e.g. enforcing email uniqueness).</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Indexing pairs naturally with partitioning and with database modeling. Once a table grows past a single node, each partition keeps its own local indexes, which is why the routing rules in <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link> shape how useful an index actually is. The deeper choice of whether to lean on a read-optimized B+Tree engine or an append-heavy LSM-tree store, and which access patterns each serves best, is part of the <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL Databases</Link> decision. Beyond those two, the same ideas extend into query execution plans, full-text inverted indexing for search, and geospatial hierarchies like S2 and H3 for proximity queries.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <p >In interviews, propose indexes on columns that appear in frequent WHERE, JOIN, and ORDER BY clauses, such as email for login, <code>user_id</code> on child tables, and composite keys for timeline queries. For search beyond SQL, mention Elasticsearch or PostGIS synced via CDC with acceptable lag.</p>
-
-          <h3>Clustered vs Non-Clustered Storage Mechanics</h3>
-          <p >In clustered indexes (e.g., MySQL's InnoDB primary key), leaf nodes store the actual physical data row on disk. In secondary non-clustered indexes, the leaf nodes store the secondary search key and the primary key as a row pointer. To retrieve non-indexed columns, the database must traverse the secondary index tree, find the primary key, and then traverse the primary clustered index tree (double lookup or <strong>key lookup</strong>).</p>
-
-          <h3>Composite Index Rule Mathematics</h3>
-          <p >When planning multi-column composite indexes, use the <strong>equality columns first, then the sort or range column</strong> rule of thumb (MongoDB documents a similar Equality, Sort, Range guideline):</p>
-          <CodeBlock language="sql" code={`-- For Query: 
-WHERE status = 'ACTIVE' AND user_id = 100 AND created_at > '2024-01-01' 
-ORDER BY created_at DESC;
-
--- Best Composite Index columns:
-(user_id, status, created_at)`} />
+          <p>Run <code>EXPLAIN (ANALYZE, BUFFERS)</code> on representative data and compare estimated with actual rows, loops, buffer hits/reads, sort spills, and execution time. <code>EXPLAIN ANALYZE</code> executes the statement. avoid casually running a mutation in production. MySQL exposes different plan fields, so &ldquo;using filesort&rdquo. or &ldquo;eq_ref&rdquo. is not portable vocabulary.</p>
           <ul className="list-disc pl-4 space-y-1">
-            <li>Columns filtered with exact match (<code>=</code>) must come first.</li>
-            <li>Equality columns can usually be ordered by selectivity or by which other queries share the prefix. The column used for <code>ORDER BY</code> comes next, so rows come out already sorted.</li>
-            <li>Columns queried with range comparisons (<code>&gt;, &lt;, BETWEEN</code>) must come after the equality columns, because columns after a range column cannot narrow the seek. In the example above, <code>created_at</code> serves both the range and the sort, which is why it sits last.</li>
+            <li><strong>Large estimate error:</strong> refresh statistics and inspect correlated predicates or skew. an index cannot fix a misleading cardinalities model by itself.</li>
+            <li><strong>Index not selected:</strong> check leftmost prefix, implicit casts, function-wrapped columns, low selectivity, and whether a sequential scan is actually cheaper.</li>
+            <li><strong>Many row lookups:</strong> narrow the result, cover selected fields, or change sort/filter layout rather than blindly increasing memory.</li>
+            <li><strong>Write latency rose:</strong> every insert/update/delete maintains affected secondary indexes. Remove unused or redundant ones and measure index-build/backfill load.</li>
           </ul>
-
-          <h3>Covering Indexes & Index-Only Scans</h3>
-          <p >A covering index contains all columns requested in the query. For example, if you index <code>(user_id, status)</code> and query: <code>SELECT status FROM users WHERE user_id = 10</code>, the database reads the index leaf node directly and returns the response. It skips the heap fetch for each row, which removes most of the random I/O (PostgreSQL may still check the visibility map).</p>
-
-          <h3>Query Execution Analysis (EXPLAIN)</h3>
-          <p >To verify database optimizer decisions, prefix queries with <code>EXPLAIN</code> or <code>EXPLAIN ANALYZE</code>. High-performing queries will list: </p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><code>type: ref</code> or <code>eq_ref</code> (using index lookup).</li>
-            <li><code>Extra: Using index</code> (confirming covering index).</li>
-            <li>Low <code>rows</code> scanned ratio (ideally close to returned count).</li>
-            <li>Avoid <code>Extra: Using filesort</code> or <code>Extra: Using temporary</code> (an explicit sort step that may spill to disk when the sort is large). These field names are MySQL's. PostgreSQL shows <code>Index Scan</code>, <code>Index Only Scan</code> and <code>Seq Scan</code> nodes instead.</li>
-          </ul>
-
-          <h3>LSM-Tree Write Path (Cassandra, RocksDB, LevelDB)</h3>
-          <p >B+Tree indexes optimize for read latency, but every INSERT updates random pages on disk, which hurts write-heavy workloads. <strong>Log-Structured Merge (LSM) trees</strong> flip the model: writes append sequentially to an in-memory memtable and a write-ahead log, and when the memtable fills, it flushes to immutable SST files on disk. Reads check the memtable first, then a bloom filter, then the SST layers from newest to oldest.</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Write amplification</strong>: Background compaction merges SST files, so disk I/O continues after writes &quot;complete.&quot;</li>
-            <li><strong>Read amplification</strong>: A key may exist in multiple SST layers until compaction runs, though bloom filters skip absent keys cheaply.</li>
-            <li><strong>Interview fit</strong>: Choose LSM-backed stores for append-heavy telemetry, messaging metadata, and write-heavy KV, and choose a B+Tree OLTP engine when complex indexed reads dominate.</li>
-          </ul>
+          <p>LSM engines trade in-place tree maintenance for immutable files and compaction. Reads consult metadata and potentially several levels, with Bloom filters skipping some absent-key reads. write-heavy does not mean amplification-free. The <Link prefetch={false} href="/system-design/problems/105-relational-database-postgresql" className="content-internal-link">PostgreSQL internals</Link> design connects these query choices to heap pages, WAL, and MVCC.</p>
+          <p>The desired end state is a bounded access path: few partitions, few matching entries, no unnecessary sort or heap fetch, and an acceptable mutation tax. A cache is justified only after that work, not as a way to conceal an accidental table scan.</p>
         </div>
-      )
-    }
-  ]
+      ),
+    },
+  ],
 };

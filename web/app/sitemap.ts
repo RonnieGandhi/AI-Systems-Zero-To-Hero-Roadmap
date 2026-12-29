@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { getAllProblems, getAllCoreConcepts } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
+import { getAllCurriculumGuides } from "@/lib/curriculum-content";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const domain = "https://thedesignround.com";
@@ -13,6 +14,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/privacy",
     "/terms",
     "/system-design/core-concepts",
+    "/system-design/technologies",
+    "/system-design/playbooks",
     "/machine-coding/design-patterns",
     "/system-design/sheets/arch25",
     "/system-design/sheets/arch50",
@@ -47,6 +50,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.9,
   }));
 
+  const curriculumGuides = (["technologies", "playbooks"] as const).flatMap((kind) =>
+    getAllCurriculumGuides(kind).map((guide) => ({
+      url: `${domain}/system-design/${kind}/${guide.slug}`,
+      lastModified: new Date(),
+      changeFrequency: "monthly" as const,
+      priority: 0.8,
+    })),
+  );
+
   // LLD Problems
   const lldProblems = getAllMachineCodingProblems().map((problem) => ({
     url: `${domain}/machine-coding/problems/${problem.slug}`,
@@ -67,6 +79,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ...staticRoutes,
     ...hldProblems,
     ...coreConceptsSystemDesign,
+    ...curriculumGuides,
     ...lldProblems,
     ...lldDesignPatterns,
   ];

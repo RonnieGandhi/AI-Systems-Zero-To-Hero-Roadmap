@@ -1,64 +1,59 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList, Formula } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Caching Patterns and Invalidation";
-export const summary = "A cache is a copy of hot data in fast memory. The hard part is invalidation, which is knowing when and how to drop or refresh entries when the database changes.";
+export const summary = "Size a cache from hit-driven origin relief and working-set locality. Define authority, freshness and miss admission first. then choose write behavior, eviction, and recovery so stale copies and cache loss cannot overload or corrupt the system.";
 
-const tableCachingPatterns = [
+const writeRows = [
   {
-    "pattern": "Cache-Aside (Lazy)",
-    "pros": "Cache contains only active hot keys, stays simple to code, and a node crash is degraded rather than fatal",
-    "cons": "Cache miss penalty on first read, and data can fall stale if not proactively deleted"
+    Policy: "Cache-aside + delete after commit",
+    "Read/write behavior": "Misses load authority and populate. mutations commit authority, then invalidate the copy",
+    "Freshness and failure": "Best default for reusable reads. failed deletes and stale backfill races leave bounded staleness",
   },
   {
-    "pattern": "Write-Through",
-    "pros": "Cache stays in step with the database on the normal path, and reads of recently written keys hit the cache",
-    "cons": "Write latency increases (must write synchronously to both cache and database)"
+    Policy: "Read/write-through cache",
+    "Read/write behavior": "Cache component loads misses and synchronously participates in writes with the backing store",
+    "Freshness and failure": "Warm recent writes and a uniform client API. two-resource atomicity and outages still need explicit handling",
   },
   {
-    "pattern": "Write-Behind (Back)",
-    "pros": "Ultra-low write latency, and DB write batching offloads high transactional disk I/O",
-    "cons": "Immediate risk of data loss if the in-memory cache nodes crash before syncing to disk"
-  }
+    Policy: "Write-around",
+    "Read/write behavior": "Writes bypass the cache. only later reads populate it",
+    "Freshness and failure": "Avoids filling memory with write-once values. first read is a miss and existing copies still need invalidation",
+  },
+  {
+    Policy: "Write-behind / write-back",
+    "Read/write behavior": "Acknowledge the cache update and flush authority later, often in batches",
+    "Freshness and failure": "Low write latency and coalescing. unflushed data can be lost, so the cache is temporarily authoritative",
+  },
 ];
 
-const tableEvictions = [
+const pressureRows = [
   {
-    "policy": "LRU (Least Recently)",
-    "evicts": "Evicts items that have not been read for the longest time",
-    "use": "Standard general-purpose caching (Redis offers approximated LRU via <code>allkeys-lru</code>, but its default policy is <code>noeviction</code>)"
+    Pressure: "One hot key expires",
+    "Origin behavior": "Many readers rebuild the same expensive value simultaneously",
+    Control: "Coalesce misses per process and across instances. serve stale briefly or refresh early. bound waiters",
   },
   {
-    "policy": "LFU (Least Frequently)",
-    "evicts": "Evicts items with the lowest access frequency counter",
-    "use": "Good when a stable set of keys stays popular and one-off scans should not push them out"
+    Pressure: "Many keys expire together",
+    "Origin behavior": "Cold start or synchronized TTLs produce a broad query spike",
+    Control: "TTL jitter, staged warmup, origin admission limits and load shedding",
   },
   {
-    "policy": "TTL (Time To Live)",
-    "evicts": "Expires keys once their time limit passes (Redis removes them lazily on access plus periodic sampling)",
-    "use": "Ephemerals, shopping carts, session tokens, or OTP entries"
-  }
-];
-
-const tableUsage = [
-  {
-    "strategy": "TTL-Based",
-    "how": "Attach absolute expiration time window to cache keys",
-    "best": "General session data"
+    Pressure: "Random nonexistent keys",
+    "Origin behavior": "Every request misses. caching only real values cannot help",
+    Control: "Validate keys, rate-limit, short negative-cache TTL, optionally Bloom-filter a known key set",
   },
   {
-    "strategy": "Event-Driven",
-    "how": "Listen to a CDC database change event, then publish an invalidate command to Redis",
-    "best": "Low staleness (still eventually consistent)"
+    Pressure: "One viral key stays hot",
+    "Origin behavior": "A single cache shard or network interface saturates even with a high hit ratio",
+    Control: "Short-lived L1 copies, replicated read subkeys or CDN. split independent counters and aggregate",
   },
   {
-    "strategy": "Key Versioning",
-    "how": "Append static version strings to route keys: `user:100:v2`",
-    "best": "Safe zero-lock rollouts"
-  }
+    Pressure: "Working set exceeds memory",
+    "Origin behavior": "Evictions churn and hit ratio collapses",
+    Control: "Reduce value size/TTL, change admission/eviction, partition or add capacity. stop caching low-locality data",
+  },
 ];
 
 export const content: ConceptContent = {
@@ -69,252 +64,124 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. A hit ratio is an origin-load multiplier",
+      icon: "📉",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Caching is the fastest lever in system design, and also the easiest to get wrong. We add a cache when read QPS or latency demands it, then pick an invalidation strategy before drawing the Redis box.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">An in-memory layer (Redis, Memcached) that sits between your app and the database. Reads check the cache first and only hit disk on a miss.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Cut read latency from disk-backed query times to sub-millisecond lookups and keep the database from becoming the bottleneck on hot keys.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Sessions, precomputed feeds, rate limit counters, and any key that gets read far more often than it gets written.</p>
-            </div>
-          </div>
+          <p>Start with authority. For ordinary product reads, the database or upstream service owns truth and the cache is reconstructable. For a Redis-backed cart or atomic rate-limit counter, Redis may instead be the primary state store. do not apply &ldquo;just rebuild it&rdquo. reasoning to that data.</p>
+          <FormulaList items={[
+            { label: "Expected origin reads", formula: String.raw`Q_{origin}=Q_{reads}(1-h)` },
+            { label: "Illustrative Q=100,000/s", formula: String.raw`h=95\%\Rightarrow5{,}000/s,\qquad h=80\%\Rightarrow20{,}000/s` },
+          ]} />
+          <p>A drop from 95% to 80% hits does not merely cost 15 percentage points. it sends four times as many reads to the origin. That nonlinear effect is why cold starts and cluster loss need a recovery plan. The calculation assumes each miss causes one origin read, so request coalescing and multi-get fan-out must be modeled separately.</p>
+          <p>Cache only when repeated reads, expensive computation, or remote latency justify the extra state. A uniformly random workload with no reusable working set gets little benefit. Also compare against an index or query fix: caching a table scan preserves the wasted work on every miss and during every refresh.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Put invalidation in the write sequence",
+      icon: "✍️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Start with one rule: the cache is a copy, not the source of truth. If Redis disappears, you rebuild from the database. Everything else follows from how reads and writes interact with that copy.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🔋 Cache is ephemeral</p>
-              <p className="concept-subsection">Never store data you cannot recreate. The database or object store owns durability, while the cache owns speed.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🎯 Cache-aside (lazy load)</p>
-              <p className="concept-subsection">Read: check cache, on miss load from DB and populate. Write: update DB, then delete the cache key so the next read gets fresh data.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔀 Write-behind</p>
-              <p className="concept-subsection">Acknowledge the write in memory immediately and flush to the database in background batches. Fast writes, but you can lose recent data if the cache node crashes.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Saying "we'll cache everything" without an invalidation story is a common stumble. State cache-aside vs write-through, name your TTL, and explain what happens on a write. If they ask about thundering herd, mention singleflight or request coalescing.</p>
-          </div>
+          <ContentTable headers={["Policy", "Read/write behavior", "Freshness and failure"]} rows={writeRows} />
+          <CodeBlock language="python" code={`def update_profile(key, value):
+    db.commit(key, value, next_version(value))
+    try:
+        cache.delete(key)       # after the authoritative commit
+    except CacheUnavailable:
+        pass                    # retry/reconcile; a short TTL bounds the miss
+
+
+def read_profile(key):
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
+    value, version = db.read(key)
+    cache.compare_and_set_newer(key, value, version, ttl=jitter(300))
+    return value`} />
+          <p>Deleting before the database commit invites a reader to repopulate the old value while the write is still pending. Deleting after commit narrows that window but does not eliminate it. If deletion fails, a retry queue, CDC/outbox invalidator, version check, or TTL must eventually converge the copy.</p>
+          <p>Write-through can keep fresh values hot, but &ldquo;write cache and database&rdquo. is not atomic merely because it is synchronous. Specify which commit is authoritative, how partial failure is retried, and what readers may observe. Write-behind is inappropriate for durable balances or reservations unless the entire durability and recovery model explicitly supports it.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Version the value to stop stale backfill",
+      icon: "🏷️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Caching is the first lever on read-heavy designs, but only if we have an invalidation story. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Read-to-write ratios are massive (e.g. 99:1), database disk I/O bottlenecks, or sub-millisecond latencies are strict SLAs.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Database CPU exhaustion, slow point-lookup sequential scans, expensive duplicate calculations, and high cloud database hosting costs.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Sub-millisecond query response speeds, scalable read concurrency, and backend resource preservation.</p>
-            </div>
-          </div>
+          <FlowList items={[
+            { title: "Miss and read V1.", children: "Reader A finds an empty key and reads database version V1." },
+            { title: "Writer commits V2.", children: "Writer B commits V2 and deletes the still-empty cache key." },
+            { title: "Delayed fill resurrects V1.", children: "Reader A finally inserts V1. Without a version guard, that stale value survives until its TTL or the next mutation." },
+            { title: "Compare before storing.", children: "Store the authoritative version with the entry and only replace a value with a newer/equal permitted version, or use a lease/versioned fill protocol." },
+          ]} />
+          <p>A versioned key such as <code>profile:42:v817</code> makes old and new payloads distinct, but readers must learn v817 from a fresh authoritative pointer or a version included in their route. Incrementing a database version while every reader still asks for v6 changes nothing. Old versions also need bounded cleanup.</p>
+          <p>Event-driven invalidation through outbox/CDC narrows staleness without putting cache fan-out in the database transaction. It remains asynchronous and can duplicate or delay messages, so invalidation must be idempotent and freshness lag observable. Multi-instance L1 caches need the same version story. process-local TTL alone is a deliberate bounded-staleness choice.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. TTL expiry and memory eviction are different controls",
+      icon: "⏳",
       content: (
         <div className="stack-md">
-          <p>Walk the cache stack top-down, then account for writes and hot-key stampedes.</p>
-          <FlowList
-            items={[
-              { title: "Browser and CDN", children: "Cache static and cacheable GETs at the edge." },
-              { title: "App check", children: "The read path hits Redis before the database." },
-              { title: "Miss path", children: "Load from the DB and populate the cache with a TTL." },
-              { title: "Write path", children: "Update the DB, then delete or update the cache key, and state whether you use cache-aside or write-through." },
-              { title: "Stampede guard", children: "Mention singleflight or probabilistic early refresh for hot keys." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-          
-          <h3>Core Caching Patterns Code Layout</h3>
-          <p >Standard lazy-load Cache-Aside query and update paths executed in code:</p>
-          <CodeBlock language="python" code={`# Read:
-data = cache.get(key)
-if data is None:
-    data = db.query(key)
-    cache.set(key, data, ttl=300)
-return data
-
-# Write:
-db.update(key, data)
-cache.delete(key)  # Invalidate immediately to prevent stales`} />
+          <p><strong>TTL</strong> limits how long an entry is considered usable or triggers a refresh. <strong>Eviction</strong> removes entries under memory pressure according to policies such as approximate LRU, LFU, or TinyLFU-style admission. An entry can be evicted long before its TTL. a long TTL cannot protect a hot working set from churn.</p>
+          <ul className="list-disc pl-4 space-y-1">
+            <li><strong>LRU</strong> favors recent use and suits temporal locality, but a one-off sequential scan can displace valuable entries.</li>
+            <li><strong>LFU / admission-filtered designs</strong> protect repeatedly used keys from one-hit traffic, at the cost of counters and potentially slow adaptation to new popularity.</li>
+            <li><strong>TTL jitter</strong> spreads refreshes: use a bounded random fraction rather than giving every entry populated at boot exactly 300 seconds.</li>
+            <li><strong>Logical deadlines</strong> are not storage reclamation. Enforce <code>expires_at</code>, authorization, and deletion on the read path even if a stale cache object remains in RAM.</li>
+          </ul>
+          <p>The <Link prefetch={false} href="/system-design/problems/49-ephemeral-stories" className="content-internal-link">Ephemeral Stories</Link> design checks <code>expires_at</code> and deletion before serving, then uses Cassandra TTL and object-store lifecycle rules for later physical cleanup. A cache expiry timestamp must never extend the content&apos;s actual visibility or signed-URL lifetime.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Admission control belongs on the miss path",
+      icon: "🚪",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Pattern choice determines the balance between staleness and write latency, so we walk the table row by row:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Lazy vs Aggressive Loading</strong>: Cache-Aside loads on demand, while Write-Through preempts misses at the cost of write speeds.</li>
-            <li>Read and write paths differ, and cache-aside, write-through, and write-behind each trade staleness against write latency:</li>
-          </ul>
-          <ContentTable headers={["Pattern", "Pros", "Cons"]} rows={tableCachingPatterns} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Eviction policies</strong>, because when memory fills, the cache must drop keys:</li>
-          </ul>
-          <ContentTable headers={["Policy", "Evicts", "Primary Use Case"]} rows={tableEvictions} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">If they ask about thundering herd, say singleflight or XFetch, not "we'll add more Redis." Invalidation strategy matters as much as the cache box on the diagram.</p>
-          </div>
+          <ContentTable headers={["Pressure", "Origin behavior", "Control"]} rows={pressureRows} />
+          <p>Singleflight/request coalescing collapses identical in-flight fills within one process. It does not coordinate other application instances. a short cross-instance lease can elect one rebuilder. Waiters need a deadline, and lease loss must not produce a deadlock. For hot values, serve an old entry briefly while one worker refreshes instead of making every reader wait.</p>
+          <p>Probabilistic early refresh (XFetch) starts recomputation before expiry. With remaining TTL <code>t</code>, measured rebuild time <code>Δ</code>, random <code>U∈(0,1]</code>, and aggressiveness <code>β</code>, a common test is <code>t + βΔ ln(U) ≤ 0</code>. Probability rises near expiry and for expensive rebuilds. Bound concurrent refreshers. the formula alone is not cross-cluster coordination.</p>
+          <p>Negative caching helps repeated absent-key lookups, but an attacker can fill memory with unique negative keys. Bound key validity and cache capacity, use a short TTL, and consider a Bloom filter only when its rebuild/false-positive behavior fits. A Bloom &ldquo;maybe present&rdquo. answer still requires an authoritative lookup.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Choose the cheapest layer with the right cache key",
+      icon: "🥞",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Cache-aside, write-through, and write-behind each optimize a different axis, so we compare them openly:</p>
-          <p >Cache-aside minimizes wasted memory but allows brief staleness. Write-through maximizes consistency at the cost of write latency. Write-behind maximizes write throughput but risks loss on crash.</p>
+          <p>A browser avoids the network. a <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN</Link> absorbs public/static reads near users. an in-process L1 avoids a Redis hop. Redis/Memcached shares reusable values across instances. the database buffer pool avoids disk but not query execution. Each layer adds another freshness and invalidation boundary.</p>
+          <p>Cache keys must include every input that changes representation or permission: tenant, locale, encoding, API/schema version, ranking snapshot, and authorization scope where appropriate. Do not place private responses in a shared CDN key that omits the viewer. Conversely, including needless per-request fields destroys hit ratio.</p>
+          <p>For one viral object, an L1 TTL of a few seconds can remove most Redis traffic while accepting bounded cross-instance lag. Replicate read-only values under <code>key:0..R-1</code> and choose a replica, or split independent counters and sum at read time. Do not split a value whose invariant requires one atomic writer.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/27-distributed-cache" className="content-internal-link">Distributed Cache</Link> design combines these mechanisms with slot/ring placement and explicit headroom. Memory sizing must include key/object metadata, allocator overhead, replicas, fragmentation, and reserve capacity for a node loss.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. A cache outage is an origin-protection incident",
+      icon: "🧯",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Thundering herd, cache penetration, and avalanche are the classic interview probes, so we lead with mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">🐂 The Cache Stampede (Thundering Herd)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A hot key like <code>homepage_feed</code> expires and hundreds of threads miss at once, each querying the database for the same row.</p>
-            <p ><strong>Mitigation:</strong> Use a lock or request coalescing so only one caller rebuilds the key (singleflight collapses duplicates within one process, so across servers use a short distributed lock or lease), or probabilistic early refresh (XFetch) to recompute before expiry.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🕳️ Cache Penetration (Malicious UUID Misses)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Attackers request random keys that do not exist. Every request misses the cache and hits the database.</p>
-            <p ><strong>Mitigation:</strong> Bloom filter at the gateway to reject unknown keys, or cache null results with a short TTL (30s).</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">❄️ Cache Avalanche (Staggered TTLs)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Many keys get the same TTL at boot time and expire together, causing a synchronized DB spike.</p>
-            <p ><strong>Mitigation:</strong> Add random jitter to TTLs (e.g. base plus a random 0 to 30s) so expirations spread out.</p>
-          </div>
+          <p>On cache failure, either fail open through a <strong>bounded</strong> origin path or return degraded/stale responses according to product semantics. Letting every application retry the database independently converts a cache incident into a database incident. Apply per-key and global origin concurrency limits, queue/coalesce fills, shed optional requests, and use client backoff with jitter.</p>
+          <ul className="list-disc pl-4 space-y-1">
+            <li><strong>Cold cluster:</strong> prewarm a measured high-value subset, stage traffic, and keep TTLs staggered. Prewarming everything can simply reproduce the origin spike.</li>
+            <li><strong>Node loss:</strong> refresh routing/slot maps and retain enough origin and cache headroom for the shifted working set. minimal remapping does not mean zero misses.</li>
+            <li><strong>Invalidation lag:</strong> monitor change-to-invalidate age, oldest queued event, version mismatches, and stale-read reports, not just hit ratio.</li>
+            <li><strong>Authority-sensitive reads:</strong> revalidate price, stock, permissions, revocation, and balance where using a stale copy would violate an invariant.</li>
+          </ul>
+          <p>Track hit ratio by key family, origin reads avoided, fill latency, eviction rate, memory fragmentation, hot-key concentration, and age of the oldest stale entry. A high aggregate hit ratio can hide a failing tenant or a single collapsing hot key.</p>
+          <p>Use <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis Patterns</Link> for concrete structures and atomic operations, and <Link prefetch={false} href="/system-design/core-concepts/26-bloom-filter" className="content-internal-link">Bloom Filters</Link> for probabilistic absent-key rejection. Keep the cache&apos;s consistency contract separate from those implementation features.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Invalidation strategy follows from how much staleness the product can tolerate, so match strategy to use case:</p>
-          <ContentTable headers={["Invalidation Strategy", "Action Path", "Best Case Use"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Add a cache when read QPS dominates and hot keys follow a Zipfian distribution:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Caching When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>Your system design workload has highly unequal distribution (e.g., Pareto Zipfian 80/20 read hotspots).</li>
-              <li>You are designing heavy read platforms like social feeds, user profiles, or product inventories.</li>
-              <li>You face high point-lookup speeds that must return in sub-5 milliseconds.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Caching connects to probabilistic membership tests, edge delivery, and in-memory data structures. The space-efficient way to reject lookups for keys that definitely do not exist, which stops cache penetration, is a <Link prefetch={false} href="/system-design/core-concepts/26-bloom-filter" className="content-internal-link">Bloom Filter</Link>. Pushing static resources all the way out to the geographic network boundary is the job of <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link>. And the concrete data structures and features that power most distributed caches are covered in <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis Patterns for Interview Systems</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>The XFetch Probabilistic Cache Expiration Algorithm</h3>
-          <p >To reduce Cache Stampedes without locking, systems use <strong>XFetch</strong> (from the paper on optimal probabilistic cache stampede prevention). Instead of waiting for a key to expire to trigger recomputation, readers evaluate a probabilistic test during normal gets:</p>
-          <CodeBlock language="python" code={"# Probabilistic early compute check (Python-style pseudocode)\nimport random, math\n\ndef should_recompute(remaining_ttl, compute_time, beta=1.0):\n    # beta > 1.0 makes early recomputation more aggressive\n    # log(random()) is negative, so the term below shrinks remaining_ttl\n    return remaining_ttl + compute_time * beta * math.log(random.random()) <= 0"} />
-          <p >If the test is true, that reader recomputes the value before the key expires (a common variant serves the cached value and refreshes in a background task). Because the chance rises as expiry nears and as recompute cost grows, usually one reader refreshes early instead of everyone missing at once.</p>
-          
-          <h3>Cache Consistency Race Conditions</h3>
-          <p >Under high concurrency, the Cache-Aside pattern (write: update DB, delete cache) has a rare race condition that can leave stale data in the cache:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Cache is empty. Client A queries key <Formula inline>K</Formula>, misses, then queries the DB and gets value <Formula inline>{String.raw`V_1`}</Formula>.</li>
-            <li>Client B updates key <Formula inline>K</Formula> in the DB to <Formula inline>{String.raw`V_2`}</Formula>, then deletes the cache key, which is currently empty anyway.</li>
-            <li>Client A (delayed by CPU scheduling) writes stale value <Formula inline>{String.raw`V_1`}</Formula> back into the cache.</li>
-            <li>The cache now stores stale value <Formula inline>{String.raw`V_1`}</Formula> while the database holds <Formula inline>{String.raw`V_2`}</Formula>, until the TTL expires or the next write deletes the key.</li>
-          </ol>
-          <p ><strong>Mitigation:</strong> Keep a TTL as a safety net, or use leases or version checks (for example set the cache only if the version is not older) or a lock during recomputation.</p>
-
-          <h3>Multi-Layer Cache Stack</h3>
-          <p >Caching is not only &quot;Redis in front of Postgres.&quot; Production systems stack several layers, each with a different TTL, invalidation cost, and hit ratio:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li><strong>Client or browser cache</strong>: HTTP Cache-Control headers for static assets and idempotent GET responses, which means zero server load on repeat visits.</li>
-            <li><strong>CDN edge</strong>: Geo-distributed cache for images, video segments, and public API GETs with a short TTL, covered in <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link>.</li>
-            <li><strong>In-process (local) cache</strong>: a Caffeine or Guava map inside each app pod gives microsecond reads for config and hot keys, and is invalidated via pub/sub on change.</li>
-            <li><strong>Distributed cache (Redis or Memcached)</strong>: shared across pods, survives pod restarts, and handles hot keys with replication or key splitting.</li>
-            <li><strong>Database buffer pool</strong>: the OS page cache and InnoDB buffer are the last line before disk, and are not a substitute for application-level design.</li>
-          </ol>
-          <p >Interview signal: walk the read path top-down, from a CDN miss to a Redis miss to a read replica to the primary, and state where each layer adds value relative to its complexity.</p>
-
-          <p className="concept-subsection">Do not cache everything. Profile read paths first and cache only keys with high read frequency and tolerable staleness. Caching data that changes every request adds latency without benefit.</p>
-
-          <h3>Hot Key Mitigation</h3>
-          <p >A viral post or celebrity profile concentrates reads on one cache key. A single Redis node serving that key becomes a bottleneck. Mitigations: replicate the hot key across Redis nodes with random read selection, local in-process caching on app servers for ultra-hot keys, or pre-warm CDN/edge caches before traffic spikes.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

@@ -7,11 +7,16 @@ import { TableOfContents } from "./table-of-contents";
 import { PageFeedback } from "./page-feedback";
 import { CommentsSection } from "./comments-section";
 
+function CurriculumApplicationsBridge({ children }: { children: React.ReactNode }) {
+  return <div className="curriculum-applications-bridge">{children}</div>;
+}
+
 type Props = {
   content: ConceptContent;
+  applications?: React.ReactNode;
 };
 
-export function TSXConceptContent({ content }: Props) {
+export function TSXConceptContent({ content, applications }: Props) {
   const sections = content.sections;
   return (
     <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
@@ -23,6 +28,7 @@ export function TSXConceptContent({ content }: Props) {
             </ContentSection>
           );
         })}
+        {applications ? <CurriculumApplicationsBridge>{applications}</CurriculumApplicationsBridge> : null}
         <div className="mt-4 pt-4 border-t border-[var(--line)]">
           <h2 id="feedback" className="sr-only">
             <span className="prose-section-icon">💬</span>

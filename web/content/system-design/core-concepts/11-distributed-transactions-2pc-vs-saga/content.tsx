@@ -1,58 +1,46 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "Distributed Transactions: 2PC vs Saga";
-export const summary = "Cross-service workflows need 2PC when you must block for atomic commits, or Sagas when you can accept eventual consistency and compensating rollbacks.";
+export const summary = "Choose local atomic commitment where possible. Use 2PC for a bounded atomic commit across prepared participants, or a durable saga for independent commits with explicit intermediate states, retries, and compensations.";
 
-const table2pcMetrics = [
+const choiceRows = [
   {
-    "property": "Atomicity",
-    "behavior": "Strict: All-or-nothing commit guarantees across nodes."
+    Boundary: "Rows in one database / one shard",
+    "Preferred mechanism": "One ACID transaction. put the idempotency record and outbox row in the same commit",
+    "What you must accept": "Single-writer and capacity limits. avoid inventing a distributed protocol",
   },
   {
-    "property": "Latency Profile",
-    "behavior": "High: Requires 2 round-trip network hops and synchronous disk fsyncs per node."
+    Boundary: "Few prepared participants under coordinated transaction control",
+    "Preferred mechanism": "2PC, often through XA or a database's native distributed transaction machinery",
+    "What you must accept": "Extra durable rounds, locks held while in doubt, coordinator recovery and blocking",
   },
   {
-    "property": "Locks & Blocks",
-    "behavior": "Severe: Holds local database row locks during prepare phases, blocking other queries."
-  }
+    Boundary: "Independent services, external providers, long timers or human action",
+    "Preferred mechanism": "Orchestrated saga with durable state and idempotent activities",
+    "What you must accept": "Visible intermediate states and business-level compensation, not global ACID isolation",
+  },
+  {
+    Boundary: "One commit plus notifications, indexing or analytics",
+    "Preferred mechanism": "Local transaction + transactional outbox. asynchronous idempotent consumers",
+    "What you must accept": "At-least-once transport and derived-state lag, not an atomic consumer side effect",
+  },
 ];
 
-const tableSagaStyles = [
+const coordinationRows = [
   {
-    "style": "Choreography",
-    "mechanic": "Decentralized: Services listen to events and trigger subsequent actions autonomously.",
-    "pros": "Loose coupling, with no single coordinator bottleneck.",
-    "cons": "Highly complex dependency chains that are difficult to debug or trace."
+    Style: "Choreography",
+    "State and control": "Each service reacts to events and chooses its next local action",
+    Advantage: "Loose temporal coupling for simple, independently owned flows",
+    "Operational cost": "End-to-end state and compensation order are distributed. tracing and schema changes get difficult",
   },
   {
-    "style": "Orchestration",
-    "mechanic": "Centralized: A stateful orchestrator orders service actions and schedules compensations.",
-    "pros": "Explicit workflows, with centralized error, retry, and timeout controls.",
-    "cons": "Orchestrator is a central dependency, so it must persist its state and fail over (durable workflow engines do this)."
-  }
-];
-
-const tableDecision = [
-  {
-    "criterion": "Consistency Target",
-    "use_2pc": "Strict ACID (Money balances, ledger double-entry)",
-    "use_saga": "Eventual (E-commerce checkouts, ticket bookings)"
+    Style: "Orchestration",
+    "State and control": "A durable workflow records the current step and invokes forward/compensating activities",
+    Advantage: "Explicit recovery, timeouts, status and compensation ordering",
+    "Operational cost": "Another highly available stateful control plane. workflow versioning and deterministic recovery matter",
   },
-  {
-    "criterion": "Node Scale Span",
-    "use_2pc": "Few participants, close together (for example one datacenter or region)",
-    "use_saga": "Many services, or participants spread across regions"
-  },
-  {
-    "criterion": "Lock Tolerance",
-    "use_2pc": "Can tolerate blocking latency to guarantee safety",
-    "use_saga": "Highly-available, lock-free high throughput requirement"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -63,210 +51,120 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. The real problem is a commit boundary interrupted by failure",
+      icon: "🧨",
       content: (
         <div className="stack-md">
-          <p className="mb-3">The moment your flow touches two databases or microservices, you need a plan for partial failure. We choose between blocking 2PC coordination and async sagas with compensating actions.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Protocols to manage atomic states spanning multiple database partitions or independent microservices.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Avoid data inconsistency when operations succeed in one service but crash in another.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Multi-step payments, distributed ledger transfers, and order fulfillment pipelines.</p>
-            </div>
-          </div>
+          <p>A transfer commits a debit on shard A, then the process crashes before requesting the credit on shard B. A payment provider captures a card, but its response is lost. An inventory row is reserved, yet the caller times out. These are not edge cases to clean up later. they define the transaction design.</p>
+          <p>Two-phase commit coordinates an atomic <strong>commit decision</strong> across participants. A saga instead commits each local step and records enough durable workflow state to finish or compensate. Neither makes an external API magically transactional, and neither replaces idempotent handling of an unknown result.</p>
+          <ContentTable headers={["Boundary", "Preferred mechanism", "What you must accept"]} rows={choiceRows} />
+          <p>First try to move the invariant into one local commit. The <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link> posts double-entry lines, balance changes, idempotency state, and an outbox row together on one shard. Distributed coordination begins only when account placement makes that impossible.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. 2PC turns YES votes into one durable decision",
+      icon: "🗳️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">When work spans multiple databases, we choose blocking coordination (2PC) or async steps with compensations (Saga):</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🔒 Two-Phase Commit (2PC)</p>
-              <p className="concept-subsection">Strict locking. Coordinator prepares all workers first. If all say YES, they commit together. If any say NO, they all roll back.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔄 Compensating Sagas</p>
-              <p className="concept-subsection">Asynchronous chain. Services commit local transactions instantly. On mid-pipeline crash, fire reverse undo actions (refunds, cancellations).</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">📬 Reliable Outbox Sync</p>
-              <p className="concept-subsection">Write transaction data and event lines inside the SAME database. A background relay tails updates to guarantee event deliveries.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">2PC sounds safe but blocks under partition and doesn't scale, so most interview answers should default to Saga for microservices. Be ready to name compensating actions: "If payment succeeds but inventory fails, we refund." Mention the outbox pattern for reliable event delivery.</p>
-          </div>
+          <FlowList items={[
+            { title: "Prepare.", children: "The coordinator asks every participant to prepare. Each checks the operation, persists a prepared record and the information needed to commit or abort, holds required locks, and votes YES or NO." },
+            { title: "Decide.", children: "Unanimous YES permits commit. any NO or failed prepare leads to abort. The coordinator durably records the decision before relying on it." },
+            { title: "Commit or abort.", children: "Participants apply the decision and acknowledge. The coordinator retries lost decision messages. a participant cannot unilaterally change a prepared YES just because the response was delayed." },
+            { title: "Release.", children: "After learning the final outcome, participants release locks and cleanup transaction state. Read isolation outside the participants still needs its own design. 2PC is not a global MVCC snapshot." },
+          ]} />
+          <p>At least two coordination rounds sit on the critical path, alongside durable logging/fsync at participants and coordinator. Latency follows the slowest required participant. Row locks can remain held from prepare until the decision arrives, reducing concurrency.</p>
+          <p>The hard failure is a coordinator crash after participants vote YES but before they learn the outcome. Prepared participants are <strong>in doubt</strong>: committing or aborting alone could contradict the global decision. They wait for coordinator recovery or a carefully managed intervention. This is why &ldquo;2PC is atomic&rdquo. does not imply &ldquo;2PC stays available.&rdquo;</p>
+          <p>Use it for a small, bounded set of transaction-aware resources where blocking is acceptable. Do not stretch 2PC across ordinary HTTP microservices, payment-provider calls, or human approval. Three-phase commit does not remove partition safety problems and is not the default escape hatch.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. A saga is a recoverable business state machine",
+      icon: "🧾",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Cross-service writes need an explicit consistency story, whether 2PC, saga, or outbox. We frame the choice around three lenses:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Operations cross service boundaries (e.g. charge credit card AND reserve warehouse items in separate DBs).</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Dangling partial states (e.g. charging credit card without issuing tickets), database locks, and lost event lines.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Data consistency guarantees, transaction availability throughput, lock footprint minimizations, and failure recoveries.</p>
-            </div>
-          </div>
+          <p>Consider an order: create <code>PENDING</code>, reserve stock, authorize payment, then confirm fulfillment. Each step commits locally. If payment is definitively declined, release the reservation and close the order as <code>PAYMENT_FAILED</code>. If shipment later becomes impossible, void or refund the authorization according to its actual state.</p>
+          <CodeBlock language="text" code={`order_id=O91  state=PAYMENT_PENDING
+  reserve_stock(O91, operation=O91:reserve)     -> RESERVED
+  authorize_payment(O91, operation=O91:auth)    -> timeout (unknown)
+
+Do NOT release stock or issue a new charge yet.
+Retry authorize_payment with the SAME operation key.
+  existing AUTHORIZED result -> advance to CONFIRMED
+  definitive DECLINED       -> release(O91:release), mark PAYMENT_FAILED`} />
+          <p>A timeout is not a rejection. The authorization may have succeeded, so compensating immediately can release stock while money is captured, and a fresh idempotency key can charge twice. Persist the state before attempting the side effect, resume with the same operation ID, and reconcile with the provider if retries cannot establish the outcome.</p>
+          <p>Compensation is a new business action, not a database time machine. A refund reverses a ledger effect. an email cannot be unsent and shipped goods may need a return process. Put reversible reservations before irreversible actions where possible, and expose pending/reserved/refunding states to other operations.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/69-order-management-system" className="content-internal-link">Order Management</Link> and <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet</Link> designs make these transitions durable. A stuck saga retries under its original transaction ID. a reversal is guarded so it applies once.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Durability makes the orchestrator recoverable, not infallible",
+      icon: "🎛️",
       content: (
         <div className="stack-md">
-          <p >The patterns differ in coordination and failure handling. <strong>2PC path:</strong> the coordinator prepares all participants, waits for votes, then commits or aborts, which gives strong consistency but blocks under partition. <strong>Saga path:</strong> each service commits locally and publishes events, and compensating transactions undo on failure, which gives eventual consistency with no global lock. <strong>Outbox path:</strong> write the business row and the outbox row in one local transaction, then a relay publishes to the bus, which gives at-least-once delivery with idempotent consumers.</p>
-          <AsciiDiagram diagram={diagram1} />
-          
-          <h3>Saga Compensation Model</h3>
-          <p >Sagas execute local database commits instantly, executing rollback compensations backward on error:</p>
-          <AsciiDiagram diagram={diagram2} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Default to saga for long-running flows, because 2PC over HTTP microservices is a red flag. Mention idempotency keys and compensating actions, which are the words interviewers listen for.</p>
-          </div>
+          <ContentTable headers={["Style", "State and control", "Advantage", "Operational cost"]} rows={coordinationRows} />
+          <p>For a critical multi-step checkout, orchestration is usually easier to reason about: one workflow history answers which step ran, what result was recorded, and which compensation is next. The orchestrator must persist transitions and have failover. An in-memory loop on one API pod is not a saga implementation.</p>
+          <p>Durable workflow engines reconstruct workflow progress from history and schedule activities again after worker failure. Activities are generally at-least-once, so external effects still need stable idempotency keys. Do not include the attempt number in that key. it would turn a retry into a new charge. See the <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration</Link> design.</p>
+          <p>Choreography is a good fit for simple reaction chains and independent projections. Once compensation ordering, long timers, or status queries become central, event chains scatter the very state you need to operate. A central workflow does not remove distributed failure. it makes that failure inspectable.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. The outbox closes only the database-to-bus gap",
+      icon: "📬",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We compare 2PC and saga on latency, failure behavior, and operational complexity:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Two-Phase Commit (2PC) Properties</strong>: Lock-heavy, strongly consistent profile:</li>
-          </ul>
-          <ContentTable headers={["Property Factor", "Operational Behavior"]} rows={table2pcMetrics} />
-          
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Saga Coordination Strategies</strong>: Mapping flow control styles:</li>
-          </ul>
-          <ContentTable headers={["Style", "Execution Mechanic", "Core Advantage", "Severe Drawback"]} rows={tableSagaStyles} />
+          <CodeBlock language="sql" code={`BEGIN;
+INSERT INTO orders (order_id, idempotency_key, status)
+VALUES (:order, :key, 'PENDING');
+INSERT INTO outbox (event_id, aggregate_id, type, payload)
+VALUES (:event, :order, 'OrderCreated', :payload);
+COMMIT;
+
+-- A relay tails or polls committed outbox rows and publishes event_id.
+-- Crash after publish but before marking sent => publish again.
+-- Consumers therefore deduplicate event_id and make their own updates atomic.`} />
+          <p>Writing the business row and event in one transaction prevents two lost-event windows: commit followed by a crash before publish, and publish for a transaction that later rolls back. A CDC relay can publish committed changes without another application write. a polling relay needs a pending index and retry-safe marking.</p>
+          <p>Publish and &ldquo;mark sent&rdquo. are not atomic with the broker, so duplicates remain possible. Outbox gives reliable at-least-once propagation when retention and retry are managed. it does not provide exactly-once consumer effects or advance the downstream saga automatically. Consumers commit their deduplication record with their own state change.</p>
+          <p>Keep notification, search, and analytics consumers off the synchronous commit path. Alert on the oldest unpublished outbox row and consumer lag, not merely queue depth. More detail is in <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Saga and Outbox</Link> and <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Sagas trade global isolation for independent progress",
+      icon: "👁️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Strong cross-service atomicity and availability pull apart, so each choice has a cost sides:</p>
-          <ContentTable headers={["Criterion Factor", "Use 2PC Option", "Use Saga Option"]} rows={tableDecision} />
+          <p>After a debit commits and before the credit completes, another request can observe less money. If the saga later reverses, that intermediate state was real and visible. A compensation can also conflict with another operation that used the changed balance. Sagas therefore do not preserve ACID atomicity or isolation across the whole workflow.</p>
+          <ul className="list-disc pl-4 space-y-1">
+            <li><strong>Model pending value:</strong> distinguish available from reserved balance, or available from on-hand-plus-reserved stock. Prevent other steps from treating in-flight value as final.</li>
+            <li><strong>Guard transitions:</strong> compare-and-set from the expected state, and tie every leg to the workflow/operation ID. A delayed response from an abandoned attempt must not reopen a completed saga.</li>
+            <li><strong>Use semantic locks where necessary:</strong> restrict cancellation or shipment while payment is pending, instead of holding a distributed database lock for the full workflow.</li>
+            <li><strong>Reconcile externally:</strong> compare provider authorizations, ledger legs, reservations, and workflow history. Compensation retries alone can remain stuck forever.</li>
+          </ul>
+          <p>TCC (&ldquo;try, confirm, cancel&rdquo;) is a related reservation-oriented approach for services that can implement all three operations. It still needs durable coordination and idempotency. naming it does not eliminate uncertainty.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Design the recovery operator before the happy path",
+      icon: "🛠️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Coordinator failure, poison messages, and duplicate delivery are saga interview staples, so we name mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">🛑 Coordinator Lock Stall (2PC)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Workers hold row locks in the prepare phase. If the coordinator crashes after participants have voted YES, they are in doubt and must keep holding locks until the coordinator recovers or an operator resolves the transaction, because a prepared participant cannot safely decide alone.</p>
-            <p ><strong>Mitigation:</strong> Persist the coordinator's decision log and run it with failover, or prefer Saga orchestration on durable workflow engines (e.g. Temporal) for long-running flows.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐍 Failed Compensation</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> If a forward step fails and the compensating action (refund, cancel) also fails, the workflow stalls in a partial state.</p>
-            <p ><strong>Mitigation:</strong> Make compensations idempotent, retry with backoff, and route persistent failures to a DLQ for manual repair.</p>
-          </div>
+          <p>Every forward and compensating activity needs a timeout, bounded retry policy, stable key, terminal error classification, and a query that establishes its real outcome. Retry transient failures with backoff and jitter. route poison or contradictory cases to an operator queue with the complete workflow history.</p>
+          <p>Reservation TTLs require the same care. Expiry can reclaim an abandoned hold, but an expiring worker may race a late payment completion. A guarded state transition must decide whether the workflow is still allowed to confirm, expire, or compensate. Never let both a timeout release and a final commit apply independently.</p>
+          <p>Measure oldest in-flight saga, attempts per activity, compensation failure, outbox age, and reconciliation differences. Test crashes after every local commit and lost responses after every external effect. That matrix, not the number of boxes in the diagram, determines whether the design converges without duplicate effects.</p>
+          <p>For the underlying partition trade-off, use <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP and Consistency Models</Link>. For transport retries and poison events, use <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues</Link>. Neither substitutes for a business invariant that should have stayed in one ACID transaction.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Checkout, booking, and payment flows are where these patterns appear on the whiteboard:</p>
-          <p >The transactional outbox bridges a local DB commit and an outbound event. The business row and the outbox entry commit atomically, then a relay publishes to the message bus:</p>
-          <AsciiDiagram diagram={diagram3} />
-          <p >For Strangler migration and outbox at the microservices layer, see <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Strangler, Saga, and Outbox</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Think distributed transactions when a user action spans multiple services that must agree or compensate:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Distributed Transactions When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing heavy checkout gateways, travel/flight bookings, or order fulfillment networks spanning independent microservices databases.</li>
-              <li>You need a cross-region workflow that stays available during failures and reaches a consistent end state through retries and compensations (Sagas), accepting that intermediate states are visible.</li>
-              <li>You are required to orchestrate a long-running, multi-step business workflow involving manual human reviews (Saga Orchestration).</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Sagas connect to message queues, event logs, and consistency trade-offs. The production wiring for outbox and CDC, along with Strangler migration context, lives in <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Strangler, Saga, and Outbox</Link>. The transport that relays saga events safely between services inside a choreography is covered in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>. Reconstructing state history from an append-only log, which pairs well with sagas, is the subject of <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>. And the underlying reason you often cannot have strict atomicity across services is the availability-vs-consistency tension described in <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>The Saga Lack of Isolation Problem</h3>
-          <p >Unlike 2PC which holds absolute transaction row locks, Sagas commit local database operations instantly. This means Sagas give up the <strong>Isolation (I)</strong> property of ACID, keeping atomicity (through compensation), consistency and durability at the service level. Two distinct anomalies can occur in production:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li><strong>Dirty Reads (Intermediate State)</strong>: A customer queries their bank balance while a Saga money transfer is executing step 1 (Debit account) but before step 2 (Credit beneficiary). The reader sees a decreased balance that might rollback later if step 2 crashes.</li>
-            <li><strong>Lost Updates (Overwriting writes)</strong>: Step 1 debits balance. A separate concurrent operation updates the account balance without reading the Saga locks. When the Saga rolls back, its compensation overwrites the concurrent update.</li>
-          </ol>
-          <p ><strong>Production Countermeasures</strong>: Implement application-level safeguards like <strong>Pending Flags</strong> (e.g. mark order status as <code>PENDING_PAYMENT</code> to prevent shipping actions) or use <strong>Semantic Locks</strong> (e.g. decrement a user's *available* balance, but preserve their *actual* balance until the Saga fully completes).</p>
-
-          <h3>When 2PC Is Not Enough: TCC &amp; 3PC (Brief)</h3>
-          <p ><strong>TCC (Try-Confirm-Cancel)</strong> splits each service call into a reserve phase (Try), a commit (Confirm), and an undo (Cancel), which suits payment holds and seat reservations where holding 2PC row locks across services is too heavy. <strong>3PC</strong> adds a pre-commit phase so participants can make progress after a coordinator failure, but it assumes bounded network delays and can still go wrong under partitions, so it is rarely used in production, and interviewers mention it mainly to check that you know the 2PC coordinator stall problem. The default recommendation remains to use 2PC (or a database's native distributed transactions) only when participants are few, close together and under one team's control, and Saga plus outbox for cross-service flows.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

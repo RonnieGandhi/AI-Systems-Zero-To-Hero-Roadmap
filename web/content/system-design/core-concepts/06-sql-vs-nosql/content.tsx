@@ -1,72 +1,41 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "SQL vs NoSQL Databases";
-export const summary = "Pick SQL when transactions and relationships matter. Pick NoSQL when you need horizontal write scale or flexible schemas. Most real systems use both, which is polyglot persistence.";
+export const summary = "Select storage from atomicity boundaries, query shapes, partition keys, and failure semantics. Relational and nonrelational systems can both scale; they make different work easy or expensive.";
 
-const tableDatabaseStyles = [
+const modelRows = [
   {
-    "style": "Relational (SQL)",
-    "schema": "Strictly typed tabular schemas",
-    "tx": "Full ACID transaction support",
-    "scaling": "Vertical scaling first, read replicas for reads, application-level or distributed-SQL sharding for writes"
+    Model: "Relational",
+    "Natural unit": "Rows across constrained tables",
+    "Strong path": "Multi-row transactions, joins, constraints, ad hoc predicates",
+    "Watch for": "Cross-shard transactions, unbounded joins, lock contention",
   },
   {
-    "style": "Key-Value NoSQL",
-    "schema": "Schemaless key-value mappings",
-    "tx": "Atomic single-key updates",
-    "scaling": "Horizontal scaling (hash partitioned arrays)"
+    Model: "Key-value",
+    "Natural unit": "One item addressed by a key",
+    "Strong path": "Predictable get/put and horizontal key partitioning",
+    "Watch for": "Secondary queries and multi-item invariants",
   },
   {
-    "style": "Wide-Column NoSQL",
-    "schema": "Column family groupings",
-    "tx": "Row and single-partition atomicity (lightweight transactions for conditional writes)",
-    "scaling": "Horizontal masterless ring arrays"
+    Model: "Wide-column",
+    "Natural unit": "Rows clustered inside a partition",
+    "Strong path": "High-rate appends and bounded time-ordered queries",
+    "Watch for": "Hot partitions, scans, and query-specific duplication",
   },
   {
-    "style": "Document NoSQL",
-    "schema": "Flexible JSON/BSON documents",
-    "tx": "Single-document atomicity (MongoDB also offers multi-document transactions at extra cost)",
-    "scaling": "Horizontal sharding by document key (MongoDB)"
+    Model: "Document",
+    "Natural unit": "A serialized aggregate",
+    "Strong path": "Variable payloads fetched and updated together",
+    "Watch for": "Large documents, cross-document invariants, unbounded arrays",
   },
   {
-    "style": "Graph NoSQL",
-    "schema": "Nodes and edges with traversals",
-    "tx": "Per-edge or per-subgraph updates",
-    "scaling": "Mostly vertical plus read replicas (Neo4j, Neptune), because partitioning a connected graph is hard"
-  }
-];
-
-const tableUsage = [
-  {
-    "system": "Banking Ledger",
-    "db": "PostgreSQL (SQL)",
-    "rationale": "Financial updates demand strict ACID guarantees (atomic money moves, isolated concurrent transfers, and durable commits through the write-ahead log)."
+    Model: "Graph",
+    "Natural unit": "Vertices and typed edges",
+    "Strong path": "Relationship traversal with variable depth",
+    "Watch for": "Supernodes and partitioning connected data",
   },
-  {
-    "system": "Uber Driver Tracker",
-    "db": "Cassandra / Redis (NoSQL), as an illustrative choice",
-    "rationale": "High-velocity coordinate telemetry needs high write throughput, and a slightly stale location is acceptable, so eventual consistency is fine."
-  },
-  {
-    "system": "Amazon Shopping Cart",
-    "db": "Dynamo-style store such as DynamoDB (NoSQL)",
-    "rationale": "The original Dynamo paper was built for the cart: an always-writable store with predictable latency, where availability matters more than strict cross-item consistency."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Strict ACID Guarantees** (relational consistency checks ensure zero double-spending or orphan references)",
-    "cost": "**Horizontal Scaling Walls** (splitting tables across multiple nodes requires distributed joins and 2PC coordination)"
-  },
-  {
-    "benefit": "**Scalable Write Concurrency** (wide-column systems use append-only LSM-tree writes and partitioned data, so write throughput scales roughly with node count)",
-    "cost": "**Limited Query Flexibility** (unable to join tables on-the-fly, so you must pre-denormalize data schemas per read pattern)"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -77,236 +46,130 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Name the invariant before the engine",
+      icon: "🧾",
       content: (
         <div className="stack-md">
-          <p className="mb-3">The SQL vs NoSQL question comes up in almost every interview where you pick a database. We start from access patterns and consistency needs, because one engine rarely fits every workload, and polyglot persistence is normal at scale.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Relational engines like PostgreSQL and MySQL enforce schemas and ACID transactions, while NoSQL families like Cassandra, DynamoDB, MongoDB, and Redis trade flexible or denormalized models for horizontal write scale. Most production systems use both.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Help you select the right persistence paradigm based on transaction safety, scalability limits, and query dynamics.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Transactional records, distributed session storage, real-time message streams, and heavy full-text search indexes.</p>
-            </div>
-          </div>
+          <p>&quot;SQL for consistency, NoSQL for scale&quot; is too coarse to make a design. PostgreSQL can partition and replicate; several NoSQL systems offer conditional writes and multi-item transactions. Distributed SQL systems provide relational semantics across nodes. The real question is which invariant must hold, over which records, under what concurrency and latency.</p>
+          <FlowList
+            items={[
+              { title: "Write the atomic unit.", children: "Examples: one cart item, a trip plus its driver assignment, or two ledger entries plus two balances. State what must commit together." },
+              { title: "List the hot queries.", children: "Include filters, ordering, page size, freshness, and write rate. A table is not designed from entity names alone." },
+              { title: "Choose the ownership key.", children: "Keep the atomic unit and its dominant query colocated where possible. Explain what happens to the second and third access paths." },
+              { title: "Assign authority.", children: "For each store, say whether it is the system of record, a derived projection, or disposable hot state." },
+            ]}
+          />
+          <p>Only then compare products. A storage choice that cannot enforce a financial or reservation invariant in its failure mode is disqualified regardless of benchmark throughput.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Relational transactions protect cross-record rules",
+      icon: "🏦",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We start from access patterns and consistency needs, since one database rarely fits every workload:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">💍 Relational Normalization</p>
-              <p className="concept-subsection">Eliminate duplication. Normalize records into distinct primary tables and join them on-the-fly using foreign key references.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🌾 Denormalized Wide-Column</p>
-              <p className="concept-subsection">Duplicate data aggressively. In NoSQL (Cassandra), write your schemas exactly to match your read query patterns (one table per query).</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🏗️ Polyglot Persistence</p>
-              <p className="concept-subsection">Never select 'one DB for everything'. Deploy PostgreSQL for financials, Redis for sessions, and Cassandra for telemetry history.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Saying "we'll use MongoDB because it scales" without naming the access pattern is a red flag. Lead with the query, for example "most reads are get-user-by-id and writes are append-only events", and then pick the store. Mentioning PostgreSQL plus Redis plus something else shows maturity.</p>
-          </div>
+          <p>The <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link> needs a transfer&apos;s balanced entries, running balances, idempotency record, and outbox event to commit as one unit. PostgreSQL can enforce that close to the data with transactions, unique constraints, row locks, and checks.</p>
+          <CodeBlock
+            language="sql"
+            code={`BEGIN;
+-- $1 = lower account ID, $2 = higher account ID.
+-- Always lock both accounts in this stable order to reduce deadlocks.
+SELECT account_id, balance FROM account_balances
+ WHERE account_id IN ($1, $2) ORDER BY account_id FOR UPDATE;
+
+-- $3 = transaction ID, $4 = debit account, $5 = credit account.
+INSERT INTO ledger_entries(transaction_id, account_id, amount, direction)
+VALUES ($3, $4, 100, 'debit'), ($3, $5, 100, 'credit');
+
+UPDATE account_balances SET balance = balance - 100
+ WHERE account_id = $4 AND balance >= 100;
+-- Require exactly one affected row; otherwise roll back.
+UPDATE account_balances SET balance = balance + 100
+ WHERE account_id = $5;
+INSERT INTO outbox(transaction_id, topic) VALUES ($3, 'ledger-events');
+COMMIT;`}
+          />
+          <p>The example is deliberately not complete posting code: idempotency, balance_after values, and additional constraint checks must share the same transaction too. The architectural point is that the database can reject partial or unbalanced work rather than relying on a best-effort sequence of service calls.</p>
+          <p>ACID is not &quot;zero anomalies under every configuration.&quot; Isolation level determines which concurrent histories are legal; durability depends on commit and replication settings. <Link prefetch={false} href="/system-design/core-concepts/42-transaction-isolation-and-mvcc" className="content-internal-link">Transaction Isolation and MVCC</Link> and <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL</Link> cover those boundaries.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Partitioned stores optimize known access paths",
+      icon: "🗝️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Database selection is an access-pattern decision, not a popularity contest. We frame it around three lenses before naming an engine:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing system backends, justifying storage structures, or sizing database write/read throughputs.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Table locks under peak load, JOIN-heavy queries that degrade at scale, painful schema migrations, and corruption from the wrong consistency model.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Data integrity, transactional consistency, write latency scaling, and flexible query structures.</p>
-            </div>
-          </div>
+          <p>A key-value or wide-column design puts the query into the physical key. The partition key selects a storage location; a clustering or sort key orders entries within it. This makes bounded lookups predictable and makes arbitrary cross-partition queries expensive by construction.</p>
+          <CodeBlock
+            language="sql"
+            code={`-- Cassandra-style author history: one bounded partition read
+PRIMARY KEY ((author_id), created_at, post_id)
+
+SELECT post_id FROM posts_by_author
+WHERE author_id = ? AND created_at < ?
+ORDER BY created_at DESC
+LIMIT 20;`}
+          />
+          <p>The same post needed under a hashtag may require a second table keyed by hashtag. That duplication removes a read-time join but creates two writes and a consistency relationship. Choose which copy is authoritative and how a failed projection is rebuilt.</p>
+          <p>A query without the partition key can scatter across the cluster or scan many rows. Secondary indexes are not a universal rescue: their implementation and selectivity matter, and low-selectivity lookups can still fan out widely. In DynamoDB, an alternate global secondary index is itself another partitioned projection with its own capacity and consistency behavior.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> deliberately excludes relational queries and multi-key transactions. That constraint is what lets its ring and quorum protocol stay simple.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. The storage engine changes the cost of writes",
+      icon: "🌲",
       content: (
         <div className="stack-md">
-          <p>Design polyglot persistence from the access patterns, then assign stores and explain how consistency is maintained.</p>
-          <FlowList
-            items={[
-              { title: "List hot queries.", children: "Write out each read and write path before drawing schemas." },
-              { title: "Match workloads.", children: "Route ACID transactions to PostgreSQL, sessions to Redis, write-heavy logs to Cassandra, and search to Elasticsearch." },
-              { title: "Draw CDC fan-out.", children: "Show how change streams keep search indexes eventually consistent without synchronous joins." },
-              { title: "State consistency.", children: "Name which stores are strong and which are eventual for each entity." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
+          <p>Data model and storage engine are separate choices. B-tree based systems update sorted pages and offer efficient indexed point/range reads. Random updates can cause page splits and random I/O. LSM-tree based systems buffer mutations, append to a log, flush immutable sorted files, and compact them in the background.</p>
+          <ContentTable headers={["Model", "Natural unit", "Strong path", "Watch for"]} rows={modelRows} />
+          <p>LSM writes suit append-heavy telemetry and message history, but compaction consumes CPU and I/O and a read may consult multiple structures. A compaction backlog can turn good average write latency into bad tail reads. B-trees have read/write amplification of their own; engine labels alone do not provide throughput numbers.</p>
+          <p>This is why a general relational row store is a poor default for the <Link prefetch={false} href="/system-design/problems/86-time-series-database" className="content-internal-link">Time-Series Database</Link> at very high ingestion. Specialized time partitioning, compression, and retention match the workload better. At lower volume, PostgreSQL or TimescaleDB can be the simpler and entirely correct choice, especially when joins to relational metadata matter.</p>
+          <p>Benchmark with representative key distribution, record size, read/write ratio, and compaction or checkpoint behavior. A single-node synthetic write number is not a distributed-system guarantee.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Consistency belongs to a read and write path",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We compare engine families by schema model, transaction bounds, and scaling paradigm, with one row per talking point:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Storage engine families</strong> span relational, key-value, wide-column, document, and graph, so pick by access pattern rather than by label:</li>
-          </ul>
-          <ContentTable headers={["Storage Style", "Schema Model", "Transaction Bound", "Scaling Paradigm"]} rows={tableDatabaseStyles} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Lead with "most reads are get-by-id and writes are append-only events", and then pick the store. Saying MongoDB because it scales, without naming the access pattern, is an immediate credibility hit.</p>
-          </div>
+          <p>&quot;NoSQL is eventually consistent&quot; and &quot;SQL is strongly consistent&quot; are unsafe generalizations. A relational read replica can be stale; a partitioned store can offer a conditional single-item write or a quorum read. Specify the exact operation.</p>
+          <p>For N replicas, requiring W write acknowledgments and R read responses with <code>R + W &gt; N</code> makes the sets overlap in at least one replica. That improves visibility but does not alone guarantee linearizability in a leaderless system with concurrent writes, sloppy quorums, imperfect failure detection, or timestamp conflict resolution.</p>
+          <p>Stronger conditional operations usually require coordination and become unavailable or slower in more failure scenarios. Last-write-wins can silently discard a valid concurrent update. Vector versions expose conflicts but push merge semantics into the application. Choose based on what a conflict means: merging a cart may be reasonable; resolving two debits by timestamp is not.</p>
+          <p>Freshness also includes caches and derived search indexes. An authoritative strongly committed write followed by an asynchronous projection still yields a temporarily stale search result. See <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP and Consistency Models</Link> for the distinction between linearizability, read-your-writes, and eventual convergence.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Scale changes the transaction boundary",
+      icon: "🔪",
       content: (
         <div className="stack-md">
-          <p className="mb-2">ACID and horizontal write scale pull in opposite directions. We articulate both sides:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>Vertical scaling and read replicas preserve the relational model longest, but replicas do not increase primary write capacity. Once a primary exceeds write, storage, or recovery limits, choose a partition key around the invariant—not just around even row distribution.</p>
+          <p>A ledger partitioned by account can post a single-account adjustment locally. A transfer between accounts on different shards cannot use the original local ACID transaction. The ledger design uses a saga with suspense accounts: each shard commits a self-balanced local posting, and money in transit remains visible until the destination completes. Reconciliation and retry become product-critical machinery.</p>
+          <p>Distributed SQL and two-phase commit are alternatives when their latency, availability, and operational behavior fit. They coordinate atomic commitment; they do not eliminate network delay, contention, or participant failure. Compare them with <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">2PC and Saga</Link> rather than pretending partitioning is transparent.</p>
+          <p>Hot keys remain after sharding. A merchant balance row or celebrity timeline partition can serialize far more work than the mean. Bucket writes only when their aggregate semantics and read cost are acceptable, and reserve compaction/rebalancing headroom for recovery.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Polyglot persistence needs one source of truth",
+      icon: "🧩",
       content: (
         <div className="stack-md">
-          <p className="mb-2">These failure modes appear when we pick the wrong engine for the access pattern, so the main failure modes are early:</p>
-          <div >
-            <span className="font-bold text-accent">🐌 The Relational Join Collapse</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Queries that chain many <code>JOIN</code> clauses get expensive as tables grow. Without good indexes the planner falls back to large scans and sorts, which burn I/O and CPU and can starve other queries.</p>
-            <p ><strong>Mitigation:</strong> Implement strict indexing, pre-denormalize hot read columns, or offload heavy join lookups to a caching layer.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🛑 NoSQL Eventual Consistency Drift</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Distributed NoSQL stores (like Cassandra) rely on asynchronous replication across nodes. Readers querying different nodes immediately after a write can read stale data.</p>
-            <p ><strong>Mitigation:</strong> Enforce QUORUM read/write consistency settings (W + R &gt; N) inside Cassandra when you need reads to see the latest acknowledged write. This is not full linearizability, which needs lightweight transactions.</p>
-          </div>
+          <p>The <Link prefetch={false} href="/system-design/problems/19-ride-hailing-uber" className="content-internal-link">Ride-Hailing</Link> design is a useful split: PostgreSQL owns trip state and driver assignment; Redis holds mutable location candidates and contention-reducing ephemeral state; a log carries events; durable historical trails can use a write-optimized store. Redis is not allowed to decide final ownership.</p>
+          <p>Use a transactional outbox or CDC to connect authoritative changes to derived stores. Consumers deduplicate, indexes can be rebuilt, and the service never performs an unsafe &quot;commit database, then hopefully publish&quot; pair without a recovery mechanism. Search, cache, and analytics copies declare their staleness rather than pretending to share the primary transaction.</p>
+          <p>Do not create a database for every noun. A second store is justified by a materially different access pattern or guarantee: object storage for media bytes, search indexes for token retrieval, Redis for hot ephemeral state, or wide-column storage for high-rate partitioned history. Each addition needs ownership, replay, retention, monitoring, and deletion behavior.</p>
+          <p>The strongest answer is often ordinary: start with PostgreSQL and good indexes, add a cache when its working set justifies one, and introduce a specialized store only when the measured access path demands it. That is not avoiding the SQL/NoSQL decision; it is making it at the correct boundary.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Real systems mix engines deliberately. These examples show the rationale interviewers want to hear:</p>
-          <ContentTable headers={["Production System", "Selected Engine", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Start from query shape and consistency needs, then pick SQL, NoSQL, or both:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Database Selection When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing payment ledgers, inventory trackers, or booking systems where transactions MUST be ACID compliant.</li>
-              <li>You must scale to handle write volumes beyond what one tuned primary sustains (often tens of thousands of writes per second depending on hardware and row size), where wide-column LSM databases or sharding become candidates.</li>
-              <li>You need to store unstructured logs, chat histories, dynamic product properties, or document indexes.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Database choice connects to indexing, sharding, and hash-ring routing, so these are the threads to follow when the interviewer pushes deeper. Once you commit to SQL, <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link> is what keeps point lookups fast as tables grow. When a single primary can no longer hold the write volume, <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link> spreads the data horizontally. And the hash rings that let a Cassandra wide-column cluster place keys across masterless nodes are the subject of <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>ACID vs BASE Paradigms</h3>
-          <p >Databases lean toward two design philosophies, which loosely line up with the consistency vs availability trade-off in the CAP theorem:</p>
-          
-          <h4>1. ACID (SQL Baseline)</h4>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Atomicity</strong>: Entire transaction succeeds or rolls back.</li>
-            <li><strong>Consistency</strong>: Database transition matches all schema constraints.</li>
-            <li><strong>Isolation</strong>: Concurrent transactions do not bleed into each other.</li>
-            <li><strong>Durability</strong>: Committed transactions survive power crashes (via WAL log flush).</li>
-          </ul>
-
-          <h4>2. BASE (NoSQL Baseline)</h4>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Basically Available</strong>: The database prioritizes accepting write commands over immediate synchronization.</li>
-            <li><strong>Soft State</strong>: Node replica values can drift over time without active lock enforcement.</li>
-            <li><strong>Eventual Consistency</strong>: Replicas eventually sync to store identical states after update streams stop.</li>
-          </ul>
-          <p >Select ACID when consistency is absolute, and choose BASE when write availability is the scaling priority.</p>
-
-          <h3>Access-Pattern-First Data Modeling</h3>
-          <p >In SQL interviews, candidates often start with entity diagrams (User, Post, Comment) and hope JOINs will work at scale. In NoSQL and high-scale SQL designs, flip the process: <strong>list every read and write query first</strong>, then design tables around those access paths.</p>
-
-          <h4>1. Start from Queries, Not Entities</h4>
-          <p >Write down the hot paths before drawing schemas: &quot;fetch user timeline by user_id sorted by created_at DESC&quot;, &quot;lookup order by order_id&quot;, &quot;list products in category X under $50&quot;. Each distinct query pattern may need its own physical storage layout, because one normalized table cannot serve all of them efficiently at billion-row scale.</p>
-
-          <h4>2. Denormalize for Read Paths</h4>
-          <p >If a feed query joins Users, Posts, and LikeCounts on every page load, precompute and embed like_count and author_name directly into the Post row or a feed-specific table. You pay extra write amplification on each like, but you eliminate a three-table JOIN on every read, which is the classic read-heavy trade-off.</p>
-
-          <h4>3. Composite Keys for Wide-Column Stores</h4>
-          <p >In Cassandra or DynamoDB, the partition key determines which node holds the data, and the sort key orders rows within that partition. Design the composite key to match your query: <strong>(user_id, created_at)</strong> for a per-user timeline, <strong>(category_id, price)</strong> for category-sorted product browse. A query that does not include the partition key needs a full scan or a secondary index (DynamoDB Query requires the partition key, and Cassandra rejects such queries unless you add ALLOW FILTERING), which is a design failure rather than a tuning problem.</p>
-          <CodeBlock language="sql" code={"-- Timeline table: one query, one table\nPRIMARY KEY ((user_id), created_at, post_id)\n-- resolves to:\nSELECT * FROM timeline WHERE user_id = ? ORDER BY created_at DESC LIMIT 20;\n\n-- Separate table for the inverse query (posts by hashtag)\nPRIMARY KEY ((hashtag), created_at, post_id)"} />
-
-          <h4>4. When to Duplicate Data Across Tables</h4>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Different partition keys for the same entity</strong>: Store a user&apos;s posts under <strong>user_id</strong> for their profile and under <strong>hashtag</strong> for search, which means two write paths and zero JOINs at read time.</li>
-            <li><strong>Read replicas of hot fields</strong>: Copy display_name into every comment row so rendering a thread never hits the Users table.</li>
-            <li><strong>Materialized counters</strong>: Maintain a denormalized follower_count column updated asynchronously rather than COUNT(*) on every profile view.</li>
-          </ul>
-          <p >Rule of thumb: duplicate when the read QPS on a JOIN path exceeds what a single node can serve, and the duplicated fields change infrequently or can tolerate brief staleness.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

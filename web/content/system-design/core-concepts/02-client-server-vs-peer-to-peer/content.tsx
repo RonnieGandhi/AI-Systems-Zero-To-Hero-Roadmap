@@ -1,70 +1,35 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Client-Server vs Peer-to-Peer Architecture";
-export const summary = "Choose client-server when you need centralized control and strong consistency. Choose peer-to-peer when bulk distribution cost matters more than a single source of truth.";
+export const summary = "Place authority and bulk transfer independently. Central services fit state that needs governance; peers can carry verified bytes or small-group media when their networks and incentives cooperate.";
 
-const tableDataComparison = [
+const topologyRows = [
   {
-    "dimension": "Control Plane",
-    "client_server": "Strictly Centralized",
-    "peer_to_peer": "Fully Decentralized",
-    "hybrid": "Centralized trackers + P2P data"
+    Topology: "Client-server",
+    State: "A service enforces the authoritative transition",
+    "Dominant cost": "Server capacity and egress grow with delivered work",
+    "Best fit": "Payments, inventory, accounts, moderation, durable APIs",
   },
   {
-    "dimension": "Consistency Model",
-    "client_server": "Strong (Single source of truth)",
-    "peer_to_peer": "Eventual (Gossip anti-entropy)",
-    "hybrid": "Tunable per chunk / operation"
+    Topology: "Tracker-assisted P2P",
+    State: "Central metadata and policy; peer-held content",
+    "Dominant cost": "Discovery, integrity checks, churn, and peer upload",
+    "Best fit": "Large public or distributable files",
   },
   {
-    "dimension": "Network Egress Cost",
-    "client_server": "Linear with traffic volume",
-    "peer_to_peer": "Sub-linear (Peers upload data)",
-    "hybrid": "Control stays fixed while bulk data is shared P2P"
-  }
-];
-
-const tableUsage = [
-  {
-    "system": "WhatsApp Messaging",
-    "architecture": "Client-Server (custom XMPP-derived protocol)",
-    "why": "Message ordering, offline queue, and delivery receipts require centralized relays."
+    Topology: "Full P2P mesh",
+    State: "Every participant exchanges directly with the others",
+    "Dominant cost": "Client upload and connection count grow with participants",
+    "Best fit": "Very small real-time groups",
   },
   {
-    "system": "Stripe Payments API",
-    "architecture": "Client-Server (REST)",
-    "why": "Ledger authority, idempotency keys, and PCI audit trails demand a single trusted origin."
+    Topology: "Server-assisted media",
+    State: "Signaling is central; an SFU routes media without decoding it",
+    "Dominant cost": "Forwarding bandwidth and receiver fan-out",
+    "Best fit": "Interactive group calls",
   },
-  {
-    "system": "BitTorrent Downloads",
-    "architecture": "Hybrid (Tracker-assisted P2P)",
-    "why": "Eliminates server egress costs by letting peer swarms distribute file chunks directly."
-  },
-  {
-    "system": "Windows Update Delivery Optimization",
-    "architecture": "Hybrid (CDN + P2P delivery)",
-    "why": "A central service supplies the update manifest and content hashes while devices can share chunks with nearby peers to cut origin egress on large updates."
-  },
-  {
-    "system": "Zoom Video Calls",
-    "architecture": "Client-Server (SFU-style media routing)",
-    "why": "Central Selective Forwarding Units receive one upstream per participant and forward it to the others without decoding, whereas a full P2P mesh needs every client to upload a separate copy to every other client, which breaks down beyond a handful of participants."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Centralized Client-Server Auditing** (trivial to enforce access controls, compliance rules, and single-source-of-truth states)",
-    "cost": "**Infrastructure Egress Bills** (paying for all data delivery bandwidth, leading to multi-million dollar hosting expenses)"
-  },
-  {
-    "benefit": "**Decentralized Peer Uploads** (nodes absorb the bulk of bandwidth costs, scaling throughput naturally as peer count grows)",
-    "cost": "**Malicious Peer Risks** (peers can inject corrupted chunks, spoof trackers, or leak IP addresses)"
-  }
 ];
 
 export const content: ConceptContent = {
@@ -75,209 +40,112 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Separate the authority path from the byte path",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-3">When an interviewer asks how you&apos;d distribute a large file or handle real-time media, you&apos;re really choosing who owns state and who pays for egress. Client-server and P2P are the two poles, and most production systems land somewhere in between.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">In client-server, clients talk to a central host that owns state. In peer-to-peer, nodes act as equals and exchange data directly without a mandatory master.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Balances centralized governance and consistency against bandwidth cost and resilience when no single coordinator can carry all traffic.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Large media distribution, real-time communication topologies, and centralized API gateways, often as a hybrid that pairs a tracker with a P2P data plane.</p>
-            </div>
-          </div>
+          <p>The useful question is not whether a system is &quot;decentralized.&quot; It is which operations need a trusted decision and which operations merely move data. A file&apos;s manifest, access policy, and content hashes can come from a service while verified pieces travel between peers. A payment cannot make that split: both its command and its balance transition need the ledger&apos;s authority.</p>
+          <p>Centralization is not the same as a single physical server. A client-server control plane can be replicated, partitioned, and deployed in several regions. Peer-to-peer is not automatically fault tolerant either: losing the only seeder for a rare piece stalls that piece regardless of how many unrelated peers remain.</p>
+          <ContentTable headers={["Topology", "State", "Dominant cost", "Best fit"]} rows={topologyRows} />
+          <p>Start client-server for ordinary product APIs. Introduce a peer data path only after measuring origin egress, peer upload, relay fallback, and the security cost. A <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN</Link> often obtains most of the bandwidth benefit without exposing clients to swarm complexity.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. A swarm works only while every piece has supply",
+      icon: "🧩",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We let the workload pick the topology, and we do not default to P2P just because it sounds modern:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">👑 Single Point of Governance</p>
-              <p className="concept-subsection">Client-server fits when you need strong consistency, audit trails, and schema enforcement from one authority.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🌾 Decentralized Swarm Scale</p>
-              <p className="concept-subsection">P2P fits when egress cost dominates and peers can contribute upload bandwidth (large software updates, file swarms).</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">⚖️ Hybrid Coordinator</p>
-              <p className="concept-subsection">Centralize metadata (tracker, DHT bootstrap) for discovery, but move bytes peer-to-peer to avoid origin egress bills.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Pure P2P sounds elegant until you need audit logs, access control, or guaranteed delivery. If the prompt involves payments or user accounts, start with client-server and only add P2P for the data plane if egress cost is the bottleneck.</p>
-          </div>
+          <p>The <Link prefetch={false} href="/system-design/problems/92-p2p-file-transfer-bittorrent" className="content-internal-link">P2P File Transfer</Link> design makes the mechanism concrete. Split a 4 GiB object into 2 MiB pieces: 2,048 verification units. A peer advertises a piece only after checking its hash; corrupt data is discarded and fetched elsewhere. Smaller 16 KiB block requests pipeline transfer inside a piece, but a hash failure still wastes the whole verification unit.</p>
+          <FlowList
+            items={[
+              { title: "Discover.", children: "A tracker returns a compact peer sample quickly. Kademlia DHT lookup and peer exchange keep discovery alive through tracker failures and churn." },
+              { title: "Diversify sources.", children: "Request different blocks from several peers, so one slow uplink does not determine the whole download." },
+              { title: "Protect scarcity.", children: "Rarest-first scheduling obtains pieces held by few peers before those peers disappear. Strict sequential download can leave the swarm missing its tail." },
+              { title: "Reciprocate.", children: "Tit-for-tat gives upload slots to useful peers, while an optimistic slot tests newcomers. Without this, free riders consume capacity they never replenish." },
+            ]}
+          />
+          <p>Tracker cost is often overstated. At 10K peers announcing every 30 minutes, one swarm generates only about <strong>5.6 announces/s</strong>. Flash crowds, many swarms, and availability are stronger reasons to add a DHT than that steady-state request rate.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Discovery is a routing problem, not a broadcast",
+      icon: "🕸️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Topology is not an aesthetic choice. It determines who owns consistency, who pays egress, and how hard failover becomes. We use three lenses to justify our pick:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Designing ultra-high egress networks (e.g. large software update downloads or video chunking) or masterless cluster states.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Massive cloud egress billing charges, server network interface saturations, and single-point-of-failure outages.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Bandwidth scale efficiency, failover partition tolerance, and network-level distribution speed.</p>
-            </div>
-          </div>
+          <p>Kademlia assigns node and content identifiers in the same key space and measures distance with XOR:</p>
+          <Formula>{String.raw`d(x,y)=x\oplus y`}</Formula>
+          <p>A lookup asks a few known nodes closest to the target. Each response supplies peers or closer contacts, so iterations approach the target in <strong>O(log N)</strong> routing steps rather than flooding the network. Stored peer records expire and are refreshed; there is no globally current roster.</p>
+          <p>This is a different use of hashing from <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">consistent hashing</Link>. A cache ring chooses an owner for a key. Kademlia discovers contacts progressively closer to an identifier and tolerates incomplete, eventually consistent answers.</p>
+          <p>Decentralized discovery enlarges the attack surface. Attackers can advertise unreachable peers or crowd routes with Sybil identities. Mix tracker, DHT, and peer-exchange sources, constrain suspicious address concentration, and authenticate the content rather than trusting peer claims. Piece hashes protect integrity only when their metadata is bound to a trusted info hash or obtained in an authenticated manifest.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Group media breaks mesh upload before server relay does",
+      icon: "📹",
       content: (
         <div className="stack-md">
-          <p >Narrate the diagram as two parallel interview paths. <strong>Client-server path:</strong> every request routes through central hosts, which gives easy governance and predictable latency while the origin pays all egress. <strong>P2P path:</strong> a discovery step (a tracker or a DHT) maps peers, then bytes flow on direct links, so origin egress drops but control weakens. <strong>Hybrid path:</strong> centralize metadata and auth while you decentralize the bulk transfer. Say which path your prompt needs before you start drawing boxes.</p>
-          <AsciiDiagram diagram={diagram1} />
+          <p>Real-time media has a different bottleneck from file swarms. Pieces cannot arrive late, and each participant produces a continuous stream. In a full mesh, every sender uploads an independent copy to every other participant:</p>
+          <FormulaList
+            items={[
+              { label: "Sender uplink in a mesh", formula: String.raw`B_{up}=(N-1)\times b` },
+              { label: "Five-person example at 1.5 Mbps per stream", formula: String.raw`B_{up}=4\times1.5=6\ \mathrm{Mbps}` },
+            ]}
+          />
+          <p>Simulcast can raise the actual encoded uplink further. Home connections therefore make mesh unattractive beyond a small group even before CPU and NAT problems are counted.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/83-video-conferencing-zoom" className="content-internal-link">Video Conferencing</Link> design uses a selective forwarding unit (SFU): each client publishes to the server, which forwards encoded packets without decoding and compositing them. Receivers get appropriate quality layers. An MCU can reduce receiver streams by composing one layout, but pays decode/encode CPU and adds latency.</p>
+          <p>The SFU is a centralized media relay, not a contradiction of peer-to-peer design. Use direct peer media for a two-party call when it works; move to an SFU when group size, recording, or network conditions justify it. Its NIC and encryption capacity still need explicit sizing.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. NAT makes the fallback path part of the architecture",
+      icon: "🧱",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Once we pick a topology, we compare dimensions side by side, because interviewers expect us to articulate why client-server or P2P wins for this workload:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li>Client-server, P2P, and hybrid topologies differ on control, consistency, and egress cost:</li>
-          </ul>
-          <ContentTable headers={["Dimension", "Client-Server", "Peer-to-Peer", "Hybrid Topology"]} rows={tableDataComparison} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">If you draw P2P for a payment or booking system, expect pushback. Lead with client-server for the control plane and only add P2P to the data plane when egress cost is the stated bottleneck.</p>
-          </div>
+          <p>Two private addresses cannot simply open arbitrary inbound connections to each other. WebRTC uses ICE to try candidates: local addresses, server-reflexive addresses discovered through STUN, and relay addresses allocated by TURN. Connectivity checks choose a working pair.</p>
+          <p>Symmetric NAT and firewalls that block UDP can defeat direct peer paths. TURN restores connectivity by relaying every media packet, which restores server bandwidth cost too. Relay capacity must be measured and provisioned; it is not a footnote. TURN over TCP or TLS can cross stricter networks but brings ordered retransmission and head-of-line delay back to loss-sensitive media.</p>
+          <p>Native BitTorrent clients have another option: abandon an unreachable pair and use other peers, port mapping, or UDP hole punching. They do not normally relay bulk pieces through TURN. Browser-based WebTorrent does use WebRTC and therefore inherits STUN/TURN behavior.</p>
+          <p>Signaling remains necessary even when media is direct. A service exchanges session descriptions, candidates, authentication, and membership. If signaling later fails, established media can continue while joins and controls stop—an example of separating planes rather than calling the entire product P2P.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Untrusted peers change the correctness contract",
+      icon: "🛡️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Neither topology is free. We state what we gain and what we give up:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>A server-controlled response can rely on service-side authorization and schema validation. Peer-supplied data needs content-level verification and resource limits.</p>
+          <ul className="list-disc pl-5 space-y-2">
+            <li><strong>Poisoning:</strong> verify every piece against authenticated metadata before sharing it. A failed combined-piece hash does not always identify which contributing peer cheated; isolate sources when attribution matters.</li>
+            <li><strong>Hash weakness:</strong> legacy BitTorrent v1 uses SHA-1, which is no longer collision resistant. BitTorrent v2 uses SHA-256 Merkle trees, enabling block-level verification against a tree.</li>
+            <li><strong>Privacy:</strong> direct peers learn network addresses. A relay hides the peer address from the other endpoint but makes the relay a trusted observer of connection metadata.</li>
+            <li><strong>Authorization:</strong> a public content hash is not permission to download. Private distribution still needs expiring credentials, membership checks, and revocation outside the untrusted peer protocol.</li>
+            <li><strong>Resource abuse:</strong> cap connections, queued blocks, metadata size, and announcements. Otherwise a malicious swarm can exhaust memory or turn discovery into an amplifier.</li>
+          </ul>
+          <p>Do not use P2P to evade audit or deletion requirements. If every peer may retain a piece forever, the product cannot honestly promise centrally enforced erasure.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Choose by the expensive invariant",
+      icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">P2P interviews almost always pivot to these failure modes, so we bring them up proactively:</p>
-          <div >
-            <span className="font-bold text-accent">🧱 NAT Traversal (STUN/TURN)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Home routers and symmetric NATs block inbound connections, so two peers often cannot open a direct socket.</p>
-            <p ><strong>Mitigation:</strong> Use STUN to discover public endpoints, and fall back to TURN relay servers when direct paths fail. The share of connections that need a relay varies by network mix, but it is large enough that you must budget for TURN bandwidth.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">☠️ Leech Starvation</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> If downloaders never upload, the swarm runs out of seeds and new downloads stall.</p>
-            <p ><strong>Mitigation:</strong> Incentivize reciprocity. BitTorrent&apos;s tit-for-tat strategy throttles peers that refuse to upload.</p>
-          </div>
+          <p>Keep commands, balances, bookings, and moderation decisions on an authoritative service. That service can scale through ordinary <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">replication and failover</Link>; peer replication does not remove the need to arbitrate conflicting writes.</p>
+          <p>Consider peer transfer when all of these hold: the payload is large and repeatedly consumed, recipients can upload, integrity can be verified end to end, churn is tolerable, and fallback bandwidth is affordable. Rarest-first and reciprocity matter as much as the network topology.</p>
+          <p>Choose an SFU instead of mesh for interactive groups, and choose a CDN instead of P2P when recipients are mostly passive viewers. For large audiences that can tolerate seconds of delay, segmented HTTP through a CDN is usually simpler than maintaining a low-latency media session per viewer.</p>
+          <p>The resulting architecture is often deliberately mixed: central authentication and manifests, a CDN or web seed as reliable supply, peer exchange as an optimization, and a durable service for account state. The invariant decides what must remain centralized; the economics decide what may leave it.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Production systems rarely pick pure topologies. These examples show how real teams blend control with bandwidth economics:</p>
-          <ContentTable headers={["System", "Topology Selection", "Architectural Rationale"]} rows={tableUsage} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">We default to client-server unless the prompt has a clear signal for decentralization. Use these checklists to decide:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Stay Client-Server When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You need a single source of truth, such as ledgers, inventory counts, booking seats, or auth sessions where conflicting writes are catastrophic.</li>
-              <li>Compliance, audit trails, or access control must be enforced centrally, as in payments, healthcare records, and enterprise SaaS.</li>
-              <li>Payloads are small and egress cost is manageable, so most mobile APIs and CRUD backends never justify P2P complexity.</li>
-              <li>Clients cannot reliably reach each other because of symmetric NAT or mobile networks, and TURN relay costs would erase the P2P savings anyway.</li>
-              <li>Strong ordering or exactly-once semantics matter more than bandwidth savings, as in chat, notifications, and collaborative editing.</li>
-            </ul>
-          </div>
-
-          <div className="concept-subsection">
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Peer-to-Peer When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You are designing massive bulk distribution networks (e.g., distributing 100 GB game updates to 10M concurrent users).</li>
-              <li>You require masterless partition tolerance where any node crash must not block remaining operations.</li>
-              <li>Origin egress is the dominant cost and peers can contribute upload bandwidth without compromising integrity checks at a central tracker.</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Topology choices connect to discovery, caching, and key routing, so these are the threads to follow when the interviewer pushes deeper. The decentralized membership used in P2P swarms is exactly what the <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link> provides when there is no central registry to track who is alive. When you want to keep a central origin but still need global read scale, <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link> gives you centralized edge caching without a full P2P data plane. And the stable key placement that lets a DHT or a distributed cache ring survive node churn is the job of <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Decentralized Discovery via DHT (Kademlia)</h3>
-          <p >To remove the centralized tracker, P2P networks use a <strong>Distributed Hash Table (DHT)</strong> such as Kademlia:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Both peers and file hashes are mapped to a shared 160-bit integer key space.</li>
-            <li>Distance between keys is calculated using the XOR metric: d(x,y) = x ⊕ y.</li>
-            <li>Peers store routing tables containing contacts to neighbors at varying XOR distances.</li>
-            <li>To find a file chunk, peers query neighbors closer and closer to the file's hash in O(log N) hops.</li>
-          </ol>
-          <p >This enables file lookup without a central registry, at the cost of more complex routing and weaker governance than client-server.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

@@ -69,7 +69,7 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="system-design" activeSlug={slug} />}>
       <section className="stack-lg" >
         <div className="stack-sm">
-          <p className="eyebrow">Core Concept</p>
+          <p className="eyebrow">Design Primitive</p>
           <h1 className="!mb-0">{concept.title}</h1>
           <p className="muted">{concept.summary}</p>
           <div className="flex flex-wrap items-center gap-4 mt-3">

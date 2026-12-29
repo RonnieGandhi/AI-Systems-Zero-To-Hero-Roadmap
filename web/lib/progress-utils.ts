@@ -106,46 +106,30 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
 }
 
 /**
- * Gets the active user-selected depth level from localStorage ("entry" | "senior" | "staff").
+ * Read old seniority preferences and new reading-intent preferences safely.
+ * Existing stored metrics keep their original variants and weights.
  */
 export function getActivePreferredDepth(): string | undefined {
-  if (typeof window !== "undefined") {
-    const saved = localStorage.getItem("preferred-depth");
-    if (saved === "staff" || saved === "senior" || saved === "entry") {
-      return saved;
-    }
-  }
+  if (typeof window === "undefined") return undefined;
+  const saved = localStorage.getItem("preferred-depth");
+  if (saved === "staff") return "deep-dive";
+  if (saved === "entry" || saved === "senior") return "interview";
+  if (saved === "interview" || saved === "deep-dive") return saved;
   return undefined;
 }
 
-/**
- * Maps problem difficulty, targetLevel, and user preferred-depth to standard leaderboard variant ("entry" | "senior" | "staff") and weight multiplier.
- * Active user-selected preferred-depth ("staff", "senior", "entry") takes top priority.
- */
+/** Progress still distinguishes the effort of a concise read from the full deep dive. */
 export function resolveVariantLevel(
   difficulty?: string | number,
   targetLevel?: string,
-  preferredDepth?: string
-): {
-  variant: "entry" | "senior" | "staff";
-  weight: number;
-} {
-  const activePref = preferredDepth || getActivePreferredDepth();
-  if (activePref === "staff" || activePref === "senior" || activePref === "entry") {
-    const weight = activePref === "staff" ? 2.0 : activePref === "senior" ? 1.5 : 1.0;
-    return { variant: activePref as "entry" | "senior" | "staff", weight };
-  }
-
-  const level = targetLevel?.toLowerCase();
-  const diff = String(difficulty || "").toLowerCase();
-
-  if (level === "staff" || diff === "hard" || (typeof difficulty === "number" && difficulty >= 4)) {
-    return { variant: "staff", weight: 2.0 };
-  }
-  if (level === "senior" || diff === "medium" || (typeof difficulty === "number" && difficulty === 3)) {
-    return { variant: "senior", weight: 1.5 };
-  }
-  return { variant: "entry", weight: 1.0 };
+  preferredDepth?: string,
+): { variant: "interview" | "deep-dive"; weight: number } {
+  const preference = preferredDepth === "staff" ? "deep-dive" : preferredDepth === "entry" || preferredDepth === "senior" ? "interview" : preferredDepth;
+  const active = preference || getActivePreferredDepth();
+  if (active === "deep-dive") return { variant: "deep-dive", weight: 2.0 };
+  if (active === "interview") return { variant: "interview", weight: 1.0 };
+  // Unselected readers receive the primary Interview experience.
+  return { variant: "interview", weight: 1.0 };
 }
 
 /**
@@ -382,7 +366,7 @@ export function mergeProgressMaps(
       merged[key] = {
         completedAt: combinedCompletedAt,
         timeSpentSeconds: maxTimeSpent,
-        variant: metricB.variant || metricA.variant || "entry",
+        variant: metricB.variant || metricA.variant || "interview",
         weightApplied: Math.max(metricA.weightApplied || 1, metricB.weightApplied || 1),
         depthTier: metricB.depthTier || metricA.depthTier,
         weightedTimeSpentSeconds: Math.max(

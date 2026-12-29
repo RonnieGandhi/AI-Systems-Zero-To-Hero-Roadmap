@@ -1,46 +1,31 @@
 "use client";
 
-import React from "react";
 import { useDepth } from "./depth-context";
+import type { ContentView } from "@/content/content-types";
+
+const options: Array<{ value: ContentView; label: string; description: string }> = [
+  { value: "interview", label: "Interview", description: "The complete 45-minute answer" },
+  { value: "deep-dive", label: "Engineering Deep Dive", description: "Every implementation, trade-off, and operational detail" },
+];
 
 export function DepthToggle() {
-  const { depth, setDepth } = useDepth();
+  const { view, setView } = useDepth();
 
   return (
-    <div className="flex items-center gap-6 border-b border-[var(--line)] mb-1">
-      <span className="text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wider hidden sm:inline-block">Level Expected:</span>
-      <div className="flex gap-4">
+    <div className="content-view-switcher" role="tablist" aria-label="Choose how much engineering detail to read">
+      {options.map((option) => (
         <button
-          onClick={() => setDepth("entry")}
-          className={`py-2 px-1 text-sm font-medium transition-colors border-b-2 ${
-            depth === "entry"
-              ? "border-[var(--primary)] text-[var(--primary)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--line)]"
-          }`}
+          key={option.value}
+          type="button"
+          role="tab"
+          aria-selected={view === option.value}
+          className={`content-view-option${view === option.value ? " content-view-option-active" : ""}`}
+          onClick={() => setView(option.value)}
         >
-          Entry Level
+          <span className="content-view-label">{option.label}</span>
+          <span className="content-view-description">{option.description}</span>
         </button>
-        <button
-          onClick={() => setDepth("senior")}
-          className={`py-2 px-1 text-sm font-medium transition-colors border-b-2 ${
-            depth === "senior"
-              ? "border-[var(--primary)] text-[var(--primary)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--line)]"
-          }`}
-        >
-          Senior Level
-        </button>
-        <button
-          onClick={() => setDepth("staff")}
-          className={`py-2 px-1 text-sm font-medium transition-colors border-b-2 ${
-            depth === "staff"
-              ? "border-[var(--primary)] text-[var(--primary)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--line)]"
-          }`}
-        >
-          Staff Level
-        </button>
-      </div>
+      ))}
     </div>
   );
 }

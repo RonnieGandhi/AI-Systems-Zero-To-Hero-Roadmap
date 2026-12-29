@@ -1,43 +1,40 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
+import type { ContentView } from "@/content/content-types";
 
-export type DepthLevel = "entry" | "senior" | "staff";
-
-interface DepthContextType {
-  depth: DepthLevel;
-  setDepth: (level: DepthLevel) => void;
+interface ViewContextValue {
+  view: ContentView;
+  setView: (view: ContentView) => void;
 }
 
-const DepthContext = createContext<DepthContextType | undefined>(undefined);
+const ViewContext = createContext<ViewContextValue | undefined>(undefined);
+
+/** Old seniority preferences describe reading intent, not a new content level. */
+export function normalizeContentView(value: string | null): ContentView {
+  return value === "staff" || value === "deep-dive" ? "deep-dive" : "interview";
+}
 
 export function DepthProvider({ children }: { children: React.ReactNode }) {
-  const [depth, setDepth] = useState<DepthLevel>("entry");
+  const [view, setView] = useState<ContentView>("interview");
 
-  // Optional: Persist depth in localStorage so preference is saved across pages
   useEffect(() => {
-    const saved = localStorage.getItem("preferred-depth");
-    if (saved === "senior" || saved === "staff" || saved === "entry") {
-      setDepth(saved as DepthLevel);
-    }
+    const frame = requestAnimationFrame(() => {
+      setView(normalizeContentView(localStorage.getItem("preferred-depth")));
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
-  const handleSetDepth = (level: DepthLevel) => {
-    setDepth(level);
-    localStorage.setItem("preferred-depth", level);
+  const selectView = (next: ContentView) => {
+    setView(next);
+    localStorage.setItem("preferred-depth", next);
   };
 
-  return (
-    <DepthContext.Provider value={{ depth, setDepth: handleSetDepth }}>
-      {children}
-    </DepthContext.Provider>
-  );
+  return <ViewContext.Provider value={{ view, setView: selectView }}>{children}</ViewContext.Provider>;
 }
 
 export function useDepth() {
-  const context = useContext(DepthContext);
-  if (context === undefined) {
-    throw new Error("useDepth must be used within a DepthProvider");
-  }
+  const context = useContext(ViewContext);
+  if (!context) throw new Error("useDepth must be used within a DepthProvider");
   return context;
 }

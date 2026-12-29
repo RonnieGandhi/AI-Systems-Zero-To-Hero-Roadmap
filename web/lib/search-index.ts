@@ -1,4 +1,4 @@
-export type SearchContentType = "hld-problem" | "core-concept" | "lld-problem" | "design-pattern" | "sheet";
+export type SearchContentType = "hld-problem" | "core-concept" | "technologies" | "playbooks" | "lld-problem" | "design-pattern" | "sheet";
 
 export type SearchDocument = {
   id: string;

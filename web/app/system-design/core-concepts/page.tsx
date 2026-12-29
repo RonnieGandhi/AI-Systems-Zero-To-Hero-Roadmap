@@ -5,9 +5,9 @@ import { StructuredData } from "@/components/structured-data";
 import { getAllCoreConcepts } from "@/lib/content";
 
 export const metadata: Metadata = {
-  title: "Core Concepts – System Design Foundations",
+  title: "Design Primitives – System Design Foundations",
   description:
-    "42 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, API contracts, idempotency, vector embeddings, interview patterns, and more.",
+    "The mechanisms behind our system design decisions: state, traffic, coordination, storage, retrieval, and correctness, explained through concrete engineering examples.",
   alternates: {
     canonical: "https://thedesignround.com/system-design/core-concepts",
   },
@@ -19,7 +19,7 @@ export default function SystemDesignCoreConceptsPage() {
   const collectionSchema = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
-    "name": "Core Concepts – System Design Foundations",
+    "name": "Design Primitives – System Design Foundations",
     "url": "https://thedesignround.com/system-design/core-concepts"
   };
 
@@ -52,8 +52,14 @@ export default function SystemDesignCoreConceptsPage() {
     <SiteShell>
       <StructuredData data={collectionSchema} />
       <StructuredData data={breadcrumbSchema} />
+      <header className="stack-sm curriculum-primitives-intro">
+        <p className="eyebrow">Design Primitives</p>
+        <h1>Understand the mechanism before choosing the box</h1>
+        <p className="lead">These are the core concepts behind our playbooks and applied designs. Start with the decision you need to make, then follow the mechanism into a real problem.</p>
+      </header>
       <CoreConceptExplorer
         concepts={concepts}
+        subtitle="Design Primitives"
         hrefBase="/system-design/core-concepts"
       />
     </SiteShell>

@@ -94,8 +94,34 @@ export interface LldDepth {
   probes: SeniorProbe[];
 }
 
+export type ContentView = "interview" | "deep-dive";
+
+export interface ProblemVersionContent {
+  sections: Section[];
+  quickCard?: QuickCard;
+}
+
+export type CurriculumKind = "concepts" | "technologies" | "playbooks";
+
+export interface CurriculumLink {
+  slug: string;
+  title: string;
+  /** The specific design decision this guide helps the reader make. */
+  reason: string;
+}
+
+export interface CurriculumMapping {
+  concepts: CurriculumLink[];
+  technologies: CurriculumLink[];
+  playbooks: CurriculumLink[];
+  furtherReading?: CurriculumLink[];
+}
+
 export interface ProblemContent {
   slug: string;
+  /** Independently authored Interview answer and the untouched full article. */
+  versions?: Record<ContentView, ProblemVersionContent>;
+  curriculum?: CurriculumMapping;
   quickCard?: QuickCard;
   lldDepth?: LldDepth;
   variantOf?: VariantOf;
@@ -184,23 +210,28 @@ export interface GraphNode {
   id: string;
   label: string;
   type: "service" | "storage" | "client" | "cache" | "queue" | "lb" | "gateway" | "cdb" | "analytics" | "other";
+  /** What this box actually does in the preferred design. */
+  responsibility: string;
   sublabel?: string;
-  x?: number;
-  y?: number;
+  /** Column and row in the authored logical layout. */
+  column: number;
+  row: number;
+  group?: string;
 }
 
 export interface GraphEdge {
   id: string;
   source: string;
   target: string;
-  label?: string;
+  label: string;
   style?: "solid" | "dashed" | "dotted";
 }
 
 export interface GraphDefinition {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  title?: string;
+  title: string;
+  description: string;
 }
 
 export interface ProblemGraph {

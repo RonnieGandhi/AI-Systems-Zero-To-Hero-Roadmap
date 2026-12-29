@@ -55,7 +55,7 @@ export interface Sheet {
 export interface ArticleProgressMetrics {
   completedAt: number;
   timeSpentSeconds: number;
-  variant?: "entry" | "senior" | "staff" | "base" | string;
+  variant?: "entry" | "senior" | "staff" | "interview" | "deep-dive" | "base" | string;
   weightApplied?: number;
   depthTier?: "speed" | "solid" | "deep";
   weightedTimeSpentSeconds?: number;

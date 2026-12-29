@@ -1,48 +1,36 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Scaling 0 to 1M Users";
-export const summary = "Scaling is a staged roadmap: separate app from database, add caching and replicas, go stateless behind a load balancer, then shard only when measured write or storage limits force it.";
+export const summary = "Scale the resource that measurement shows is saturating. Move state out of application instances, protect the primary database, and partition only with a concrete write, storage, or recovery limit.";
 
-const tableDataTiers = [
+const triggerRows = [
   {
-    "stage": "Level 1: Single Node Monolith",
-    "users": "0 to 1,000 Users",
-    "focus": "Simplicity, rapid feature validation, low cost.",
-    "infra": "App and Database share a single server container (e.g. AWS EC2 instance)."
+    Evidence: "App CPU or worker pool saturates; data and sessions are external",
+    Change: "Add stateless application instances behind a load balancer",
+    "New liability": "Connection pools, deploy coordination, and shared dependency load",
   },
   {
-    "stage": "Level 2: Multi-Tier Cache",
-    "users": "1,000 to 100,000 Users",
-    "focus": "Offload read query pressures from primary database.",
-    "infra": "Dedicated application server + standalone DB instance + Redis cache + DB secondary replicas."
+    Evidence: "Repeated indexed reads dominate; working set fits available cache",
+    Change: "Cache hot results and bound miss admission",
+    "New liability": "Staleness, invalidation, eviction, and cold-start misses",
   },
   {
-    "stage": "Level 3: Horizontal LB Scale",
-    "users": "100,000 to 500,000 Users",
-    "focus": "Eliminate server bottlenecks, support failover survivability.",
-    "infra": "Stateless app server pool behind Load Balancer (L7) + Anycast DNS + CDN edge caching."
+    Evidence: "Reads remain expensive after query/index work",
+    Change: "Add read replicas for lag-tolerant queries",
+    "New liability": "Replication lag and write replay on every replica",
   },
   {
-    "stage": "Level 4: Database Sharding",
-    "users": "500,000 to 1M+ Users (only if measured limits demand it)",
-    "focus": "Scale database storage capacity and write throughput once one primary is provably the limit.",
-    "infra": "Microservices division + Kafka queue decoupling + horizontally sharded database clusters."
-  }
-];
-
-const tableTradeoffs = [
-  {
-    "benefit": "**Stateless Server Scaling** (stateless instances let you scale application servers horizontally in minutes or less behind LBs)",
-    "cost": "**Database Bottleneck Pressures** (databases are stateful, so scaling write capacity requires complex partition sharding)"
+    Evidence: "Payload bandwidth or long jobs dominate request latency",
+    Change: "Use object storage/CDN and durable asynchronous workers",
+    "New liability": "Progress tracking, retries, backlogs, and partial completion",
   },
   {
-    "benefit": "**Microservices Decoupling** (independent teams deploy isolated boundaries dynamically, boosting velocity)",
-    "cost": "**Distributed Operational Complexity** (managing distributed transactions, tracing, network latency, and RPC errors)"
-  }
+    Evidence: "Primary write I/O, lock contention, storage, or recovery exceeds its budget",
+    Change: "Partition a documented access path",
+    "New liability": "Routing, hot keys, cross-partition operations, and rebalancing",
+  },
 ];
 
 export const content: ConceptContent = {
@@ -53,197 +41,103 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Growth is a sequence of resource limits",
+      icon: "📏",
       content: (
         <div className="stack-md">
-          <p className="mb-3">When an interviewer asks &quot;how would this scale to a million users?&quot; they want a staged roadmap, not a Kubernetes cluster on slide one. We add complexity only when a measured bottleneck forces our hand.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">The path from a single server to a distributed setup: separate tiers, cache reads, scale stateless app servers, then partition writes when one node is not enough.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Add capacity only when a measured bottleneck appears, not because the problem mentions millions of users.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Scaffolding high-level design structures, justifying scalability, and proving architecture maturity.</p>
-            </div>
-          </div>
+          <p>A user count is a poor deployment plan. A read-heavy million-user link service and a million-user chat system have opposite bottlenecks. Use <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">estimation</Link> to derive peak operations, concurrent work, payload flow, and stored bytes; use production metrics to find which resource exhausts first.</p>
+          <p>The goal is not to reach a prescribed &quot;scaled architecture.&quot; Every added layer should remove a measured constraint without violating a correctness invariant. If a single relational primary already meets the write SLO with recovery headroom, sharding is an operational regression.</p>
+          <ContentTable headers={["Evidence", "Change", "New liability"]} rows={triggerRows} />
+          <p>The order is deliberately not tied to user bands. Vertical sizing, a better index, or removing an N+1 query may be the cheapest next move at any stage. Horizontal scale is what remains when the work cannot be made cheaper enough.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Make application instances replaceable",
+      icon: "📦",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We scale in stages, solving one bottleneck before adding the next layer of complexity:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">📦 Separate App & DB</p>
-              <p className="concept-subsection">First step of scaling: move the database off the application server to its own dedicated node with optimized disk I/O.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🧱 Go Stateless First</p>
-              <p className="concept-subsection">Store user sessions inside Redis rather than server memory. This lets you boot up/kill application nodes dynamically behind a load balancer.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔪 Shard the Writes</p>
-              <p className="concept-subsection">Caches and read replicas scale reads a long way, but scaling high-volume writes eventually requires sharding primary tables across nodes.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Do not jump directly to microservices and sharding because the prompt says &quot;1M users.&quot; Scale in stages, identify each bottleneck, and validate the need to split databases with back-of-the-envelope math.</p>
-          </div>
+          <p>Separate the database from the application host so CPU, memory, disk I/O, patching, and failure domains can be managed independently. Then remove instance-local request state: local session files, in-memory user registries, and durable job records prevent arbitrary routing and clean replacement.</p>
+          <p>A stateless request handler can read a session from shared storage or validate a token, perform the operation, and return. Any healthy instance can take the next request. Autoscaling, rolling deploys, and node failure then change capacity rather than user identity.</p>
+          <ul className="list-disc pl-5 space-y-2">
+            <li><strong>Server-side sessions</strong> can be revoked and rotated centrally, but every validation may hit shared state. Cache carefully and define behavior when that state is unavailable.</li>
+            <li><strong>Signed tokens</strong> avoid a session lookup, but revocation, key rotation, token size, and stale authorization become explicit problems.</li>
+            <li><strong>WebSockets are intentionally stateful.</strong> Isolate them in a gateway tier with a session registry and resumable history; do not pretend every connection can migrate freely.</li>
+            <li><strong>Local caches are disposable optimization.</strong> They cannot own the only copy of a write or a job acknowledgment.</li>
+          </ul>
+          <p>The <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Chat</Link> architecture keeps business services stateless while gateways own sockets. This is more accurate than calling the entire system stateless.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Buy read capacity in the cheapest correct place",
+      icon: "📚",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Scaling interviews test whether we add complexity on purpose or by reflex. We justify each layer with a measured bottleneck, using three lenses:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Interviewers want a staged roadmap, not a jump to microservices and sharding on day one.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Premature optimization, wasting operational budgets on unused clusters, and system collapses due to unshielded database hotspots.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Operational budget economy, infrastructure simplicity, developer velocity, and system resilience.</p>
-            </div>
-          </div>
+          <p>First inspect the query. An unindexed predicate, a large <code>SELECT *</code>, or one query per feed item will defeat added hardware. <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing</Link> reduces work for every subsequent read path.</p>
+          <p>Next distinguish repeated hot reads from unique scans. URL mappings and session records have reusable working sets; an analytics table scan usually does not. A cache helps only when hits avoid enough authoritative reads to repay its memory and consistency cost. <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching</Link> must also bound a miss storm during expiry or node loss.</p>
+          <p>Read replicas scale queries that tolerate lag. They do not scale writes: the primary originates every mutation, and each replica replays it. After a write, reading your own update from a lagging replica can return old state. Route such reads to the primary, use a consistency token, or wait for the required replica position.</p>
+          <p>Static assets and shareable media move to a <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN</Link>. That reduces both origin requests and physical distance. Private or rapidly changing responses need a deliberate cache key and expiry policy, not a blanket rule.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. The primary becomes the serialization point",
+      icon: "🗄️",
       content: (
         <div className="stack-md">
-          <p >Levels 3 and 4 are scaling stages, not a required final architecture. <strong>Step 1 (separate tiers):</strong> pull the database off the app server so CPU and disk I/O do not fight. <strong>Step 2 (cache hot reads):</strong> Redis shields the primary from repeat queries. <strong>Step 3 (go stateless):</strong> sessions live in Redis or a JWT so any app node can serve any user. <strong>Step 4 (horizontal app pool):</strong> an L7 load balancer distributes across identical stateless instances. <strong>Step 5 (CDN edge):</strong> static and cacheable API responses terminate close to users. <strong>Step 6 (shard writes):</strong> reach for this only when back-of-the-envelope math proves single-primary limits are exceeded.</p>
-          <AsciiDiagram diagram={diagram1} />
+          <p>Application servers scale by adding processes. The primary scales by doing more serialized work: constraint checks, lock ordering, WAL writes, replication, checkpoints, and reads that require current state. Adding application instances can accelerate its collapse by opening more connections and issuing more concurrent writes.</p>
+          <p>Use this simple capacity check, then validate with benchmarks:</p>
+          <Formula>{String.raw`N=\left\lceil\frac{\text{peak demand}}{\text{measured capacity per instance}\times u}\right\rceil`}</Formula>
+          <p>Here <code>u</code> is target utilization, not an arbitrary safety tax. If ten instances at 70% just meet peak, losing two leaves eight at 87.5% for the same demand (10 x 70% / 8). Size for the failure scenario as well as the normal one.</p>
+          <p>Before partitioning, reduce primary work: fix queries, pool and cap connections, batch writes, move reports elsewhere, and make retries idempotent. For a burst that may complete later, a durable queue can smooth arrival rate. It cannot rescue insufficient mean throughput:</p>
+          <FormulaList
+            items={[{ label: "Backlog growth", formula: String.raw`\Delta Q=(\lambda_{arrival}-\mu_{service})\times t` }]}
+          />
+          <p>If arrivals remain above service capacity, the backlog is unbounded. Add workers or shed work; a larger queue only delays rejection and increases recovery time.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Large payloads and slow work leave the request tier",
+      icon: "🚚",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We tie each growth stage to a user band and a bottleneck, and the table is our interview roadmap rather than a day-one blueprint:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li>Each scaling stage adds one layer of complexity, so match infrastructure to measured bottlenecks rather than user-count labels alone. The user bands below are rough teaching guides, not thresholds. A well-indexed single primary with replicas and a cache often serves millions of users when the workload is read-heavy, so the real trigger for each stage is a measured limit in CPU, disk I/O, connections, or write QPS:</li>
-          </ul>
-          <ContentTable headers={["Stage", "User Scale", "Core Focus", "Architecture Details"]} rows={tableDataTiers} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say out loud: "I would validate with back-of-envelope math before sharding." That one line separates candidates who scale on user-count labels from those who scale on measured QPS.</p>
-          </div>
+          <p>Scaling a web application is not only adding web servers. In <Link prefetch={false} href="/system-design/problems/15-video-streaming-platform" className="content-internal-link">Video Streaming</Link>, the API issues upload credentials and updates metadata; clients transfer media directly to object storage. Transcoding runs on workers and playback uses a CDN. Proxying every byte through the API would consume NIC, memory, and request time without improving authority.</p>
+          <p>A job scheduler or transcoding pipeline needs a different correctness contract from a web request. Persist the job before acknowledging it, expose status, make worker completion idempotent, and expire or renew leases so a dead worker does not strand the job. Queue depth is a signal; oldest-job age is usually closer to the user experience.</p>
+          <p>Asynchrony moves latency rather than deleting it. The user gets an early accepted response, then waits for workers. Failure states must be visible and retryable, and downstream side effects need deduplication. See <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues</Link> and the repository&apos;s <Link prefetch={false} href="/system-design/problems/60-video-transcoding-pipeline" className="content-internal-link">Video Transcoding Pipeline</Link>.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Partition a workload, not a user milestone",
+      icon: "🔪",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Horizontal scaling is not free. We name what we buy and what we pay:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>Sharding becomes justified when one primary cannot meet a requirement after cheaper fixes: sustained write I/O, dataset size, lock contention, memory, backup time, or recovery time. Start with a key that keeps the hottest transaction and query inside one partition. <code>account_id</code> suits per-account history; it does not automatically make transfers between two accounts a local transaction.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link> illustrates why the last step is expensive. A single PostgreSQL transaction can atomically post entries and update balances. Once accounts are on different shards, a transfer needs local self-balanced postings through suspense accounts, retries, and reconciliation. Moving money is no longer one ACID operation.</p>
+          <p><Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding</Link> also creates hot-key and rebalancing problems. A celebrity or merchant can saturate a partition even with uniform key counts. Measure request weight, not just rows per shard, and keep rebalancing bandwidth below the live-traffic budget.</p>
+          <p>Prefer managed partitioning or a database designed for the target access pattern when it meets the invariants. Application-owned shards, distributed joins, and cross-shard uniqueness are a substantial engineering product, not a diagram label.</p>
         </div>
-      )
+      ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Split services at operational boundaries",
+      icon: "🧱",
       content: (
         <div className="stack-md">
-          <p className="mb-2">These are the walls candidates hit when they skip stages, so we call them out before the interviewer does:</p>
-          <div >
-            <span className="font-bold text-accent">🐌 The Statefulness Scaling Wall</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Storing user session data (or local caching files) directly inside application server disk/memory forces sticky routing rules. If a server dies, active users lose their state immediately.</p>
-            <p ><strong>Mitigation:</strong> Enforce total app statelessness by extracting session storage to an external memory tier (Redis) or utilizing JWT tokens.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🐢 Primary Database Write Exhaustion</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Read replicas scale read queries well (with some replication lag), but every write must still go to the single primary database instance and be replayed on each replica, eventually exhausting disk I/O.</p>
-            <p ><strong>Mitigation:</strong> Introduce write-decoupling buffers (e.g. Kafka or SQS queues) or partition primary databases horizontally via sharding keys.</p>
-          </div>
+          <p>Microservices do not follow automatically from more users. Split when a component needs independent scaling, isolation, ownership, deployment, or a different data/consistency model. Media workers, notification delivery, and ledger posting have clear reasons to differ. Splitting every entity into a service mostly adds RPCs.</p>
+          <p>Each new boundary replaces a local call with a timeout, partial failure, schema version, and retry policy. Multi-row transactions may become sagas; simple queries may become fan-out and assembly. Those are acceptable costs when the boundary solves a real constraint, not a rite of passage.</p>
+          <p>During growth, verify three things after each change: the bottleneck actually moved, the previous tier did not become the new unbounded dependency, and degradation is controlled. Autoscaling reacts more slowly than a flash crowd, and adding capacity to one tier can overload the next.</p>
+          <p>A sound evolution can end with stateless APIs, isolated stateful gateways, a protected primary with read scaling, object storage/CDN for bytes, durable workers for slow jobs, and a small number of deliberately partitioned stores. It can also end much earlier. The evidence, not the title &quot;1M users,&quot; decides.</p>
         </div>
-      )
+      ),
     },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">The diagram below is an illustrative Level 4 decomposition, not a prescription to microservice everything on day one. We use it to show we know what microservices look like. The user bands in the scaling matrix are order-of-magnitude guides, so always reconcile them against your back-of-the-envelope QPS math before splitting services:</p>
-          <AsciiDiagram diagram={diagram2} />
-        </div>
-      )
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for progressive scaling when the interviewer wants a roadmap, not a single snapshot:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Think Progressive Scaling When:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>The evaluator requests a comprehensive roadmap showing how your whiteboard design handles future user metrics leaps.</li>
-              <li>You are designing web-based transactional systems with rapid business growth expectations.</li>
-              <li>You must prove why horizontal scaling is mathematically superior to expensive high-tier hardware nodes (vertical scaling).</li>
-            </ul>
-          </div>
-        </div>
-      )
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Each scaling stage leans on caching, indexing, and partitioning, so these concepts are the natural next deep dives. Before you ever shard, <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link> is what offloads the hot reads that would otherwise overwhelm the primary. <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link> raises the throughput ceiling of a single node so you delay partitioning as long as possible. And once writes or disk genuinely exceed one primary, <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link> is how you split the data horizontally.</p>
-        </div>
-      )
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>The Shared-Nothing Architecture</h3>
-          <p >To scale horizontally to 1M+ active users, production systems embrace the <strong>Shared-Nothing (SN) Architecture</strong>. In this model:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Stateless app servers operate fully independently, maintaining zero shared execution locks or file handles.</li>
-            <li>Request context is passed inside cookies or transient header tokens (JWT).</li>
-            <li>Any active node can process any user request. If node A crashes, the load balancer steers packets to node B without session losses.</li>
-          </ol>
-          <p >This decouples the system's execution bounds completely, turning server capacity into an elastic utility.</p>
-        </div>
-      )
-    }
-  ]
+  ],
 };

@@ -134,13 +134,13 @@ export function PreambleContent({
 }
 
 export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
-  const { depth } = useDepth();
+  const { view } = useDepth();
 
   const seniorProbes = probes.filter((p) => p.level !== "staff");
   const staffProbes = probes.filter((p) => p.level === "staff");
 
   const visibleSenior = seniorProbes;
-  const visibleStaff = depth === "staff" ? staffProbes : [];
+  const visibleStaff = view === "deep-dive" ? staffProbes : [];
 
   if (visibleSenior.length === 0 && visibleStaff.length === 0) return null;
 
@@ -240,8 +240,8 @@ export function OperationalContent({
   costDrivers?: string[];
   multiRegion?: string;
 }) {
-  const { depth } = useDepth();
-  const showStaff = depth === "staff";
+  const { view } = useDepth();
+  const showStaff = view === "deep-dive";
 
   return (
     <div className="stack-md">

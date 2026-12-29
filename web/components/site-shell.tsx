@@ -44,7 +44,12 @@ const HLD_SHEETS: readonly SwitcherItem[] = [
   },
 ] as const;
 
-const SYSTEM_MENU = [...HLD_SHEETS] as const;
+const CURRICULUM_MENU: readonly SwitcherItem[] = [
+  { key: "primitives", label: "Design Primitives", href: "/system-design/core-concepts", description: "Mechanisms and correctness boundaries behind the designs." },
+  { key: "technologies", label: "Technology Field Guides", href: "/system-design/technologies", description: "Choose tools by workload, guarantees, and operating limits." },
+  { key: "playbooks", label: "Design Playbooks", href: "/system-design/playbooks", description: "Reusable decisions derived from our problem catalog." },
+] as const;
+const SYSTEM_MENU = [...CURRICULUM_MENU, ...HLD_SHEETS] as const;
 
 const MACO_SHEETS: readonly SwitcherItem[] = [
   {
@@ -89,7 +94,7 @@ function getSelectedHldSheet(pathname: string): (typeof HLD_SHEETS)[number] {
 }
 
 function isSystemDesignPath(pathname: string): boolean {
-  return ["/system-design/problems", "/system-design/sheets", "/tags", "/system-design/core-concepts"].some((prefix) =>
+  return ["/system-design/problems", "/system-design/sheets", "/tags", "/system-design/core-concepts", "/system-design/technologies", "/system-design/playbooks"].some((prefix) =>
     pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 }
@@ -316,16 +321,23 @@ export function SiteShell({
     currentPath.startsWith("/system-design/core-concepts/");
   const selectedHldSheet = getSelectedHldSheet(currentPath);
   const leaderboardActive = currentPath === "/leaderboard";
-  const sheetActive = !coreActive;
-  const sectionDescription = coreActive
-    ? "Build foundational distributed-systems concepts before deep dives."
-    : selectedHldSheet.description;
+  const curriculumActive = coreActive || currentPath.startsWith("/system-design/technologies") || currentPath.startsWith("/system-design/playbooks");
+  const sheetActive = !curriculumActive;
+  const sectionDescription = currentPath.startsWith("/system-design/technologies")
+    ? "Technology Field Guides: responsibilities, guarantees, limits, and alternatives."
+    : currentPath.startsWith("/system-design/playbooks")
+      ? "Design Playbooks: recurring engineering decisions from our problem catalog."
+      : coreActive
+        ? "Design Primitives: the mechanisms and correctness boundaries behind the designs."
+        : selectedHldSheet.description;
 
   const isSystemDesignListPage =
     currentPath.startsWith("/system-design/sheets/") ||
     currentPath.startsWith("/sheets/") ||
     currentPath === "/system-design/core-concepts" ||
-    currentPath === "/core-concepts";
+    currentPath === "/core-concepts" ||
+    currentPath.startsWith("/system-design/technologies") ||
+    currentPath.startsWith("/system-design/playbooks");
 
   const isMachineCodingListPage =
     currentPath.startsWith("/machine-coding/sheets/") ||
@@ -788,7 +800,7 @@ export function SiteShell({
                 leftItems={SYSTEM_MENU}
                 selectedLeftItem={selectedHldSheet}
                 leftActive={sheetActive}
-                rightLabel="Core Concepts"
+                rightLabel="Design Primitives"
                 rightHref="/system-design/core-concepts"
                 rightActive={coreActive}
                 description={sectionDescription}

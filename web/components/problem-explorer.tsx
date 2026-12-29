@@ -8,7 +8,7 @@ import { ViewModeToggle } from "@/components/explorer/view-mode-toggle";
 import { ProgressPanel } from "@/components/explorer/progress-panel";
 import { useResetProgress } from "@/components/explorer/use-reset-progress";
 import type { CategoryKey, Problem } from "@/lib/types";
-import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
+import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent, getActivePreferredDepth } from "@/lib/progress-utils";
 import { showReadingDepthToast } from "@/components/reading-depth-toast";
 
 type ExplorerProps = {
@@ -231,6 +231,7 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
         estimatedReadTimeMinutes: estReadTime,
         difficulty: prob?.difficulty,
         targetLevel: prob?.targetLevel,
+        preferredDepth: getActivePreferredDepth(),
         isCompleted: true,
       });
       next[problemId] = metric;

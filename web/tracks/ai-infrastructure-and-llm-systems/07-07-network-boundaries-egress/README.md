@@ -201,7 +201,7 @@ Create a local cluster with a plugin that enforces NetworkPolicy, then deploy st
 - [Model access control, identity and authorisation](../07-04-model-access-control/README.md)
 - [GPU interconnects: PCIe, NVLink, InfiniBand and RDMA](../02-08-gpu-interconnects/README.md)
 - [Disaggregated prefill and decode architectures](../03-08-disaggregated-prefill-decode/README.md)
-- [File-system, process and network permissions](../../applied-ai-and-agent-engineering/05-08-permissions-model/README.md)
+- [Filesystem, network and credential scoping with resource quotas](../../applied-ai-and-agent-engineering/08-04-resource-scoping-quotas/README.md)
 
 ## Further reading
 

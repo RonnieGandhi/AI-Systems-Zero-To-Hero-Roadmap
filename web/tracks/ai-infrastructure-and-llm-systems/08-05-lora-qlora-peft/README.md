@@ -177,7 +177,7 @@ Apply `LoRALinear` to a small model on a toy task.
 - [Numerical formats and quantisation: FP32, BF16, FP16, FP8, INT8 and INT4](../01-05-numerical-formats-quantisation/README.md)
 - [Multi-model serving, GPU sharing and consolidation](../05-05-multi-model-serving/README.md)
 - [Model registry, artefact management, versioning and rollout strategies](../05-03-model-registry-rollouts/README.md)
-- [Small language models and task-specific model selection](../../applied-ai-and-agent-engineering/01-08-small-language-models/README.md)
+- [Choosing a model per task: small models, reasoning models and capability floors](../../applied-ai-and-agent-engineering/01-06-model-selection-per-task/README.md)
 
 ## Further reading
 

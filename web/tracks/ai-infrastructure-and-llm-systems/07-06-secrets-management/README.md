@@ -16,7 +16,7 @@ Keep configuration and secrets apart. Configuration is versioned, reviewed and r
 
 ### Where an AI platform needs credentials
 
-Artefact and model downloads, dataset and checkpoint storage, vector databases, third-party model APIs, TLS private keys, the signing keys for internal identity and the tool credentials used by agents. Agent tool credentials need their own policy layer, covered in the Applied AI notes on [tool security](../../applied-ai-and-agent-engineering/06-06-tool-security-policy/README.md).
+Artefact and model downloads, dataset and checkpoint storage, vector databases, third-party model APIs, TLS private keys, the signing keys for internal identity and the tool credentials used by agents. Agent tool credentials need their own policy layer, covered in the Applied AI notes on [tool security](../../applied-ai-and-agent-engineering/08-06-tool-security-policy/README.md).
 
 ### Prefer workload identity
 

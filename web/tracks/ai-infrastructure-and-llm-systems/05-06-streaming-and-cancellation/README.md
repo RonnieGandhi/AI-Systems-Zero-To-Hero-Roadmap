@@ -88,7 +88,7 @@ The engine step loop must never block on one client's socket. Give each request 
 
 ### Retries and resumption
 
-A reconnecting client cannot resume a generation unless someone kept the output. Either hold a short-lived replay buffer keyed by request id, or have the client start again and accept that the new answer may differ. Retried requests should carry an idempotency key, so a server that records it can attach them to work still running or kept instead of starting a second copy. Tokens produced before a cancellation still belong in usage records. Application-level side effects are covered in [retries, timeouts and recovery](../../applied-ai-and-agent-engineering/07-04-retries-timeouts-recovery/README.md).
+A reconnecting client cannot resume a generation unless someone kept the output. Either hold a short-lived replay buffer keyed by request id, or have the client start again and accept that the new answer may differ. Retried requests should carry an idempotency key, so a server that records it can attach them to work still running or kept instead of starting a second copy. Tokens produced before a cancellation still belong in usage records. Application-level side effects are covered in [retries, timeouts and recovery](../../applied-ai-and-agent-engineering/09-04-deadlines-retries-degraded-modes/README.md).
 
 ## Worked example
 

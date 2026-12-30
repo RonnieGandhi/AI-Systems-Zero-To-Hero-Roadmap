@@ -156,7 +156,7 @@ Build a small gateway with two tenants, one shared base model stub and one adapt
 - [Network boundaries, private connectivity and egress controls](../07-07-network-boundaries-egress/README.md)
 - [Secrets management and secure configuration delivery](../07-06-secrets-management/README.md)
 - [Model registry, artefact management, versioning and rollout strategies](../05-03-model-registry-rollouts/README.md)
-- [Enterprise agent identity, governance and lifecycle management](../../applied-ai-and-agent-engineering/08-07-agent-identity-governance/README.md)
+- [Governing many agents: inventory, ownership, data handling and retirement](../../applied-ai-and-agent-engineering/10-02-agent-fleet-governance/README.md)
 
 ## Further reading
 

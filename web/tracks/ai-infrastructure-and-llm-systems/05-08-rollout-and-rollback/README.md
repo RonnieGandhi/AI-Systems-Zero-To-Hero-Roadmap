@@ -17,7 +17,7 @@ A release changes a contract, not just a file. Four kinds of compatibility can b
 | Input | Context limit, tokenizer, chat template, modalities | Render golden requests to token ids and diff |
 | Parameters | Sampling defaults, stop sequences, unsupported options | Contract tests per parameter |
 | Output | Tool-call syntax, JSON mode, finish reasons, typical length | Parse outputs with real client parsers |
-| Behaviour | Accuracy, refusals, language, style | [Evaluation suite](../../applied-ai-and-agent-engineering/06-07-regression-testing/README.md) |
+| Behaviour | Accuracy, refusals, language, style | [Evaluation suite](../../applied-ai-and-agent-engineering/02-05-regression-gates/README.md) |
 | State | Stored transcripts, cached prefixes, adapters, embeddings | Replay old sessions on the new release |
 | Infrastructure | GPU memory, runtime version, compiled engines | Load and load-test on target hardware |
 
@@ -139,8 +139,8 @@ Write a rollout controller over two fake pools that emit metrics.
 - [Model registry, artefact management, versioning and rollout strategies](../05-03-model-registry-rollouts/README.md)
 - [Model-serving architecture: control plane and data plane](../05-01-serving-control-and-data-plane/README.md)
 - [SLOs for latency, availability and throughput](../06-09-slos/README.md)
-- [Regression testing across prompts, models and application versions](../../applied-ai-and-agent-engineering/06-07-regression-testing/README.md)
-- [Release management, experimentation and continuous evaluation](../../applied-ai-and-agent-engineering/07-09-release-and-continuous-eval/README.md)
+- [Regression gates for prompt, model, tool and retrieval changes](../../applied-ai-and-agent-engineering/02-05-regression-gates/README.md)
+- [Shipping changes: shadow runs, canaries, online evaluation and model migrations](../../applied-ai-and-agent-engineering/09-09-release-and-continuous-eval/README.md)
 
 ## Further reading
 

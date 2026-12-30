@@ -44,6 +44,7 @@ export function TrackExplorer({ track, topics }: { track: TrackMeta; topics: rea
   const notes = useLocalStorageMap<StringMap>(notesKey);
 
   const chapterTitles = new Map(topics.map((topic) => [topic.chapter, topic.chapterTitle]));
+  const chapterPurposes = new Map(topics.map((topic) => [topic.chapter, topic.chapterPurpose]));
   const needle = query.trim().toLowerCase();
   const filtered = topics.filter((topic) => {
     if (chapter !== "all" && topic.chapter !== Number(chapter)) return false;
@@ -71,7 +72,7 @@ export function TrackExplorer({ track, topics }: { track: TrackMeta; topics: rea
       next[topic.slug] = { ...metric, completedAt: 0, timeSpentSeconds };
     } else {
       const estimate = topic.readTime || 10;
-      const { level, weight } = getTrackXpWeight(topic.chapter);
+      const { level, weight } = getTrackXpWeight(track.key, topic.chapter);
       const metric = createProgressMetric({
         timeSpentSeconds,
         estimatedReadTimeMinutes: estimate,
@@ -288,6 +289,9 @@ export function TrackExplorer({ track, topics }: { track: TrackMeta; topics: rea
                     <p className="muted">{done}/{group.items.length} completed</p>
                   </div>
                 </header>
+                {chapterPurposes.get(group.number) ? (
+                  <p className="muted">{chapterPurposes.get(group.number)}</p>
+                ) : null}
                 <div className={isCollapsed ? "group-content group-collapsed" : "group-content"}>
                   <div className="progress-track">
                     <span className="progress-fill" style={{ width: `${Math.round((done / group.items.length) * 100)}%` }} />

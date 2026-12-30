@@ -89,7 +89,7 @@ Each replica has its own cache. With random load balancing, a prefix is recomput
 
 ### Prompt layout
 
-The hit ends at the first differing token. Put stable content first and variable content last. A timestamp, request id or user name at the top of a system prompt reduces the hit rate to nothing. Serialising tool schemas with an unstable key order ends the match wherever the order first differs. Application-side patterns are covered in [caching strategies](../../applied-ai-and-agent-engineering/07-02-caching-strategies/README.md).
+The hit ends at the first differing token. Put stable content first and variable content last. A timestamp, request id or user name at the top of a system prompt reduces the hit rate to nothing. Serialising tool schemas with an unstable key order ends the match wherever the order first differs. Application-side patterns are covered in [context assembly](../../applied-ai-and-agent-engineering/06-01-context-assembly/README.md).
 
 ### Isolation
 
@@ -157,7 +157,7 @@ Enable it when requests really share beginnings. For unique prompts it adds hash
 - [KV cache lifecycle, eviction, offloading and capacity planning](../03-05-kv-cache-lifecycle/README.md)
 - [Request routing, model selection and workload-aware dispatch](../05-04-request-routing/README.md)
 - [Multi-tenant GPU architecture and noisy-neighbour controls](../07-01-multi-tenant-gpu/README.md)
-- [Prompt, response and semantic caching strategies](../../applied-ai-and-agent-engineering/07-02-caching-strategies/README.md)
+- [Context assembly: priority, ordering, provenance and cache-friendly layout](../../applied-ai-and-agent-engineering/06-01-context-assembly/README.md)
 
 ## Further reading
 

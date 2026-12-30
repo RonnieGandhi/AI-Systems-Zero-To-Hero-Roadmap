@@ -69,7 +69,7 @@ flowchart TB
     P --> G["General availability"]
 ```
 
-Quality gates should compare against the reference model slice by slice. Designing those evaluations is covered in [evaluation design](../../applied-ai-and-agent-engineering/06-01-evaluation-design/README.md).
+Quality gates should compare against the reference model slice by slice. Designing those evaluations is covered in [evaluation design](../../applied-ai-and-agent-engineering/02-01-evaluation-design/README.md).
 
 ## Worked example
 
@@ -155,7 +155,7 @@ Choose the widest format that meets your memory and latency targets. Each step n
 - [Model dimensions, parameter counts and memory requirements](../01-04-model-size-and-memory/README.md)
 - [GPU memory accounting](../01-06-gpu-memory-accounting/README.md)
 - [LoRA, QLoRA and parameter-efficient fine-tuning](../08-05-lora-qlora-peft/README.md)
-- [Evaluation design: task success, quality, latency and cost](../../applied-ai-and-agent-engineering/06-01-evaluation-design/README.md)
+- [Task success as checkable outcomes with quality, latency and cost budgets](../../applied-ai-and-agent-engineering/02-01-evaluation-design/README.md)
 
 ## Further reading
 

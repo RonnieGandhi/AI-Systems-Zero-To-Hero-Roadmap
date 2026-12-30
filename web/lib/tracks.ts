@@ -11,6 +11,8 @@ export type TrackMeta = {
   href: string;
   /** From the track's roadmap file. */
   completionStandard: string;
+  /** The last chapter composes the others and carries the highest XP weight. */
+  capstoneChapter: number;
 };
 
 export type TrackTopic = {
@@ -18,6 +20,7 @@ export type TrackTopic = {
   title: string;
   chapter: number;
   chapterTitle: string;
+  chapterPurpose?: string;
   /** Module notes, relative to web/. */
   file: string;
   hasNotes: boolean;
@@ -35,6 +38,7 @@ export const TRACKS: readonly TrackMeta[] = [
     description:
       "GPU computing, distributed inference, serving, orchestration, reliability, security and training infrastructure.",
     href: "/ai-infra",
+    capstoneChapter: 8,
     completionStandard:
       "A topic is complete when you can explain its internal mechanics, draw the architecture, implement or reproduce a meaningful example, quantify relevant trade-offs, and describe its failure modes and operational considerations.",
   },
@@ -43,8 +47,9 @@ export const TRACKS: readonly TrackMeta[] = [
     name: "Applied AI",
     title: "Applied AI & Agent Engineering",
     description:
-      "LLM applications, retrieval, tools, agents, memory, evaluation, safety and production agentic platforms.",
+      "Model contracts, evaluation, knowledge infrastructure, agent execution, context and memory, containment, production operations and agentic platforms.",
     href: "/applied-ai",
+    capstoneChapter: 10,
     completionStandard:
       "A topic is complete when you can explain the underlying model behaviour, design the application architecture, implement a working prototype, evaluate it with meaningful tests, and reason about its reliability, security, cost and scaling limits.",
   },
@@ -67,9 +72,9 @@ export const TRACK_STORAGE_KEYS: string[] = TRACKS.flatMap((track) =>
 export type TrackXpWeight = { level: "entry" | "senior" | "staff"; weight: number };
 
 /** XP weight of a topic on the same scale as problems: fundamentals 1x, core 1.5x, capstone chapter 2x. */
-export function getTrackXpWeight(chapter: number): TrackXpWeight {
+export function getTrackXpWeight(key: TrackKey, chapter: number): TrackXpWeight {
   if (chapter === 1) return { level: "entry", weight: 1 };
-  if (chapter >= 8) return { level: "staff", weight: 2 };
+  if (chapter >= getTrack(key).capstoneChapter) return { level: "staff", weight: 2 };
   return { level: "senior", weight: 1.5 };
 }
 

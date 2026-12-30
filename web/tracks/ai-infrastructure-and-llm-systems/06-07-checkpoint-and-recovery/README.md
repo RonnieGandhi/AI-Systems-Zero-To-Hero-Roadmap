@@ -145,7 +145,7 @@ Train a tiny model on a CPU with a fixed seed, single process.
 - [Distributed training fundamentals and execution lifecycle](../08-01-distributed-training-fundamentals/README.md)
 - [Gang scheduling and coordinated multi-GPU placement](../04-04-gang-scheduling/README.md)
 - [GPU faults, node failures and fault isolation](../06-05-gpu-faults-isolation/README.md)
-- [Long-running tasks: checkpoints, resume and durable state](../../applied-ai-and-agent-engineering/03-05-checkpoints-durable-state/README.md)
+- [Checkpoints, replay and resume across process restarts](../../applied-ai-and-agent-engineering/05-04-checkpoints-durable-state/README.md)
 
 ## Further reading
 

@@ -71,7 +71,7 @@ stateDiagram-v2
     Deprecated --> Revoked: security or licence problem
 ```
 
-Gates should be automatic and recorded: the bundle loads on the target hardware, fits the memory plan, passes the [evaluation suite](../../applied-ai-and-agent-engineering/06-07-regression-testing/README.md), has a reviewed licence and has a valid signature. `Revoked` differs from `Deprecated`. A revoked release must not start again, even as a rollback target, so the check belongs in the loader as well as in the deployment tool.
+Gates should be automatic and recorded: the bundle loads on the target hardware, fits the memory plan, passes the [evaluation suite](../../applied-ai-and-agent-engineering/02-05-regression-gates/README.md), has a reviewed licence and has a valid signature. `Revoked` differs from `Deprecated`. A revoked release must not start again, even as a rollback target, so the check belongs in the loader as well as in the deployment tool.
 
 ### Getting bytes to GPUs
 
@@ -153,7 +153,7 @@ Build a registry from a directory and two JSON files.
 - [Model-serving architecture: control plane and data plane](../05-01-serving-control-and-data-plane/README.md)
 - [Distributed model loading, placement and checkpoint handling](../02-09-distributed-model-loading/README.md)
 - [Model access control, identity and authorisation](../07-04-model-access-control/README.md)
-- [Release management, experimentation and continuous evaluation](../../applied-ai-and-agent-engineering/07-09-release-and-continuous-eval/README.md)
+- [Shipping changes: shadow runs, canaries, online evaluation and model migrations](../../applied-ai-and-agent-engineering/09-09-release-and-continuous-eval/README.md)
 
 ## Further reading
 

@@ -12,7 +12,7 @@ Routing is two decisions. **Model selection** decides which pool may serve a req
 
 ### Selecting the pool
 
-Most platforms route on an explicit model or alias, then apply policy: is this tenant allowed, does the context fit, does the pool support the requested adapter, modality or structured output mode. Choosing a model from the content of the task is an application concern with its own quality risks, covered in [model selection and routing](../../applied-ai-and-agent-engineering/07-06-model-routing/README.md). The infrastructure job is to execute that decision and report which model served it.
+Most platforms route on an explicit model or alias, then apply policy: is this tenant allowed, does the context fit, does the pool support the requested adapter, modality or structured output mode. Choosing a model from the content of the task is an application concern with its own quality risks, covered in [model selection and routing](../../applied-ai-and-agent-engineering/09-06-model-routing/README.md). The infrastructure job is to execute that decision and report which model served it.
 
 ### Estimating the work
 

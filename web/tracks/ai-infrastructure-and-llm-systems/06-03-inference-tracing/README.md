@@ -149,7 +149,7 @@ Build a fake engine in two processes: an API that accepts requests and a step lo
 - [Kernel profiling and compute or memory bottleneck analysis](../06-02-kernel-profiling/README.md)
 - [Anatomy of an inference engine and request execution lifecycle](../03-01-inference-engine-anatomy/README.md)
 - [Streaming responses, cancellation and client disconnect handling](../05-06-streaming-and-cancellation/README.md)
-- [Agent and LLM observability: traces, spans and execution timelines](../../applied-ai-and-agent-engineering/07-01-agent-observability/README.md)
+- [Tracing one run end to end across model calls, tools and agents](../../applied-ai-and-agent-engineering/09-01-agent-observability/README.md)
 
 ## Further reading
 

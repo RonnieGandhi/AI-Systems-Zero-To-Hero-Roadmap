@@ -19,7 +19,7 @@ GPU access cuts across these layers. To use the device, the workload needs a pat
 - **User training and fine-tuning jobs** are arbitrary code by design.
 - **Dependencies and base images** run with whatever access your service has.
 
-Prompts are not code, but a tool-using agent can turn them into commands. The Applied AI notes on [sandboxed execution](../../applied-ai-and-agent-engineering/05-07-sandboxed-execution/README.md) cover that path.
+Prompts are not code, but a tool-using agent can turn them into commands. The Applied AI notes on [sandboxed execution](../../applied-ai-and-agent-engineering/08-03-sandboxed-execution/README.md) cover that path.
 
 ```mermaid
 flowchart TB
@@ -178,7 +178,7 @@ Run the payload above in a local cluster twice, once in a default pod and once i
 - [Secrets management and secure configuration delivery](../07-06-secrets-management/README.md)
 - [Network boundaries, private connectivity and egress controls](../07-07-network-boundaries-egress/README.md)
 - [Kubernetes GPU scheduling, device plugins and resource discovery](../04-02-kubernetes-gpu-scheduling/README.md)
-- [Sandboxed execution and isolated development environments](../../applied-ai-and-agent-engineering/05-07-sandboxed-execution/README.md)
+- [Sandboxed execution: process, container and microVM isolation](../../applied-ai-and-agent-engineering/08-03-sandboxed-execution/README.md)
 
 ## Further reading
 

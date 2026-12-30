@@ -178,7 +178,7 @@ Write a small exporter around the NVML snippet, or a fake NVML if you have no GP
 - [Token-, request-, queue- and model-level metrics](../06-04-serving-metrics/README.md)
 - [GPU faults, node failures and fault isolation](../06-05-gpu-faults-isolation/README.md)
 - [Kubernetes GPU scheduling, device plugins and resource discovery](../04-02-kubernetes-gpu-scheduling/README.md)
-- [Agent and LLM observability: traces, spans and execution timelines](../../applied-ai-and-agent-engineering/07-01-agent-observability/README.md)
+- [Tracing one run end to end across model calls, tools and agents](../../applied-ai-and-agent-engineering/09-01-agent-observability/README.md)
 
 ## Further reading
 

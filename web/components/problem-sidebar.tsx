@@ -63,7 +63,7 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
       category: `${topic.chapter}. ${topic.chapterTitle}`,
       type: round,
       readTime: topic.readTime,
-      xpWeight: getTrackXpWeight(topic.chapter),
+      xpWeight: getTrackXpWeight(round, topic.chapter),
     }));
   } else if (round === "machine-coding") {
     const all = getAllMachineCodingProblems();

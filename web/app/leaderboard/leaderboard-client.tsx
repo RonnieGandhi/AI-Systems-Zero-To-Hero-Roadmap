@@ -103,7 +103,7 @@ export function LeaderboardClient({ allTimeUsers, weeklyUsers }: LeaderboardClie
               <li><strong>What Counts:</strong> XP is earned from System Design and Machine Coding problems and AI stack topics (not core concepts or design patterns).</li>
               <li><strong>Time & Depth:</strong> You earn ~10 XP per minute of active reading, capped at 30 minutes per problem (minimum 15 XP per solved problem).</li>
               <li><strong>Difficulty Multipliers:</strong> Medium problems give 1.5x XP. Hard/Staff problems give 2.0x XP.</li>
-              <li><strong>AI Stack Topics:</strong> Chapter 1 gives 1.0x XP, chapters 2 to 7 give 1.5x and chapter 8 gives 2.0x.</li>
+              <li><strong>AI Stack Topics:</strong> The first chapter of each track gives 1.0x XP, the last gives 2.0x and the rest give 1.5x.</li>
             </ul>
           </div>
         )}

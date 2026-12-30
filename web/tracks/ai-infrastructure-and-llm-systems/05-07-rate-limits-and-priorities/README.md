@@ -147,7 +147,7 @@ Put a limiter and two class queues in front of a fake engine whose service time 
 - [Tenant quotas, scheduling fairness and resource governance](../07-02-tenant-quotas-fairness/README.md)
 - [Request routing, model selection and workload-aware dispatch](../05-04-request-routing/README.md)
 - [SLOs for latency, availability and throughput](../06-09-slos/README.md)
-- [Rate limiting, concurrency control and provider fallbacks](../../applied-ai-and-agent-engineering/07-05-rate-limiting-fallbacks/README.md)
+- [Admission control, rate limits and provider fallback](../../applied-ai-and-agent-engineering/09-05-rate-limiting-fallbacks/README.md)
 
 ## Further reading
 

@@ -31,6 +31,7 @@ function toLeaderboardUser(user: {
       badge: stats.badge,
       sysDesignSolved: stats.sysDesignSolved,
       mcSolved: stats.mcSolved,
+      aiSolved: stats.aiInfraSolved + stats.appliedAiSolved,
     },
   };
 }

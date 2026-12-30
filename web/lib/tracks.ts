@@ -64,6 +64,15 @@ export const TRACK_STORAGE_KEYS: string[] = TRACKS.flatMap((track) =>
   ["progress", "starred", "notes"].map((kind) => `${track.key}-${kind}`),
 );
 
+export type TrackXpWeight = { level: "entry" | "senior" | "staff"; weight: number };
+
+/** XP weight of a topic on the same scale as problems: fundamentals 1x, core 1.5x, capstone chapter 2x. */
+export function getTrackXpWeight(chapter: number): TrackXpWeight {
+  if (chapter === 1) return { level: "entry", weight: 1 };
+  if (chapter >= 8) return { level: "staff", weight: 2 };
+  return { level: "senior", weight: 1.5 };
+}
+
 export function getTrack(key: TrackKey): TrackMeta {
   return TRACKS.find((track) => track.key === key)!;
 }

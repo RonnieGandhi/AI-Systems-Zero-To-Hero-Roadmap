@@ -6,7 +6,7 @@ import { useLocalStorageMap, saveMap, emitLocalStorageUpdate, type BooleanMap } 
 import { useArticleTimer } from "@/components/use-article-timer";
 import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
 import { showReadingDepthToast } from "@/components/reading-depth-toast";
-import { getTrack, isTrackKey, type TrackKey } from "@/lib/tracks";
+import { getTrack, isTrackKey, type TrackKey, type TrackXpWeight } from "@/lib/tracks";
 
 export type SidebarProblem = {
   id: string;
@@ -17,6 +17,8 @@ export type SidebarProblem = {
   difficulty?: "easy" | "medium" | "hard" | number;
   targetLevel?: "senior" | "staff";
   readTime?: number;
+  /** Set for AI stack topics, whose XP weight comes from the topic and not the reader's depth setting. */
+  xpWeight?: TrackXpWeight;
 };
 
 function formatCategory(cat: string) {
@@ -180,6 +182,8 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         estimatedReadTimeMinutes: prob.readTime || 15,
         difficulty: prob.difficulty,
         targetLevel: prob.targetLevel,
+        preferredDepth: prob.xpWeight?.level,
+        customWeight: prob.xpWeight?.weight,
         isCompleted: true,
       });
       newMap[id] = metric;
@@ -189,7 +193,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         badge: depthInfo.badge,
         label: depthInfo.label,
         description: depthInfo.description,
-        xp: !prob.type || prob.type === "problem" ? depthInfo.xp : 0,
+        xp: !prob.type || prob.type === "problem" || prob.xpWeight ? depthInfo.xp : 0,
         timeSpentSeconds: totalTimeSpent,
         variant: metric.variant,
         weightApplied: metric.weightApplied,

@@ -21,7 +21,7 @@ import {
   isProgressCompleted,
 } from "@/lib/progress-utils";
 import type { ProgressMap } from "@/lib/types";
-import { TRACK_SERIES_NAME, type TrackMeta, type TrackTopic } from "@/lib/tracks";
+import { getTrackXpWeight, TRACK_SERIES_NAME, type TrackMeta, type TrackTopic } from "@/lib/tracks";
 
 type StatusFilter = "all" | "todo" | "completed" | "starred";
 
@@ -71,14 +71,20 @@ export function TrackExplorer({ track, topics }: { track: TrackMeta; topics: rea
       next[topic.slug] = { ...metric, completedAt: 0, timeSpentSeconds };
     } else {
       const estimate = topic.readTime || 10;
-      const metric = createProgressMetric({ timeSpentSeconds, estimatedReadTimeMinutes: estimate });
+      const { level, weight } = getTrackXpWeight(topic.chapter);
+      const metric = createProgressMetric({
+        timeSpentSeconds,
+        estimatedReadTimeMinutes: estimate,
+        preferredDepth: level,
+        customWeight: weight,
+      });
       next[topic.slug] = metric;
       const depth = calculateReadingDepthTier(timeSpentSeconds, estimate);
       showReadingDepthToast({
         badge: depth.badge,
         label: depth.label,
         description: depth.description,
-        xp: 0,
+        xp: depth.xp,
         timeSpentSeconds,
         variant: metric.variant,
         weightApplied: metric.weightApplied,

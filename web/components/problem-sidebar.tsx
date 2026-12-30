@@ -3,7 +3,7 @@ import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCo
 import { ProblemSidebarClient, type SidebarProblem, type SidebarSheet } from "./problem-sidebar-client";
 import { coreConceptCategory } from "@/lib/core-concept-categories";
 import { getTrackTopics } from "@/lib/track-content";
-import { getTrack, isTrackKey, TRACKS, type TrackKey } from "@/lib/tracks";
+import { getTrack, getTrackXpWeight, isTrackKey, TRACKS, type TrackKey } from "@/lib/tracks";
 
 interface ProblemSidebarProps {
   round: "system-design" | "machine-coding" | TrackKey;
@@ -66,6 +66,7 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
           category: `${topic.chapter}. ${topic.chapterTitle}`,
           type: track.key,
           readTime: topic.readTime,
+          xpWeight: getTrackXpWeight(topic.chapter),
         })),
       );
     }

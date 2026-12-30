@@ -61,11 +61,12 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
 
   const seenIds = new Set<string>();
 
-  const processCategory = (progressMap: any, countXp: boolean) => {
+  // idNamespace keeps a new category's ids from colliding with ids already counted in another one.
+  const processCategory = (progressMap: any, countXp: boolean, idNamespace = "") => {
     let solvedCount = 0;
     Object.entries(progressMap).forEach(([id, val]: [string, any]) => {
-      if (isProgressCompleted(val) && !seenIds.has(id)) {
-        seenIds.add(id);
+      if (isProgressCompleted(val) && !seenIds.has(idNamespace + id)) {
+        seenIds.add(idNamespace + id);
         solvedCount++;
         if (!countXp) return;
 
@@ -89,8 +90,8 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
   const mcSolved = processCategory(mcProgress, true);
   const coreSolved = processCategory(coreProgress, false);
   const patternsSolved = processCategory(mcPatternsProgress, false);
-  const aiInfraSolved = processCategory(aiInfraProgress, false);
-  const appliedAiSolved = processCategory(appliedAiProgress, false);
+  const aiInfraSolved = processCategory(aiInfraProgress, true, "ai-infra:");
+  const appliedAiSolved = processCategory(appliedAiProgress, true, "applied-ai:");
 
   const totalSolved = sysDesignSolved + mcSolved + coreSolved + patternsSolved + aiInfraSolved + appliedAiSolved;
   const tierInfo = calculateUserTier({ totalSolved, sysDesignSolved, mcSolved });

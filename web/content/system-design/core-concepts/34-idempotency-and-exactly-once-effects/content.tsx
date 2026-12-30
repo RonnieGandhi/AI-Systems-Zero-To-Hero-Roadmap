@@ -1,75 +1,22 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Idempotency & Exactly-Once Effects";
-export const summary = "Networks retry and brokers redeliver. Idempotency keys, dedup stores, and idempotent handlers turn at-least-once delivery into safe, effectively-once side effects, which is the foundation of payments, sagas, and reliable event publishing.";
+export const summary = "Exactly-once delivery is not the general solution to retries. Make each logical command durable, atomic at its authority, and replayable to the same outcome across clients, workers, workflows, and external providers.";
 
-const tableDeliveryGuarantees = [
-  {
-    guarantee: "At-most-once",
-    mechanic: "Fire-and-forget, with no retry on failure",
-    tradeoff: "Messages or requests may be lost, which is acceptable for metrics but not money",
-  },
-  {
-    guarantee: "At-least-once",
-    mechanic: "Retry until ACK, so the consumer may see duplicates",
-    tradeoff: "No loss, but handlers must be idempotent or deduped",
-  },
-  {
-    guarantee: "Exactly-once (effect)",
-    mechanic: "At-least-once transport plus an idempotent sink or transactional commit",
-    tradeoff: "Achievable for side effects, though true end-to-end EOS is expensive",
-  },
+const guaranteeRows = [
+  { layer: "At-most-once delivery", promise: "Do not retry. An attempt may be lost", cost: "Appropriate only where loss is acceptable, such as some telemetry", notCovered: "No assurance that an accepted effect occurred" },
+  { layer: "At-least-once delivery", promise: "Retry until acknowledged, so duplicates are possible", cost: "Handlers and downstream effects need deduplication or naturally idempotent writes", notCovered: "The broker cannot deduplicate an external payment or email" },
+  { layer: "Transactional stream processing", promise: "Atomically commit selected stream inputs, outputs, and offsets within supported boundaries", cost: "Transactional storage/protocol, fencing, and operational complexity", notCovered: "Arbitrary databases and HTTP calls are outside that atomic commit" },
+  { layer: "Effectively-once business effect", promise: "Repeated attempts converge on one accepted logical outcome", cost: "Stable identity, durable outcome, atomic state transition, and recovery for ambiguous attempts", notCovered: "It does not mean the handler ran only once" },
 ];
 
-const tableDedupStores = [
-  {
-    store: "Redis SETNX + TTL",
-    lookup: "O(1) in-memory",
-    best: "Short-lived API idempotency (24h payment keys)",
-  },
-  {
-    store: "DB unique index on idempotency_key",
-    lookup: "Durable, queryable audit trail",
-    best: "Ledger-grade dedup with compliance retention",
-  },
-  {
-    store: "Bloom filter (probabilistic)",
-    lookup: "Fixed memory, with false positives only",
-    best: "High-volume stream dedup where a rare false positive (a new event wrongly skipped as a duplicate) is tolerable",
-  },
-];
-
-const tableTradeoffs = [
-  {
-    benefit: "**Safe retries** (clients, gateways, and brokers can replay without double-charging or double-booking)",
-    cost: "**Storage overhead** (every mutating endpoint needs a dedup record with a TTL or compaction policy)",
-  },
-  {
-    benefit: "**Simpler distributed design** (accept at-least-once delivery instead of chasing impossible global 2PC)",
-    cost: "**Handler discipline** (every side effect such as a DB write, charge, or email must be designed idempotent from day one)",
-  },
-];
-
-const tableUsage = [
-  {
-    system: "Stripe / Payment APIs",
-    pattern: "Idempotency-Key header on POST",
-    rationale: "Mobile clients retry on timeout, and the gateway returns a cached charge response for duplicate keys within a 24h window.",
-  },
-  {
-    system: "Kafka consumer pipelines",
-    pattern: "Upsert by primary key with an offset checkpoint",
-    rationale: "Consumer redelivery after a crash replays events, and INSERT ON CONFLICT or SET by doc_id makes reprocessing safe.",
-  },
-  {
-    system: "Temporal / workflow engines",
-    pattern: "Activity idempotency key = hash(workflow_id, activity_id), stable across retry attempts",
-    rationale: "Activities run at-least-once, and downstream APIs receive the same deterministic key on every retry so a replay returns the cached result. Including the attempt number would make each retry look like a new request.",
-  },
+const storeRows = [
+  { mechanism: "Database unique key + business transaction", strength: "Durable deduplication and result can commit atomically with the authoritative state", limit: "Requires one transaction boundary. Index grows until retention/compaction removes old operations" },
+  { mechanism: "Conditional upsert or full-state PUT", strength: "Naturally replayable when the same desired state and resource identity are supplied", limit: "Not equivalent for increment, append, charge, or other non-commutative effects" },
+  { mechanism: "Redis atomic claim/result cache", strength: "Fast concurrency control and duplicate-response lookup for short retry windows", limit: "TTL, eviction, restart, and asynchronous failover can lose the only record, not a ledger" },
+  { mechanism: "Provider idempotency + reconciliation", strength: "The external system deduplicates its side effect and can answer status queries", limit: "Key scope/retention are provider-specific. Local state still needs a recoverable unknown outcome" },
 ];
 
 export const content: ConceptContent = {
@@ -80,273 +27,111 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Duplicate attempts are unavoidable, but duplicate effects are optional",
+      icon: "🔁",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Networks retry, so your API will see duplicate requests. We design for at-least-once delivery and make handlers idempotent so duplicates produce the same effect as one call.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">A design property where executing the same operation multiple times produces the same outcome as executing it once, enforced via client-supplied idempotency keys, server-side dedup stores, and naturally idempotent operations.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Make retries, duplicate deliveries, and crash recovery safe without requiring perfect exactly-once network delivery (which does not exist at scale).</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Payment charges, inventory reservations, webhook processing, saga compensations, CDC sink writes, and any mutating API behind an unreliable client or message broker.</p>
-            </div>
-          </div>
+          <p>A client times out after the server committed, a consumer crashes before acknowledging a message, and a workflow retries an activity whose response was lost. Each can execute the handler again. The design goal is not to prove the code ran once. It is to ensure repeated executions produce one logical business outcome.</p>
+          <p>Idempotency is operation-specific. Setting <code>status = &quot;PAID&quot;</code> can be naturally replayable, while <code>balance = balance - 10</code> is not. Repeating a delete may return a different HTTP status on the second call while leaving the same resource state. For commands such as charge, reserve, send, or append, define the logical operation identity explicitly.</p>
+          <p>Separate transport delivery, state mutation, and external effect. Kafka transactions can atomically cover supported topic writes and consumer offsets. They cannot include a card network call in that transaction. &ldquo;Exactly once&rdquo; without naming this boundary hides the part most likely to duplicate.</p>
         </div>
       ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. The command record is part of the business transaction",
+      icon: "🧾",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Separate the <strong>delivery guarantee</strong> (how many times a message arrives) from the <strong>effect guarantee</strong> (how many times the world changes). The interview answer is &quot;we use at-least-once delivery with idempotent handlers, which gives us effectively-once side effects.&quot;</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">🔑 Idempotency key</p>
-              <p className="concept-subsection">The client generates a unique key per logical operation (UUID), and the server stores the key-to-result mapping before executing side effects.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">📦 Dedup store</p>
-              <p className="concept-subsection">Redis, DB unique index, or in-process cache that answers &quot;have we already processed this key?&quot; in O(1).</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">♻️ Natural idempotency</p>
-              <p className="concept-subsection">PUT with full resource state, DELETE, SET key=value, and UPSERT ON CONFLICT are all safe to repeat without extra keys.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Exactly-once end-to-end is marketing, so say at-least-once delivery plus idempotent consumers. Idempotency keys on POST, dedup tables, or natural keys (payment_id) are the concrete tools. Connect to outbox and saga compensations.</p>
-          </div>
+          <p>For an HTTP mutation, the client generates a random key once per logical operation and reuses it after timeout, restart, or retry. Scope it to tenant and operation so two customers cannot collide. Store a canonical request fingerprint: the same key with a different amount or recipient must be rejected, not return an unrelated earlier result.</p>
+          <p>The strongest local design inserts the idempotency record and changes authoritative business state in one database transaction. A unique key lets only one operation commit. On replay, read and return the original response. A separate Redis marker followed by a later database write leaves crash and failover windows that a unique constraint in the same transaction does not.</p>
+          <CodeBlock language="sql" code={`CREATE TABLE payment_commands (
+  tenant_id       TEXT NOT NULL,
+  operation       TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  request_hash    TEXT NOT NULL,
+  status          TEXT NOT NULL CHECK (status IN ('processing','succeeded','failed','unknown')),
+  response_body   JSONB,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, operation, idempotency_key)
+);
+
+-- A replay with the same key but another request_hash is a conflict.
+-- Persist the business ledger/reservation transition and final command outcome
+-- atomically wherever both belong to the same database authority.`} />
+          <p>Do not derive a key solely from a payload hash when two identical purchases are legitimate. The client or workflow must distinguish logical operations. A deterministic workflow key can combine workflow ID and activity ID, but should not include the retry attempt number.</p>
         </div>
       ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Concurrent and crashed attempts need different handling",
+      icon: "⏳",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Distributed systems duplicate messages, so idempotency keys and dedup make retries safe. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Money moves, inventory decrements, tickets are issued, or any workflow spans multiple services with retries and async handoffs.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Double charges, duplicate bookings, inflated counters, repeated webhook side effects, and saga compensation storms.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Resilient client UX (safe retries), broker simplicity (at-least-once is enough), and operational recovery without manual reconciliation.</p>
-            </div>
-          </div>
+          <FlowList items={[
+            { title: "Claim atomically.", children: "Use a database unique insert or SET NX-style claim. If another attempt is processing the same operation, do not execute a second effect. Wait briefly, return 409, or expose an operation status resource." },
+            { title: "Execute with the same downstream identity.", children: "Pass the stable key to the payment/email/provider API. A local marker does not stop an already-sent request from being repeated after a crash." },
+            { title: "Record a durable outcome.", children: "Commit success or definite failure with the authoritative state. Return the stored response on all later attempts rather than reconstructing a possibly different response." },
+            { title: "Reconcile unknown outcomes.", children: "On timeout, process crash, or lost response, retain the command and query the provider or await its callback. Do not release the key merely because the caller is impatient." },
+          ]} />
+          <p>A <code>processing</code> marker expiring after five minutes does not prove no worker is still running. A sweeper that simply deletes it can authorize a duplicate charge. Recovery needs an owner lease and fencing where appropriate, plus an external status query or an invariant enforced at the ultimate side-effect boundary.</p>
+          <p>Definite failures and indefinite failures differ. A card decline can be stored as a terminal failure and returned on replay. A timeout is <code>unknown</code> until reconciliation. Allowing a client to create a fresh operation is then a product decision with explicit duplicate-risk handling, not routine retry logic.</p>
         </div>
       ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Match the mechanism to the side-effect boundary",
+      icon: "🧱",
       content: (
         <div className="stack-md">
-          <p>A payment request and its retries follow the same idempotency key.</p>
-          <FlowList
-            items={[
-              { title: "Client sends", children: "POST with an Idempotency-Key UUID." },
-              { title: "Server check", children: "Look up the key in the idempotency store." },
-              { title: "First seen", children: "Process the payment and store the result keyed by the idempotency key." },
-              { title: "Duplicate", children: "Return the cached result without re-charging." },
-              { title: "TTL", children: "Expire keys after 24h, and state the at-least-once plus idempotent consumer model." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-          <h3>Idempotent handler skeleton</h3>
-          <CodeBlock language="typescript" code={`async function chargePayment(idempotencyKey: string, amount: number) {
-  // Atomically claim the key. Only one concurrent request wins (SET NX EX).
-  const claimed = await dedupStore.setNx(idempotencyKey, { status: "processing" }, { ttlSec: 86400 });
-
-  if (!claimed) {
-    const existing = await dedupStore.get(idempotencyKey);
-    if (existing.status === "completed") return existing.response; // duplicate, same response
-    return waitForInflight(idempotencyKey); // concurrent duplicate, poll or return 409
-  }
-
-  try {
-    // Pass the same key to the processor so it can dedupe on its side too.
-    const result = await paymentProcessor.charge(amount, { idempotencyKey });
-    await dedupStore.set(idempotencyKey, { status: "completed", response: result }, { ttlSec: 86400 });
-    return result;
-  } catch (err) {
-    // Only release the key on a definite failure (for example a declined card).
-    // On a timeout the charge may have succeeded, so keep the marker and reconcile.
-    if (isDefiniteFailure(err)) await dedupStore.delete(idempotencyKey);
-    throw err;
-  }
-}`} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say "at-least-once delivery with idempotent consumers" because exactly-once end-to-end is marketing. Interviewers want honest semantics plus dedup design.</p>
-          </div>
+          <ContentTable headers={["Mechanism", "What it gives you", "Boundary and cost"]} rows={storeRows} />
+          <p>A Bloom filter is a poor default for payment deduplication: false positives can suppress a new operation, and ordinary filters cannot enumerate or safely expire arbitrary entries. They can reduce expensive duplicate lookups in a pipeline only when a false-positive skip is acceptable or an authoritative check still follows.</p>
+          <p>For a seat reservation, a conditional update checks availability while a unique <code>(show_id, seat_id)</code> allocation constraint prevents two owners. A retry reads the existing reservation associated with its command key. A distributed lock around the same logic adds another failure mode without replacing those authoritative predicates.</p>
+          <p>For an external email or webhook, one durable outbound record and a provider operation key are usually more realistic than exactly-once sending. The recipient may still need event-ID deduplication because a provider timeout and retry can cross systems. Exactly-once state does not imply exactly-once human-visible delivery.</p>
         </div>
       ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Delivery guarantees stop at specific boundaries",
+      icon: "📦",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We compare at-most-once, at-least-once, and exactly-once effects as delivery semantics:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Delivery vs effect guarantees</strong> separate what the transport promises from what your system must enforce:</li>
-          </ul>
-          <ContentTable headers={["Guarantee", "Mechanic", "Tradeoff"]} rows={tableDeliveryGuarantees} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Dedup store options</strong> are picked by durability and retention requirements:</li>
-          </ul>
-          <ContentTable headers={["Store", "Lookup", "Best For"]} rows={tableDedupStores} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Idempotency key rules</strong>: use a client-generated UUID v4 or a deterministic hash of (user_id + operation + payload fingerprint) when the client cannot persist a key (note that this treats two intentionally identical requests as one), scope keys per tenant, and set the TTL to at least the maximum client retry window (typically 24h for payments).</li>
-            <li><strong>Concurrent duplicates</strong>: when two requests with the same key are in flight, use a SETNX &quot;processing&quot; state or a DB unique constraint to serialize them, and the second waiter polls or blocks briefly.</li>
-          </ul>
+          <ContentTable headers={["Layer", "Promise", "Cost or mechanism", "What it does not cover"]} rows={guaranteeRows} />
+          <p>Kafka&apos;s idempotent producer suppresses duplicates caused by producer retries within its broker/protocol guarantees. Transactions with a stable transactional identity, consume-transform-produce, committed offsets, and <code>read_committed</code> consumers can provide exactly-once stream processing within Kafka. Producer epochs fence older zombie producers. None of this makes an arbitrary database update or HTTP side effect part of the Kafka transaction.</p>
+          <p>At a database sink, either commit the event ID and derived-state mutation together or make the sink write idempotent by primary/document key. Checkpointing after a non-idempotent external effect leaves the classic crash window. Checkpointing before it can lose the effect. There is no ordering of two independent non-transactional commits that eliminates both possibilities.</p>
+          <p><Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Guarantees</Link> and <Link prefetch={false} href="/system-design/technologies/kafka-as-replayable-log" className="content-internal-link">Kafka as a Replayable Log</Link> scope broker semantics. <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues</Link> covers acknowledgement and redelivery.</p>
         </div>
       ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Publish and compensate through durable records",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Safe retries trade storage for dedup records and design discipline, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
-          <p className="concept-subsection">Chasing true end-to-end exactly-once (Kafka transactional EOS + DB 2PC) adds latency and operational complexity. In most interviews, <strong>at-least-once + idempotent sink</strong> is the pragmatic answer unless the prompt explicitly demands ledger-grade EOS.</p>
+          <p>A transactional outbox writes business state and an outbound event in the same local transaction. A relay publishes that record at least once and marks progress only according to its delivery contract. Consumers deduplicate by event ID or make their sink update idempotent. This avoids the unsafe dual write &ldquo;commit database, then publish before crash,&rdquo; but it does not remove duplicate deliveries.</p>
+          <p>A workflow engine similarly persists step intent and completion, then retries activities at least once. The activity key must be stable across attempts. Multi-step sagas compensate already-completed external effects. A refund or release needs its own idempotency identity and recovery path. Compensation is not a database rollback and can itself fail or arrive late.</p>
+          <p>Use <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Outbox and Saga Patterns</Link>, <Link prefetch={false} href="/system-design/technologies/temporal-for-durable-workflows" className="content-internal-link">Temporal for Durable Workflows</Link>, and <Link prefetch={false} href="/system-design/playbooks/durable-work-and-scheduling" className="content-internal-link">Durable Work and Scheduling</Link> for those execution boundaries. The <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> shows why idempotent sinks matter during replay.</p>
         </div>
       ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Retention and overload are correctness concerns",
+      icon: "🧯",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Duplicate charges, lost updates, and idempotency store races all need mitigations we volunteer up front:</p>
-          <div >
-            <span className="font-bold text-accent">💸 The Orphan Charge (Timeout After Success)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Server charges the card, then crashes before caching the idempotency result. The client retries with the same key, and without dedup the user is charged twice.</p>
-            <p ><strong>Mitigation:</strong> Write idempotency record to durable store <em>before</em> calling the payment processor, or use processor-native idempotency keys (Stripe, Adyen) that dedupe on their side.</p>
-          </div>
-          <div >
-            <span className="font-bold text-accent">🔒 Stuck &quot;Processing&quot; State</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Handler dies after SETNX &quot;processing&quot; but before completion. Retries block forever waiting for a result that will never arrive.</p>
-            <p ><strong>Mitigation:</strong> TTL on processing markers (5 to 30 min), a background sweeper job to reconcile in-flight keys vs processor state, or lease-based locks with heartbeat.</p>
-          </div>
-          <div >
-            <span className="font-bold text-accent">📈 Dedup Store Hot Keys</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Flash sale concentrates a very high rate of idempotency key writes on a single Redis instance during a checkout burst.</p>
-            <p ><strong>Mitigation:</strong> Shard dedup store by key hash, cap key cardinality per user, or use local in-process dedup for ultra-short windows plus DB unique index for durability.</p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Payments, webhooks, and queue consumers require idempotency in HLD discussions:</p>
-          <ContentTable headers={["Production System", "Pattern", "Rationale"]} rows={tableUsage} />
-        </div>
-      ),
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Add idempotency keys when POST operations must survive client retries or message redelivery:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Design for idempotency when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li><strong>POST creates side effects</strong> such as charges, bookings, and inventory holds, not just cache writes.</li>
-              <li><strong>Retries are expected</strong> from mobile networks, gateway timeouts, and circuit-breaker half-open probes.</li>
-              <li><strong>Message consumers ACK after processing</strong>, so a crash between process and ACK redelivers the message.</li>
-              <li><strong>Saga compensations run multiple times</strong>, so compensating actions must be safe to repeat (see <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>).</li>
-            </ul>
-          </div>
-          <div className="concept-subsection">
-            <span className="font-bold text-accent block mb-2">⏭️ Skip explicit dedup when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>Operation is naturally idempotent (PUT full state, DELETE, SET).</li>
-              <li>Duplicate processing is harmless (append-only analytics event with downstream dedup by event_id).</li>
-              <li>At-most-once is acceptable (fire-and-forget metrics).</li>
-            </ul>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Idempotency connects to message queues, saga compensations, and API contract design. In <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>, saga compensations must be idempotent because choreography retries duplicate the forward steps, and <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns</Link> rely on a transactional outbox that publishes events at-least-once so consumers dedupe by event_id. The idempotency key header contract, the choice between 409 and 200 on replay, and the TTL policy all live in <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract &amp; Integration Design</Link>, while the at-least-once vs exactly-once delivery semantics that create duplicates in the first place come from <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>.</p>
-          <p className="mb-2">On the problem side, the <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> puts idempotency keys on charge endpoints and dedupes webhook settlements, <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> uses activity idempotency keys for effectively-once side effects, the <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link> keys ledger entries by an idempotency token to prevent double-posting, and the <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> uses idempotent sinks that upsert by primary key for at-least-once stream delivery.</p>
-        </div>
-      ),
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Transactional Outbox + Idempotent Consumers</h3>
-          <p >The <strong>transactional outbox</strong> pattern (see <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns</Link>) writes business state and an outbox event row in one local DB transaction. A CDC relay (Debezium) or polling publisher delivers events to Kafka <em>at least once</em>. Downstream consumers achieve effectively-once processing by:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li>Storing processed <code>event_id</code> in a dedup table (or Redis SET with TTL).</li>
-            <li>Skipping handler logic if <code>event_id</code> already exists.</li>
-            <li>Using idempotent sink writes: <code>INSERT ON CONFLICT DO UPDATE</code>, Elasticsearch upsert by doc_id, Redis SET.</li>
-          </ol>
-          <p >This stacks cleanly with <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>: saga orchestrators emit compensating events through the same outbox, and compensations carry their own idempotency keys so rollback retries do not double-refund.</p>
-
-          <h3>Idempotency Key Storage Schema</h3>
-          <CodeBlock language="sql" code={`CREATE TABLE idempotency_keys (
-  key           VARCHAR(64) PRIMARY KEY,
-  request_hash  VARCHAR(64) NOT NULL,  -- reject key reuse with different body
-  status        TEXT NOT NULL CHECK (status IN ('processing','completed','failed')),
-  response_body JSONB,
-  created_at    TIMESTAMPTZ DEFAULT now(),
-  expires_at    TIMESTAMPTZ NOT NULL
-);
-CREATE INDEX idx_idempotency_expires ON idempotency_keys(expires_at);`} />
-          <p >Reject requests where the same key arrives with a different payload hash (HTTP 422). Background job deletes expired rows. For high QPS, front Redis with <code>SET idempotency:{'{key}'} ... NX EX 86400</code> (so only the first request claims the key) and async flush to Postgres for audit.</p>
-
-          <h3>Non-Idempotent Operations Made Safe</h3>
+          <p>Keep deduplication records for at least the maximum request, broker, workflow, and disaster-recovery replay window, plus any required audit period. A 24-hour TTL is a product policy, not a universal payment guarantee. Expiring a record while an old message can still be replayed reopens the duplicate-effect window. Archive or compact without losing the identities that retained events may reference.</p>
           <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Counter increment</strong>: store an &quot;applied event_ids&quot; set and only increment when the event_id has not been seen.</li>
-            <li><strong>Send email</strong>: dedup by (template_id, recipient, idempotency_key), and the email provider may also dedupe.</li>
-            <li><strong>Reserve seat</strong>: use a conditional UPDATE <code>WHERE seats_available &gt; 0</code> with a unique (show_id, seat_id) constraint, so a retry returns the existing reservation for the same key.</li>
-            <li><strong>Append to event log</strong>: event sourcing in the <Link prefetch={false} href="/system-design/problems/34-event-sourcing-system" className="content-internal-link">Event Sourcing System</Link> uses deterministic event IDs so replays are no-ops.</li>
+            <li><strong>Hot key or shard:</strong> ordinary random command keys distribute well. One deterministic operation per popular account may not. Partition the durable command table and include index/write amplification in capacity.</li>
+            <li><strong>Redis loss:</strong> rebuild only a cache of completed responses from the authority. Do not treat an evicted processing marker as permission to repeat an unknown external effect.</li>
+            <li><strong>Provider outage:</strong> persist pending work, apply bounded retries with jitter, and expose delayed/unknown status. Immediate retries at every layer amplify the outage.</li>
+            <li><strong>Duplicate event burst:</strong> deduplication reduces side effects but not lookup and deserialization cost. Enforce quotas and backpressure before the dedup store becomes the next bottleneck.</li>
           </ul>
-
-          <h3>Kafka Exactly-Once Processing (When to Mention)</h3>
-          <p >Kafka&apos;s idempotent producer (<code>enable.idempotence=true</code>) removes duplicates caused by producer retries within one partition, and the transactional API (a <code>transactional.id</code> plus a consume-process-produce loop with <code>read_committed</code> consumers) gives EOS <em>within the Kafka cluster</em>. External side effects (DB, HTTP) still need idempotent handlers. Interview framing: &quot;EOS in Kafka prevents duplicate writes to output topics; we still idempotency-key external API calls.&quot;</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link>, <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link>, and <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration</Link> designs apply these boundaries differently. The <Link prefetch={false} href="/system-design/playbooks/safe-commands-and-exclusive-state" className="content-internal-link">Safe Commands playbook</Link> connects identity, authority, and exclusive transitions.</p>
         </div>
       ),
     },

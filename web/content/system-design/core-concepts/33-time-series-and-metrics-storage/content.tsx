@@ -1,58 +1,21 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Time-Series & Metrics Storage";
-export const summary = "Purpose-built storage for timestamped measurements such as counters, gauges, and histograms, with append-only ingestion, label cardinality discipline, rollup tiers, and retention policies tuned for observability and IoT workloads.";
+export const summary = "Design telemetry around series identity, event time, aggregation semantics, and retention. The hard limits are usually active-label combinations and query fan-out, not raw samples per second alone.";
 
-const tableMetricTypes = [
-  {
-    type: "Counter",
-    behavior: "Monotonically increases (requests_total)",
-    query: "rate() over a window gives requests per second",
-  },
-  {
-    type: "Gauge",
-    behavior: "Up or down (queue_depth, CPU %)",
-    query: "Instant value or avg over window",
-  },
-  {
-    type: "Histogram",
-    behavior: "Distribution of values (latency buckets)",
-    query: "p50 and p99 from cumulative bucket counts",
-  },
+const metricRows = [
+  { type: "Counter", meaning: "A cumulative, normally increasing total such as requests_total", operation: "Use rate/increase over a window. Handle process resets and choose windows with enough samples", rollup: "Sum compatible counters across instances, then calculate rate. Do not sum rates blindly" },
+  { type: "Gauge", meaning: "A sampled value that moves both ways, such as queue depth or temperature", operation: "Read latest, min, max, or average over a window. Define treatment of missing samples", rollup: "Retain min/max/avg as separate aggregates. Latest alone loses the interval's behavior" },
+  { type: "Histogram / summary", meaning: "A distribution represented by bucket counts or quantile sketches", operation: "Estimate quantiles or latency SLO ratios from the distribution", rollup: "Add histogram bucket counts or merge compatible sketches. Never average percentiles" },
 ];
 
-const tableTradeoffs = [
-  {
-    benefit: "**Write-optimized ingestion** (millions of samples per second via append-only paths and batch compression)",
-    cost: "**Poor fit for OLTP** (no arbitrary UPDATE or DELETE, and point lookups by primary key are awkward)",
-  },
-  {
-    benefit: "**Cheap long retention** (rollups and columnar cold storage keep years of trends affordable)",
-    cost: "**Query flexibility limits** (ad-hoc joins across high-cardinality labels explode memory)",
-  },
-];
-
-const tableUsage = [
-  {
-    problem: "Service monitoring dashboard",
-    usage: "Prometheus scrape with Grafana, 15-day hot retention, and remote write to a long-term store",
-  },
-  {
-    problem: "IoT sensor fleet",
-    usage: "Per-device timestamped readings, downsampling raw 1s data to 1min aggregates after 48 hours",
-  },
-  {
-    problem: "Ad impression analytics",
-    usage: "A counter plus label dimensions (campaign, region), with cardinality caps on user_id labels",
-  },
-  {
-    problem: "SLO error budget tracking",
-    usage: "A histogram of request latency, with burn-rate alerts on 5m and 1h windows",
-  },
+const storeRows = [
+  { need: "Operational metrics and alerting", fit: "A TSDB with a series index, recent compressed blocks, recording rules, and rollup tiers", notFit: "Arbitrary entity updates or rich relational joins" },
+  { need: "Exploratory business analytics", fit: "Partitioned columnar event storage with scans and grouping across many dimensions", notFit: "Assuming every metric query needs a separate metrics-specific engine" },
+  { need: "Find individual requests, users, or error text", fit: "Logs or traces in a search/trace store, with metric exemplars linking back", notFit: "A request_id or user_id label on every metric series" },
+  { need: "Exact accounting or audit", fit: "Durable facts and exact aggregation with replay and reconciliation", notFit: "Downsampled monitoring data as the financial source of truth" },
 ];
 
 export const content: ConceptContent = {
@@ -63,246 +26,105 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. A series is metric name plus label set",
+      icon: "🏷️",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Metrics and IoT data are write-heavy, time-ordered, and rarely updated, which is a different shape than relational rows. We use time-series databases or columnar stores tuned for append and range queries.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">A storage and query engine optimized for time-ordered numeric samples, where each point is a metric name, value, timestamp, and optional label set (tags).</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Ingest high-volume measurements cheaply, aggregate them over time windows, and alert when trends cross thresholds, all without treating metrics like relational rows.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Infrastructure monitoring, application APM, IoT telemetry, business KPI dashboards, and capacity planning, but not general user profile storage.</p>
-            </div>
-          </div>
+          <p>A sample is a timestamp and value attached to a series such as <code>http_requests_total{"{service=\"checkout\",region=\"us-east\",status=\"500\"}"}</code>. Queries normally select a time range and label set, then aggregate. This favors sequential compressed blocks and a label index rather than a row for every mutable business entity.</p>
+          <p>Storage cost follows <strong>active series</strong>, sample interval, and retention. If 100 services each emit the same metric for 5 regions and 20 status/route combinations, that one metric can produce 10,000 series per scrape interval. Adding <code>user_id</code> can multiply that by the active user population and churn old series out while continually creating new ones.</p>
+          <p>Cardinality limits belong in instrumentation and ingestion: allow bounded dimensions, cap label length and new series per tenant, and reject or aggregate accidental IDs. Hashing a user ID reduces label length but does not reduce cardinality. Keep investigation identifiers in logs or traces and link representative examples instead.</p>
         </div>
       ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Preserve the meaning of each measurement",
+      icon: "📈",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We think in three dimensions when sizing a metrics pipeline:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">⏱ Time</p>
-              <p className="concept-subsection">Every sample is anchored to a timestamp, so queries are range scans rather than primary-key lookups.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🏷 Labels</p>
-              <p className="concept-subsection">Dimensions like <code>service=api</code> and <code>region=us-east</code>, where the cardinality of label combinations drives memory cost.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">📈 Aggregation</p>
-              <p className="concept-subsection">Raw points are rarely queried forever, so rollups (sum, avg, max) at 1m, 5m, and 1h tiers shrink storage and query cost.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Don&apos;t put metrics in PostgreSQL at scale. Mention downsampling (raw data to 1min then 1hr aggregates), retention tiers, and cardinality explosion from high-cardinality labels, since using user_id as a tag kills Prometheus.</p>
-          </div>
+          <ContentTable headers={["Type", "Meaning", "Query rule", "Aggregation rule"]} rows={metricRows} />
+          <p>A counter scraped every 15 seconds has samples at discrete times. A one-hour <code>rate()</code> does not contain 60 seconds of independent data. It estimates change over the selected window. After a process restart resets the counter, a reset-aware rate function treats the drop as a reset rather than negative traffic. Replication or retries can also duplicate samples, so ingestion needs a deduplication identity where exactness matters.</p>
+          <p>Histogram percentiles are estimates constrained by bucket layout. Place boundaries around meaningful latency budgets, such as 100 ms, 300 ms, and 1 s. Remember that all observations above the highest finite bucket fall into <code>+Inf</code>. Increasing bucket count improves resolution but multiplies series by <code>le</code> labels. Native histograms or mergeable sketches change that trade-off, but the aggregation rule remains distribution-based.</p>
+          <p>Rollups must retain what later queries need. An hourly average cannot reconstruct an hourly maximum or p99. Store sum and count for a later weighted average, min/max separately, and full bucket counts for histograms.</p>
         </div>
       ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Build an ingestion path that can admit overload",
+      icon: "📥",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Time-series data has write-heavy append patterns and time-range queries, so specialized stores beat general SQL. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Problems mention dashboards, SLIs/SLOs, metrics pipelines, IoT sensors, or &quot;billions of events per day&quot; with time-range queries.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Storing every CPU sample in PostgreSQL rows, where INSERT storms and index bloat kill the database.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Write throughput and time-range aggregation, not ACID transactions or complex JOINs.</p>
-            </div>
-          </div>
+          <FlowList items={[
+            { title: "Collect consistently.", children: "Long-running services can expose /metrics for Prometheus scrapes. Remote agents and IoT fleets commonly push batches. Include timestamps, units, tenant identity, and bounded labels." },
+            { title: "Buffer and authenticate.", children: "Batch samples, compress transport, apply tenant quotas, and acknowledge only according to the durability contract. A memory-only gateway buffer loses data on restart." },
+            { title: "Index series separately from points.", children: "The label index finds series IDs. Compressed time blocks hold their samples. Avoid scanning every series for each dashboard." },
+            { title: "Compact and expire.", children: "Merge recent blocks in the background, write rollups, enforce per-tier retention, and replicate according to the required availability." },
+            { title: "Bound reads.", children: "Enforce time range, series count, sample count, and concurrency limits. Cache identical dashboard queries and precompute expensive recording rules." },
+          ]} />
+          <p>Prometheus pull gives scrape scheduling, target discovery, and target-health visibility. Push fits fleets behind gateways and jobs that cannot be scraped reliably. A Pushgateway is useful for specific batch-job cases, not a universal durable queue between every application and Prometheus.</p>
+          <p>During overload, dropping low-priority metrics or increasing their interval can preserve critical alerts. Unbounded ingestion queues merely move memory pressure upstream. Monitor rejected series, dropped samples, queue age, compaction lag, and per-tenant consumption.</p>
         </div>
       ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Decide what timestamps and late points mean",
+      icon: "⏰",
       content: (
         <div className="stack-md">
-          <p>The metrics pipeline carries samples from ingestion through indexed queries and retention.</p>
-          <FlowList
-            items={[
-              { title: "Ingest.", children: "Agents push metrics with a timestamp and tags." },
-              { title: "Buffer.", children: "Batch writes to LSM or columnar chunks." },
-              { title: "Index tags.", children: "An inverted index on labels enables filtering." },
-              { title: "Query.", children: "A time-range scan with aggregation (sum, rate, histogram)." },
-              { title: "Retention.", children: "Downsample old data, and state the roll-up policy." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Warn about label cardinality, because high-cardinality tags like user_id on every metric explode storage. Use bounded tags and aggregate at ingest.</p>
-          </div>
+          <p>Server-side metrics usually use the collector&apos;s disciplined clock. Device telemetry has event time from the device and receive time at ingestion. Keeping both exposes clock errors and delay. NTP helps but does not prove a remote timestamp is valid. Reject impossible future samples and apply a documented acceptance window for very old data.</p>
+          <p>Late points create a policy decision. An append-only store may accept them into an older writable block. An already-produced dashboard rollup may need recomputation. For streaming aggregation, use a watermark plus allowed lateness and a correction path, rather than silently dropping every late event or leaving windows open forever.</p>
+          <p>Duplicate delivery is common after collector or worker retries. Where exact sensor totals matter, deduplicate by a stable device/event identity or write an idempotent keyed measurement. Ordinary monitoring often tolerates approximate loss and duplication, but alert thresholds should reflect that choice.</p>
+          <p><Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing</Link> and <Link prefetch={false} href="/system-design/playbooks/event-time-and-aggregation" className="content-internal-link">Event-Time Aggregation</Link> cover watermarks and correction. <Link prefetch={false} href="/system-design/technologies/flink-for-event-time-state" className="content-internal-link">Flink</Link> is one implementation when stateful event-time processing belongs before storage.</p>
         </div>
       ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Compression helps only after cardinality is controlled",
+      icon: "🗜️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Tag cardinality, compression, and downsampling are the characteristics we compare across TSDBs, starting with the metric types themselves:</p>
-          <ContentTable headers={["Metric Type", "Behavior", "Typical Query"]} rows={tableMetricTypes} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Append-only writes</strong>: Samples are inserted and rarely updated in place.</li>
-            <li><strong>Compression</strong>: Delta encoding and Gorilla-style algorithms exploit sequential timestamps.</li>
-            <li><strong>Retention policies</strong>: Raw data for 7 to 15 days, and aggregated data for months or years at coarser resolution.</li>
-            <li><strong>Pull against push</strong>: Prometheus pulls from /metrics endpoints, while InfluxDB and M3 use push ingest (Telegraf, remote write). M3 (Uber) shards time series across nodes and uses etcd for cluster topology, which is worth a mention when the interviewer asks about Prometheus at multi-million-series scale.</li>
-          </ul>
+          <p>Fixed scrape intervals make timestamp delta-of-delta encoding effective: a constant 15-second spacing has zero second difference. Similar consecutive floating-point values compress with Gorilla-style XOR encoding because leading and trailing zero runs can be omitted. Noisy values compress worse, and indexes, label dictionaries, WAL, metadata, and replication sit outside the per-sample figure.</p>
+          <p>Consider 10,000 pods × 500 series per pod ÷ 15 seconds:</p>
+          <FormulaList items={[
+            { label: "Ingestion", formula: String.raw`\frac{10{,}000 \times 500}{15} \approx 333{,}333\ \text{samples/s}` },
+            { label: "Compressed sample stream", formula: String.raw`333{,}333 \times 2\ \text{B} \approx 0.67\ \text{MB/s} \approx 57.6\ \text{GB/day}` },
+            { label: "Seven-day sample payload", formula: String.raw`57.6 \times 7 \approx 403\ \text{GB}`, note: "Before indexes, metadata, WAL, rollups, replication, and headroom." },
+          ]} />
+          <p>Two bytes per sample is an optimistic planning assumption, not a universal guarantee. Also budget <strong>five million active series</strong> in this example. A compressed sample stream can look affordable while the series index and query working set exhaust RAM.</p>
+          <p>Hot shards follow series distribution and query patterns as well as ingestion. Hashing series IDs spreads ordinary load, but one popular tenant dashboard can still fan out to many shards. Co-locating one time partition simplifies local range scans while making the newest partition write-hot. Production layouts balance both.</p>
         </div>
       ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Retention is a query-resolution contract",
+      icon: "🗄️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Optimized time-range queries trade away general-purpose SQL flexibility, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>Keep fine resolution only while users need fine-grained troubleshooting. One workable ladder is raw 1–15 second samples for 7 days, one-minute rollups for 90 days, and hourly aggregates for two years on cheaper columnar/object storage. These are product choices, not defaults. Alert rules and compliance may force different tiers.</p>
+          <ContentTable headers={["Query", "Preferred source", "Reason"]} rows={[
+            { query: "Current service health, last hour", source: "Recent raw blocks on SSD", reason: "Fine detection and low-latency range scans" },
+            { query: "Capacity trend, last six months", source: "Hourly sum/count, min/max, and histogram rollups", reason: "Avoid scanning billions of raw samples per refresh" },
+            { query: "One customer's exact request history", source: "Trace/log store keyed by request or tenant", reason: "Avoid high-cardinality metric labels and preserve individual evidence" },
+          ]} />
+          <p>Route a query to the coarsest tier that still satisfies its requested step and resolution. Align rollup boundaries with query windows, and record the source resolution so a chart does not imply precision that no longer exists. Downsampling deletes detail permanently. Object storage changes cost and latency, not that information loss.</p>
+          <p><Link prefetch={false} href="/system-design/technologies/partitioned-and-analytical-stores" className="content-internal-link">Partitioned and Analytical Stores</Link> covers long-term event scans. <Link prefetch={false} href="/system-design/technologies/object-storage-and-edge" className="content-internal-link">Object Storage</Link> can hold immutable compacted blocks, but metadata listing, cache locality, and small-object overhead still need design.</p>
         </div>
       ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Choose the store from the query, not the timestamp",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Cardinality explosion, hot shards on a single metric, and query timeouts are the usual pitfalls, so we name mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">🏷 Label Cardinality Explosion</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A developer adds <code>user_id</code> as a metric label on HTTP requests. One million users become one million active time series, and TSDB memory exhausts.</p>
-            <p ><strong>Mitigation:</strong> Cap label dimensions in code review, use logs or traces for high-cardinality IDs, aggregate before export, and drop or hash labels at the collection agent.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">📊 Querying Raw at Scale</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A dashboard queries 90 days of 1-second CPU samples per pod, scanning billions of points per refresh.</p>
-            <p ><strong>Mitigation:</strong> Pre-aggregate to 1m and 5m rollups, query the hot tier for recent detail and the warm tier for historical trends, and cache dashboard query results.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">⏰ Clock Skew &amp; Late Data</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> IoT devices with wrong clocks write samples into the future or distant past, corrupting rollups.</p>
-            <p ><strong>Mitigation:</strong> Reject samples outside the acceptable window, use ingestion-time bucketing, and reconcile with NTP on edge gateways.</p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Monitoring dashboards, IoT telemetry, and financial ticks use time-series stores:</p>
-          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
-        </div>
-      ),
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Reach for TSDB when writes are append-only time-stamped events and queries are range aggregates:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Reach for time-series storage when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>Queries always include a <strong>time range</strong> (last 1h, last 30d).</li>
-              <li>Data is <strong>immutable measurements</strong>, not mutable entity state.</li>
-              <li>Aggregations (sum, rate, percentile) matter more than fetching one row by ID.</li>
-              <li>Write volume exceeds what a relational DB index can sustain on timestamp columns.</li>
-            </ul>
-            <span className="font-bold text-accent block concept-subsection mb-2">Avoid TSDB when the problem is cross-series ranking:</span>
-            <p className="mb-2">Top-K over millions of label combinations, such as &quot;hottest articles today,&quot; needs a global sort and aggregate across series, and most TSDBs are optimized for per-series range scans rather than leaderboard queries. Use a columnar warehouse, Redis sorted sets, or a pre-aggregated counter store instead.</p>
-            <span className="font-bold text-accent block concept-subsection mb-2">🚫 Prefer OLTP or columnar analytics when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>You need UPDATE/DELETE on individual business records.</li>
-              <li>Queries join many entity types with arbitrary filters unrelated to time.</li>
-              <li>Exact row-level audit trails matter, so use event logs or OLTP rather than downsampled metrics.</li>
-            </ul>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >Time-series connects to stream processing, probabilistic counting, and observability. Real-time aggregation before samples land in the TSDB is covered in <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>, and HyperLogLog for approximate unique counts comes from <Link prefetch={false} href="/system-design/core-concepts/26-bloom-filter" className="content-internal-link">Probabilistic Data Structures</Link>. Metrics complement the traces and logs in <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Observability and Distributed Tracing</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/86-time-series-database" className="content-internal-link">Time-Series Database</Link> problem is the full TSDB HLD with retention and query paths, the <Link prefetch={false} href="/system-design/problems/39-distributed-metrics-aggregation" className="content-internal-link">Distributed Metrics Aggregation</Link> problem is a multi-tenant metrics pipeline, and the <Link prefetch={false} href="/system-design/problems/40-realtime-dashboard-metrics" className="content-internal-link">Real-Time Dashboard</Link> problem is the Grafana-style visualization layer.</p>
-        </div>
-      ),
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Compression: delta and Gorilla encoding</h3>
-          <p >Adjacent samples in a time series are often similar. Delta encoding stores the difference from the previous value instead of the full float. Timestamps with fixed scrape intervals compress further with delta-of-delta, so if every point is exactly 15s apart the delta-of-delta is zero and costs a single bit. Facebook&apos;s Gorilla paper applies XOR compression to floats, where similar consecutive values produce XOR results with long runs of leading and trailing zero bits that need not be stored. The paper reports an average of about 1.37 bytes per sample on Facebook&apos;s production data, so 1 to 2 bytes is a reasonable planning figure and real data with noisy values compresses worse.</p>
-
-          <h3>Rollup Tier Design</h3>
-          <p >Production systems rarely keep raw 1-second resolution forever. A typical tier ladder:</p>
-          <ContentTable
-            headers={["Resolution", "Retention", "Storage tier"]}
-            rows={[
-              { resolution: "Raw (1s resolution)", retention: "retain 7 days", storage: "SSD hot tier" },
-              { resolution: "Rollup 1 (1min avg/max)", retention: "retain 90 days", storage: "SSD warm tier" },
-              { resolution: "Rollup 2 (1h avg/max)", retention: "retain 2 years", storage: "object storage / columnar" },
-              { resolution: "Rollup 3 (1d avg/max)", retention: "retain 5+ years", storage: "cold archive (Parquet)" },
-            ]}
-          />
-          <p >Background compaction jobs merge raw blocks into coarser buckets. Queries auto-select the finest tier that satisfies the requested time range, so dashboards for &quot;last 6 months&quot; hit hourly rollups rather than raw samples.</p>
-
-          <h3>Prometheus Pull Model vs Push Gateway</h3>
-          <p >Prometheus scrapes HTTP <code>/metrics</code> endpoints on a fixed interval (typically 15s). This gives uniform sampling and service discovery integration. Short-lived batch jobs cannot be scraped, so they push to a <strong>Pushgateway</strong>, which Prometheus then scrapes. The interview pitfall is that pushing every sample from every pod creates a single point of failure, so pull is preferred for long-running services.</p>
-
-          <h3>Histograms and Percentile Estimation</h3>
-          <p >Storing every request latency as a raw sample is expensive at high request rates. Histograms bucket values (<code>le=0.1</code>, <code>le=0.5</code>, <code>le=1.0</code> seconds) and increment counters per bucket. Percentiles are estimated from cumulative bucket counts, which is not exact but is stable under load. Choose bucket boundaries to match SLO thresholds (for example, 100ms, 300ms, and 1s for API latency).</p>
-
-          <h3>TSDB vs Columnar Warehouse vs Search Index</h3>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>TSDB (Prometheus, InfluxDB, M3)</strong>: Low-latency range queries on metrics, but weak at ad-hoc SQL joins.</li>
-            <li><strong>ClickHouse and BigQuery</strong>: Excellent for analytics over event tables with a time partition, at higher query latency but cheaper at petabyte scale.</li>
-            <li><strong>Elasticsearch</strong>: Full-text log search with time filters, but not a replacement for numeric metric rollups at Prometheus scale.</li>
-          </ul>
-          <p >In interviews, route metrics dashboards to a TSDB, business analytics over click events to Kafka and a columnar warehouse, and grep-able logs to a search index. Many production stacks use all three with clear boundaries.</p>
-
-          <h3>Capacity Sketch</h3>
-          <p >10k pods x 500 metrics x 1 sample per 15s is roughly 333k samples per second. At ~2 bytes compressed per sample (optimistic), that is about 40 MB per minute raw (333k x 2 B x 60 s), and retention and cardinality multiply this quickly. Always estimate the <strong>active series count</strong> (unique metric and label combinations), not just the sample rate.</p>
+          <ContentTable headers={["Need", "Good fit", "Do not assume"]} rows={storeRows} />
+          <p>A timestamp alone does not justify a TSDB. PostgreSQL can handle modest telemetry with an appropriate time partition/index, and a columnar store may be simpler when the main workload is exploratory grouping over wide events. Specialized ingestion pays off when series lookups, high sustained writes, metric operators, and retention dominate.</p>
+          <p>Top-K across millions of changing entities is a ranking problem, not a per-series range scan. Pre-aggregate counters or use an analytical/ranking system suited to that access path. Likewise, ad-hoc text filtering belongs in log search, not in an increasingly large metric label set.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/86-time-series-database" className="content-internal-link">Time-Series Database</Link> design goes into blocks and retention, <Link prefetch={false} href="/system-design/problems/39-distributed-metrics-aggregation" className="content-internal-link">Distributed Metrics Aggregation</Link> into multi-tenant ingestion, and <Link prefetch={false} href="/system-design/problems/40-realtime-dashboard-metrics" className="content-internal-link">Real-Time Dashboard Metrics</Link> into query delivery. <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Observability</Link> explains why metrics, logs, and traces remain complementary.</p>
         </div>
       ),
     },

@@ -1,82 +1,24 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "API Contract & Integration Design";
-export const summary = "How to shape the surface between services and clients through structured errors, idempotent mutations, pagination contracts, webhooks, long-running job APIs, auth scopes, and versioning policy, independent of whether you choose REST, GraphQL, or gRPC on the wire.";
+export const summary = "Design an API as a retry and evolution protocol, not a route list: stable resource identities, explicit outcome semantics, bounded pagination, durable asynchronous operations, signed webhooks, and changes old clients can survive.";
 
-const tableErrorCodes = [
-  { status: "400 Bad Request", when: "Malformed input or missing required fields", clientAction: "Fix the request instead of retrying it" },
-  { status: "401 Unauthorized", when: "Authentication is missing or invalid", clientAction: "Provide valid credentials" },
-  { status: "403 Forbidden", when: "Authenticated caller lacks access to the resource", clientAction: "Request the required permission" },
-  { status: "404 Not Found", when: "The requested resource does not exist", clientAction: "Check the resource identifier" },
-  { status: "409 Conflict", when: "Duplicate write or outdated resource version", clientAction: "Read the latest state before retrying" },
-  { status: "422 Unprocessable Entity", when: "Valid request syntax, but a business rule failed", clientAction: "Correct the business validation failure" },
-  { status: "429 Too Many Requests", when: "Rate or quota limit exceeded", clientAction: "Honor Retry-After and back off" },
-  { status: "500 Internal Server Error", when: "Unexpected server failure", clientAction: "Retry only when the operation is idempotent" },
-  { status: "503 Service Unavailable", when: "Dependency is overloaded or unavailable", clientAction: "Retry with exponential backoff and jitter" },
-  { status: "402 Payment Required", when: "Payment method or account has insufficient funds", clientAction: "Use another payment method or add funds" },
-  { status: "502 Bad Gateway", when: "Payment or upstream provider failed", clientAction: "Check transaction status before retrying safely" },
-  { status: "202 Accepted", when: "Asynchronous job accepted for processing", clientAction: "Track the supplied job URL for completion" },
-  { status: "504 Gateway Timeout", when: "Search or upstream provider timed out", clientAction: "Narrow the request or retry with backoff" },
+const errorRows = [
+  { outcome: "400 / 422", meaning: "Malformed request, or a well-formed request that violates a business rule", retry: "Do not repeat unchanged. Return field-level detail where safe" },
+  { outcome: "401 / 403", meaning: "Credentials absent or invalid / authenticated caller lacks permission", retry: "Reauthenticate or change authorization. Retrying the same credentials is pointless" },
+  { outcome: "404 / 409", meaning: "No such visible resource / version or state conflict with the current resource", retry: "Re-read or resolve the conflict. Define duplicate-create behavior separately" },
+  { outcome: "429", meaning: "A specific quota or rate budget is exhausted", retry: "Honor Retry-After when present. Use backoff with jitter" },
+  { outcome: "500 / 502 / 503 / 504", meaning: "Server, upstream, overload, or timeout failure", retry: "Retry only within a budget and only when replay is safe. Outcome may be unknown" },
+  { outcome: "202", meaning: "Work was accepted but is not complete", retry: "Follow the operation resource. Do not treat this as success of the final effect" },
 ];
 
-const tableContractTraits = [
-  {
-    trait: "Structured errors",
-    detail: "Machine-readable codes plus human messages, and never expose stack traces publicly.",
-  },
-  {
-    trait: "Safe retries",
-    detail: "Idempotency keys on POST, with GET, PUT, and DELETE documented as naturally idempotent where applicable.",
-  },
-  {
-    trait: "Stable pagination",
-    detail: "Cursor tokens over deep offset scans, with documented sort order guarantees.",
-  },
-  {
-    trait: "Explicit auth scopes",
-    detail: "Least-privilege tokens that separate read, write, and admin capabilities.",
-  },
-  {
-    trait: "Versioned evolution",
-    detail: "Deprecation headers, sunset dates, parallel /v1 and /v2 routes during migration.",
-  },
-  {
-    trait: "GraphQL contracts",
-    detail: "Schema-first SDL that makes nullable vs non-null fields explicit, deprecates fields via the @deprecated directive, caps query depth and complexity to bound the cost of a single request, and batches resolver lookups (for example with a DataLoader) to avoid N+1 query storms.",
-  },
-];
-const tableTradeoffs = [
-  {
-    benefit: "**Explicit contracts** (clients and services agree on error shapes, pagination tokens, and webhook signatures before code ships)",
-    cost: "**Documentation debt** (contracts drift unless OpenAPI and schema checks run in CI)",
-  },
-  {
-    benefit: "**Integration resilience** (idempotency keys and signed webhooks survive network retries without duplicate side effects)",
-    cost: "**Storage overhead** (idempotency records and webhook delivery logs consume Redis and DB capacity)",
-  },
-];
-
-const tableUsage = [
-  {
-    problem: "Payment checkout API",
-    usage: "Idempotency-Key header, structured 402/409 errors, webhook on settlement",
-  },
-  {
-    problem: "Partner B2B integration",
-    usage: "OAuth2 client-credentials scopes, rate-limit response headers, versioned base path",
-  },
-  {
-    problem: "Video transcoding job",
-    usage: "202 Accepted with a job_id, then GET /jobs/{id} polling or a callback URL on completion",
-  },
-  {
-    problem: "Bulk user import",
-    usage: "Batch POST with a per-row error array, allowing partial success without failing the entire upload",
-  },
+const transportRows = [
+  { surface: "Public resource API", fit: "HTTP + JSON with OpenAPI", watch: "Cache rules, browser compatibility, explicit null versus absent, and long deprecation windows" },
+  { surface: "Internal typed RPC", fit: "gRPC + Protobuf for streaming and generated clients", watch: "Deadlines, metadata, status mapping, and field-number compatibility" },
+  { surface: "Client-driven graph", fit: "GraphQL when clients genuinely need selectable related fields", watch: "Depth/complexity limits, persisted queries where appropriate, null propagation, resolver batching" },
+  { surface: "Durable asynchronous integration", fit: "Events or webhooks with stable IDs and replay", watch: "At-least-once delivery, ordering scope, deduplication, signature verification" },
 ];
 
 export const content: ConceptContent = {
@@ -87,246 +29,123 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. The contract begins after the happy path",
+      icon: "🤝",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Beyond picking HTTP vs gRPC, we define the contract: error shapes, pagination, idempotency, versioning, and webhook semantics. Integrators judge your API by predictability, not throughput alone.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">The set of conventions that define how callers interact with your system beyond transport choice, covering request and response shapes, failure semantics, auth boundaries, and evolution rules.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Make integrations predictable for humans and machines, so clients know how to retry, paginate, authenticate, and handle partial failures without tribal knowledge.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Public REST/GraphQL products, B2B partner APIs, payment and booking flows, async job platforms, and webhook-driven event notifications.</p>
-            </div>
-          </div>
+          <p><code>POST /payments</code> tells an integrator almost nothing. The useful contract says who owns the payment identity, which fields are immutable, what happens on timeout, whether the same key can return the original response, and how a partner learns the final state. Those decisions let a client recover without asking your on-call engineer what happened.</p>
+          <p>Separate transport, representation, and integration behavior. HTTP, gRPC, and GraphQL move requests. Schemas describe data. Idempotency, pagination, errors, deadlines, and webhooks define behavior across attempts and versions. A sound design can use JSON without becoming vague, and Protobuf does not by itself make retries safe.</p>
+          <p>At a gateway, keep authentication, routing, and coarse quotas separate from business authorization and invariants. The <Link prefetch={false} href="/system-design/problems/110-api-gateway-kong" className="content-internal-link">API Gateway</Link> design covers that enforcement boundary. <Link prefetch={false} href="/system-design/technologies/gateway-and-load-balancing" className="content-internal-link">Gateway and Load Balancing</Link> explains connection and overload responsibilities.</p>
         </div>
       ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Model operations and outcomes, not just nouns",
+      icon: "🧾",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We separate three layers in every API discussion:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">📡 Transport</p>
-              <p className="concept-subsection">HTTP/2, gRPC, and WebSocket describe how bytes move, which is covered in <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols</Link>.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">📜 Contract</p>
-              <p className="concept-subsection">Resources, fields, error codes, pagination tokens, and idempotency rules are what callers may depend on.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔌 Integration</p>
-              <p className="concept-subsection">Webhooks, batch imports, OAuth scopes, and SLA headers are how external systems stay in sync over time.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Name idempotency keys for POST retries, cursor-based pagination for large lists, and structured error codes rather than just 500. Versioning strategy, whether URL or header, comes up often, so pick one and explain the migration.</p>
-          </div>
+          <p>Start with resource ownership and identifiers, then expose the few operations that implement the required flows. A checkout needs create, read, and perhaps cancel. It does not need arbitrary field updates. For state transitions, an action such as <code>POST /reservations/{"{id}"}/cancel</code> can express preconditions more clearly than a generic PATCH.</p>
+          <p>Use resource versions for optimistic concurrency: return an ETag or version and accept <code>If-Match</code>. A stale writer receives 409 (or 412 with HTTP preconditions), reads current state, and decides whether its intent still applies. Blind last-write-wins is a semantic choice, not a neutral default.</p>
+          <CodeBlock language="json" code={`{
+  "error": {
+    "code": "INSUFFICIENT_FUNDS",
+    "message": "Available balance is below the requested amount.",
+    "request_id": "req_8f3a2b",
+    "retryable": false,
+    "details": [{ "field": "amount", "issue": "exceeds_available_balance" }]
+  }
+}`} />
+          <p>A machine-readable code is stable. Prose is for people and can change. Include a correlation ID, but never a stack trace, secret, or sensitive account detail. Do not rely on <code>retryable</code> alone: a retry also needs an idempotency contract and a deadline.</p>
         </div>
       ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Make timeout recovery deterministic",
+      icon: "🔑",
       content: (
         <div className="stack-md">
-          <p className="mb-2">API contracts define how services integrate, where versioning, errors, idempotency, and pagination shape reliability. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Multiple clients (web, mobile, partners) consume the same backend, or money-moving operations require exactly-once business semantics.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Ambiguous 500 errors, duplicate charges on retry, and breaking mobile apps silently when response fields disappear.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Operability, so that on-call engineers and partner developers can debug from logs and documented error codes alone.</p>
-            </div>
-          </div>
+          <p>For a non-idempotent create or charge, the client generates one key per logical operation and persists it across retries. The server scopes it to tenant and operation, stores a request fingerprint, atomically claims first use, and returns the stored outcome to duplicates. Reusing the key with a different body is a contract violation, commonly reported as 409 or 422. Choose one and document it.</p>
+          <FlowList items={[
+            { title: "First attempt claims the operation.", children: "A unique constraint or equivalent atomic claim prevents two concurrent handlers from executing the same command." },
+            { title: "The effect and result become recoverable.", children: "Commit deduplication with the authoritative business write where possible, and pass the same key to the downstream processor." },
+            { title: "A duplicate reads the outcome.", children: "Return the original response when complete. While still running, wait briefly, return 409, or expose an operation resource. Never start a second charge." },
+            { title: "An unknown result is reconciled.", children: "A processor timeout is not a declined payment. Keep the key and query or receive settlement before permitting a new attempt." },
+          ]} />
+          <p>A 24-hour key lifetime may cover a product&apos;s normal retry window, but a broker replay or delayed settlement can outlive it. Retention must match the longest replay and audit requirement. Redis alone is not a durable payment ledger. See <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> and <Link prefetch={false} href="/system-design/playbooks/safe-commands-and-exclusive-state" className="content-internal-link">Safe Commands and Exclusive State</Link>.</p>
         </div>
       ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Give errors a recovery instruction",
+      icon: "🚦",
       content: (
         <div className="stack-md">
-          <p >API design has five steps. <strong>Step 1 (resource model):</strong> nouns, IDs, and ownership boundaries. <strong>Step 2 (endpoints):</strong> the key CRUD and action routes with their HTTP verbs. <strong>Step 3 (errors):</strong> a structured envelope with a code, message, and retryable flag. <strong>Step 4 (idempotency):</strong> an Idempotency-Key header on POST and payment routes. <strong>Step 5 (pagination):</strong> cursor-based for deep lists, and state why not offset.</p>
-          <AsciiDiagram diagram={diagram1} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Use cursor pagination for large feeds because deep offset scans become expensive. Mention idempotency keys on any money-moving POST.</p>
-          </div>
+          <ContentTable headers={["Outcome", "Contract meaning", "Caller behavior"]} rows={errorRows} />
+          <p>401 asks &ldquo;who are you?&rdquo;, while 403 says the authenticated identity cannot perform this action. A 402 can represent a payment-specific business outcome, but it is not a universal billing protocol. Do not turn every domain failure into 500, and do not expose a different 404/403 response if that leaks the existence of a private resource.</p>
+          <p>Time on the wire makes 500, 502, and 504 ambiguous: the mutation may already have happened. The safe recovery is status lookup or replay with the same operation key, not a new request with a new key. Propagate deadlines and cancellation so an abandoned request does not keep consuming downstream capacity.</p>
+          <p>Rate responses should identify the applicable budget and reset/retry hint. Separate contractual per-key quotas from per-IP abuse controls. Put retries at a layer that understands the operation. Retrying at client, gateway, service, and driver multiplies load. <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Retries, Circuit Breakers, and Bulkheads</Link> covers that amplification.</p>
         </div>
       ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Make collections stable and bounded",
+      icon: "📄",
       content: (
         <div className="stack-md">
-          <p className="mb-2">The contract choices include REST, GraphQL, RPC, synchronous calls, webhooks, and versioning:</p>
-          <ContentTable headers={["Contract Trait", "What to Specify"]} rows={tableContractTraits} />
-          <section>
-            <h3>Common HTTP Error Responses</h3>
-            <p>Use a small, consistent set of errors. Return a machine-readable code and a safe message, and tell the client whether retrying is useful. Real-time connections may also require a fresh session after expiry.</p>
-            <ContentTable headers={["Status", "When", "Client Action"]} rows={tableErrorCodes} />
-          </section>
+          <p>Offset pagination is reasonable for small admin lists that need arbitrary page jumps. It degrades on deep scans because the database finds and discards preceding rows, and inserts or deletes can shift items between pages. A changing feed paginated by offset can show duplicates and omissions.</p>
+          <CodeBlock language="http" code={`GET /orders?limit=50&after=eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0zMFQwNDowMDowMFoiLCJpZCI6Im9yZF84MiJ9
+
+# Server applies a deterministic keyset predicate:
+WHERE (created_at, id) < (:created_at, :id)
+ORDER BY created_at DESC, id DESC
+LIMIT 51`} />
+          <p>The extra row determines <code>has_more</code>. Include both sort value and unique tie-breaker in an opaque, signed or otherwise tamper-resistant cursor when the cursor grants query scope. Index the same ordering. Cursors need not be encrypted unless they contain sensitive information, but clients must treat them as opaque.</p>
+          <p>Specify filter consistency, maximum page size, cursor expiry, and whether results are a snapshot or a moving live view. A keyset cursor prevents offset drift. It does not freeze the entire result set. For exports that cannot complete interactively, create an asynchronous export rather than allowing an unbounded page.</p>
         </div>
       ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Long work and webhooks need their own state machines",
+      icon: "📬",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Strict contracts improve integration but slow iteration, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+          <p>When processing exceeds the interactive latency budget, persist the job and return 202 with an operation URL. <code>POST /exports</code> returns <code>Location: /operations/op_123</code>. Reads expose <code>queued</code>, <code>running</code>, <code>succeeded</code>, <code>failed</code>, progress where meaningful, and a terminal result or actionable error. Job creation itself needs an idempotency key.</p>
+          <p>Do not hold a gateway connection for a multi-minute transcode. Poll with an advertised interval or use signed callbacks. Persist the job before acknowledging it, define worker retry and cancellation rules, and retain terminal status long enough for clients to recover. <Link prefetch={false} href="/system-design/playbooks/durable-work-and-scheduling" className="content-internal-link">Durable Work and Scheduling</Link> develops this lifecycle.</p>
+          <ul className="list-disc pl-4 space-y-1">
+            <li><strong>Webhook delivery:</strong> store an event ID and outbound attempt state. Retry with backoff and jitter. Delivery is normally at least once, so receivers deduplicate.</li>
+            <li><strong>Authentication:</strong> sign the exact raw body with HMAC and include a timestamp or delivery ID. Receivers verify before parsing and enforce a replay window. Rotate secrets without an outage.</li>
+            <li><strong>Recovery:</strong> provide a replay mechanism or retained event listing. Ordering is usually scoped to an aggregate or partition, not a global promise across independent retries.</li>
+            <li><strong>Batch writes:</strong> cap items and return per-item outcomes. A 200 with a result array is often simpler than 207 Multi-Status. Do not claim the entire batch was atomic when rows can succeed independently.</li>
+          </ul>
         </div>
       ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Choose the surface that fits the caller",
+      icon: "🔌",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Breaking changes, N+1 GraphQL queries, and missing idempotency on payments are the usual pitfalls, so the main failure modes are:</p>
-          <div >
-            <span className="font-bold text-accent">🔁 Retry Storms Without Idempotency</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A mobile client retries a failed payment POST three times. Without an idempotency key, the gateway creates three charges.</p>
-            <p ><strong>Mitigation:</strong> Require an Idempotency-Key on mutating endpoints, store the key-to-response mapping in Redis with a 24-hour TTL, and return the cached response on a duplicate key.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">📬 Webhook Delivery Gaps</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A partner endpoint is down for 10 minutes, so order-shipped events are lost with a fire-and-forget POST.</p>
-            <p ><strong>Mitigation:</strong> Persist outbound events in a queue, retry with exponential backoff, expose GET /webhooks/events for manual replay, and sign payloads with HMAC so partners can verify authenticity.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">📄 Offset Pagination Cliff</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> An admin dashboard requests page 5000 with offset=100000, so the database scans and discards 100k rows per request.</p>
-            <p ><strong>Mitigation:</strong> Use cursor pagination keyed on indexed columns, and document that arbitrary page jumps are unsupported for large datasets.</p>
-          </div>
+          <ContentTable headers={["Surface", "Good fit", "Contract risks to control"]} rows={transportRows} />
+          <p>GraphQL moves selection to the client but not cost control to the database. Enforce depth and complexity budgets, paginate list fields, batch resolver lookups to avoid N+1 queries, and decide how partial errors interact with non-null fields. A flexible query language is not permission to expose unrestricted joins.</p>
+          <p>For service-to-service calls, attach authentication scopes with least privilege, deadlines, request IDs, and idempotency metadata. Distinguish transport status from domain outcome. For server-push updates, specify reconnect, replay cursor, and authorization refresh. <Link prefetch={false} href="/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling" className="content-internal-link">Real-Time Delivery</Link> handles that protocol choice.</p>
         </div>
       ),
     },
     {
       type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
+      title: "8. Evolve without synchronized client releases",
+      icon: "🌱",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Public developer platforms, webhook integrations, and mobile clients drive API design depth:</p>
-          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
-        </div>
-      ),
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Review API contracts when the interviewer focuses on integration, not just storage:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Design contract details when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li><strong>Money or inventory moves</strong>, where idempotency and conflict codes are non-negotiable.</li>
-              <li><strong>Third parties integrate</strong>, where you publish OpenAPI, webhook schemas, and sandbox environments.</li>
-              <li><strong>Jobs exceed 2 seconds</strong>, where you return a 202 with a job resource instead of blocking the HTTP connection.</li>
-              <li><strong>Lists exceed 10k rows</strong>, where you use cursor pagination and optional export-to-file async endpoints.</li>
-              <li><strong>Breaking changes ship</strong>, where you bump the version, add a deprecation header, and give a long sunset window for public APIs (90 days or more is a common policy, not a standard).</li>
-            </ul>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p >API design complements the transport, resilience, and idempotency layers around it. The transport beneath the contract layer is <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols</Link>, and the client retry policy that aligns with your error semantics comes from <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breakers, Retries, and Bulkheads</Link>. The API-surface time budget in a 45-minute session is covered in <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>, and the exactly-once semantics behind idempotency keys live in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> problem uses idempotency keys and webhook settlement, and the <Link prefetch={false} href="/system-design/problems/110-api-gateway-kong" className="content-internal-link">API Gateway</Link> problem covers gateway-enforced contracts and rate limits.</p>
-        </div>
-      ),
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Structured Error Envelopes</h3>
-          <p >Avoid returning plain text or generic <code>{`{"error": "something went wrong"}`}</code>. Production APIs expose a stable machine code, a safe human message, optional field-level validation details, and a correlation ID for support:</p>
-          <CodeBlock language="json" code={`{
-  "error": {
-    "code": "INSUFFICIENT_FUNDS",
-    "message": "Account balance too low for this transfer.",
-    "request_id": "req_8f3a2b",
-    "details": [{ "field": "amount", "issue": "exceeds_available_balance" }]
-  }
-}`} />
-          <p >Map HTTP status to retry semantics explicitly in the docs. The 4xx codes are generally non-retryable except for 429, while 5xx and 503 are retryable with backoff. Interviewers notice when you distinguish <strong>401</strong> (who are you?) from <strong>403</strong> (I know you, but you cannot do this).</p>
-
-          <h3>Long-Running Operations: 202 Accepted Pattern</h3>
-          <p >When work exceeds HTTP timeout budgets (video transcode, report generation), accept the request synchronously and process asynchronously:</p>
-          <ol className="list-decimal pl-4 space-y-1">
-            <li><strong>POST /exports</strong> returns <strong>202 Accepted</strong> with <code>Location: /jobs/abc123</code> and body <code>{`{"status":"queued"}`}</code>.</li>
-            <li>Client polls <strong>GET /jobs/abc123</strong> until status is <code>completed</code> or <code>failed</code>.</li>
-            <li>Alternatively, the client supplies a <code>callback_url</code>, and the server POSTs a signed webhook on the terminal state.</li>
-          </ol>
-          <p >Never hold a TCP connection open for minutes, because load balancers and mobile networks will kill it.</p>
-
-          <h3>Batch APIs with Partial Success</h3>
-          <p >Importing 500 users in one request should not fail entirely because row 237 has an invalid email. Return <strong>207 Multi-Status</strong> (defined by WebDAV in RFC 4918) or a plain 200 with a per-item result array. The <code>index</code> field below is zero-based, so index 236 is row 237:</p>
-          <CodeBlock language="json" code={`{
-  "succeeded": 498,
-  "failed": 2,
-  "results": [
-    { "index": 235, "status": "ok", "id": "usr_991" },
-    { "index": 236, "status": "error", "code": "INVALID_EMAIL" }
-  ]
-}`} />
-          <p >Cap batch size server-side (e.g., max 1,000 items) and document throughput limits so clients chunk larger imports themselves.</p>
-
-          <h3>Webhook Security &amp; Delivery Guarantees</h3>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>HMAC signature</strong>: Include <code>X-Signature: sha256=...</code> over the raw body so partners can verify it with the shared secret.</li>
-            <li><strong>Idempotent delivery</strong>: Each event carries a unique <code>event_id</code>, and receivers dedupe within a 72-hour window.</li>
-            <li><strong>At-least-once delivery</strong>: Retry with backoff, and document that partners must handle duplicates.</li>
-            <li><strong>Replay endpoint</strong>: GET /webhooks/events?since=timestamp for partners to backfill after outage.</li>
-          </ul>
-
-          <h3>Rate Limit Transparency</h3>
-          <p >When returning 429, include headers so clients self-throttle without guessing:</p>
-          <CodeBlock language="http" code={`X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 0
-X-RateLimit-Reset: 1717084800
-Retry-After: 42`} />
-          <p >Differentiate per-API-key quotas from per-IP throttling, because B2B partners expect contractual limits rather than surprise blocks.</p>
-
+          <p>Prefer additive evolution: add optional response fields and new endpoints, accept unknown fields where appropriate, and keep old request behavior intact. Removing a field, tightening validation on existing traffic, changing a default, or changing meaning can all break clients even if the URL stays <code>/v1</code>.</p>
+          <p>When a break is unavoidable, run old and new behavior during a measured migration. Mark deprecation and sunset dates, observe old-client usage, and publish examples and tests. A 90-day window may fit some partners but is not a standard. Mobile versions and enterprise integrations can require much longer.</p>
+          <p>Generate contract tests from OpenAPI, Protobuf, or GraphQL schemas and run compatibility checks in CI. Documentation that is not tested drifts. The <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> applies retry-safe commands and settlement callbacks. <Link prefetch={false} href="/system-design/core-concepts/36-data-serialization-and-schema-evolution" className="content-internal-link">Serialization and Schema Evolution</Link> covers the bytes and compatibility rules beneath these APIs.</p>
         </div>
       ),
     },

@@ -1,113 +1,68 @@
-import type { ReactNode } from "react";
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "System Design Interview Patterns";
-export const summary = "Seven reusable architectural patterns that appear across most HLD interviews, covering real-time delivery, async workers, contention control, read and write scaling, blob uploads, and multi-step workflows, plus a practical time budget for a 45-minute session.";
+export const summary = "Turn an open-ended prompt into a defensible architecture: expose the workload's hard invariant, budget the critical paths, compose only the mechanisms the requirements need, and make failure behavior part of the design.";
 
-const prob = (slug: string, label: string) => (
-  <Link key={slug} prefetch={false} href={`/system-design/problems/${slug}`} className="content-internal-link">{label}</Link>
+const problem = (slug: string, label: string) => (
+  <Link prefetch={false} href={`/system-design/problems/${slug}`} className="content-internal-link">{label}</Link>
 );
 
 const concept = (slug: string, label: string) => (
-  <Link key={slug} prefetch={false} href={`/system-design/core-concepts/${slug}`} className="content-internal-link">{label}</Link>
+  <Link prefetch={false} href={`/system-design/core-concepts/${slug}`} className="content-internal-link">{label}</Link>
 );
 
-const join = (nodes: ReactNode[]) => (
-  <>{nodes.map((n, i) => (<span key={i}>{i > 0 ? ", " : ""}{n}</span>))}</>
+const playbook = (slug: string, label: string) => (
+  <Link prefetch={false} href={`/system-design/playbooks/${slug}`} className="content-internal-link">{label}</Link>
 );
 
-const tablePatterns = [
+const pressureRows = [
   {
-    pattern: "Real-Time Updates",
-    mechanic: "WebSocket, SSE, or long-poll with pub/sub fan-out to connected clients.",
-    role: "Push live state (chat, bids, dashboards) without polling every resource.",
-    examples: join([prob("07-real-time-chat", "Real-Time Chat"), prob("50-user-presence-system", "User Presence"), prob("90-realtime-bidding-system", "Real-Time Bidding"), prob("35-live-likes-reactions", "Live Likes")]),
+    pressure: "Live state must reach connected users",
+    decision: "Choose the delivery direction, reconnect cursor, and fan-out owner before choosing WebSocket or SSE",
+    omit: "No durable queue on every live message unless offline replay requires one",
+    application: "Real-Time Chat, Presence, Live Reactions",
   },
   {
-    pattern: "Long-Running Tasks",
-    mechanic: "Enqueue work to a durable queue so stateless workers process asynchronously.",
-    role: "Keep API latency low for transcoding, email, reports, and batch jobs.",
-    examples: join([prob("28-distributed-job-scheduler", "Job Scheduler"), prob("62-image-processing-pipeline", "Image Pipeline"), prob("93-email-service-gmail", "Email Service")]),
+    pressure: "Work outlives an HTTP request",
+    decision: "Persist a job, return an operation handle, define retries and terminal states",
+    omit: "No worker fleet for a fast idempotent lookup or small synchronous write",
+    application: "Image Processing, Email Service, Job Scheduler",
   },
   {
-    pattern: "Contention Control",
-    mechanic: "Distributed locks, compare-and-swap (CAS), or single-writer queues.",
-    role: "Prevent double-booking, overselling inventory, or duplicate payments.",
-    examples: join([prob("23-ticketing-system", "Ticketing"), prob("68-flash-sale-system", "Flash Sale"), prob("29-distributed-lock-manager", "Distributed Lock"), prob("24-payment-gateway", "Payment")]),
+    pressure: "Many callers compete for scarce state",
+    decision: "Name the invariant and put its check plus mutation in one authoritative operation",
+    omit: "No coarse distributed lock around an entire checkout",
+    application: "Ticketing, Flash Sale, Payment Gateway",
   },
   {
-    pattern: "Scaling Reads",
-    mechanic: "Read replicas, layered cache, and CDN edge delivery.",
-    role: "Absorb read-heavy traffic without overloading primary databases.",
-    examples: join([prob("01-url-shortener", "URL Shortener"), prob("06-news-feed-system", "News Feed"), prob("09-instagram", "Instagram"), prob("17-cdn", "CDN")]),
+    pressure: "Reads dwarf writes",
+    decision: "Locate the reusable result: CDN, cache, replica, or materialized view",
+    omit: "No cache for highly mutable data without a freshness and invalidation contract",
+    application: "URL Shortener, News Feed, Instagram",
   },
   {
-    pattern: "Scaling Writes",
-    mechanic: "Sharding, write batching, and pre-aggregation counters.",
-    role: "Spread write load and reduce hot-row pressure on a single node.",
-    examples: join([prob("04-unique-id-generator", "Unique ID"), prob("35-live-likes-reactions", "Live Likes"), prob("42-like-count-high-profile", "Like Count"), prob("38-user-analytics-pipeline", "Analytics")]),
+    pressure: "Writes saturate one key, partition, or node",
+    decision: "Partition independent work, batch, or aggregate without breaking the invariant",
+    omit: "No blind sharding of one atomic balance or one global rank",
+    application: "Analytics, High-Profile Like Count, Metrics",
   },
   {
-    pattern: "Large Blob Handling",
-    mechanic: "Presigned multipart upload directly to object storage.",
-    role: "Offload multi-GB files from application servers and API gateways.",
-    examples: join([prob("87-blob-storage-s3", "Blob Storage (S3)"), prob("25-dropbox-google-drive", "Dropbox"), prob("15-video-streaming-platform", "Video Streaming"), prob("26-pastebin", "Pastebin")]),
-  },
-  {
-    pattern: "Multi-Step Processes",
-    mechanic: "Saga compensations or workflow orchestrators (Temporal-style).",
-    role: "Coordinate checkout, booking, and onboarding across multiple services.",
-    examples: join([prob("22-ecommerce-platform", "E-Commerce"), prob("24-payment-gateway", "Payment"), prob("96-hotel-booking-system", "Hotel Booking"), prob("103-workflow-orchestration-temporal", "Temporal")]),
-  },
-  {
-    pattern: "Applied AI Systems",
-    mechanic: "LLM gateway, RAG retrieval, vector DB, sandboxed agents, multi-agent graphs.",
-    role: "Ship AI products with latency, cost, and safety constraints, not just model calls.",
-    examples: join([prob("108-llm-chat-application-chatgpt", "LLM Chat"), prob("109-ai-coding-assistant-cursor", "Cursor"), prob("111-document-qa-platform-rag", "RAG"), prob("113-vector-database-semantic-search", "Vector DB"), prob("114-autonomous-cloud-coding-agent", "Cloud Agent"), prob("115-multi-agent-orchestration-platform", "Multi-Agent")]),
-  },
-  {
-    pattern: "Platform & Infra",
-    mechanic: "Git hosting, CI/CD runners, K8s control plane, secrets/KMS, search clusters.",
-    role: "Design the tools engineers use to ship and operate software at scale.",
-    examples: join([prob("107-code-hosting-platform-github", "GitHub"), prob("118-cicd-platform-gitlab-github-actions", "CI/CD"), prob("119-kubernetes-control-plane", "Kubernetes"), prob("116-secrets-manager-kms", "Secrets"), prob("117-elasticsearch-search-cluster", "Elasticsearch")]),
+    pressure: "A large payload crosses the API",
+    decision: "Move bytes directly between client and blob storage. Keep metadata and authorization in the service",
+    omit: "No proxying a multi-GB upload through stateless application servers",
+    application: "Dropbox, Video Streaming, Blob Storage",
   },
 ];
 
-const tableReadingPath = [
-  { week: "Week 1", focus: "Foundational core concepts: identifiers, consistent hashing, caching, and these interview patterns", href: "/system-design/core-concepts" },
-  { week: "Weeks 2 to 4", focus: "Arch 25, the 25 highest-frequency problems", href: "/system-design/sheets/arch25" },
-  { week: "Weeks 5 to 8", focus: "Arch 50, adding senior depth and infra patterns", href: "/system-design/sheets/arch50" },
-  { week: "Weeks 9 to 12", focus: "Arch 75, adding the AI and platform problem sets", href: "/system-design/sheets/arch75" },
-];
-
-const tableReadArticle = [
-  { pass: "First pass (~20 min)", sections: "Interview Setup, then Architecture Diagram, Capacity, Deep-Dive Probes, and the Walkthrough" },
-  { pass: "Mock interview prep", sections: "Re-read the probes aloud, draw the HLD from memory, then compare it to the article diagram" },
-  { pass: "Staff depth", sections: "Design Evolution, Operational Reality, and cross-links to core concepts" },
-];
-
-const tableTiming = [
-  { phase: "Requirements & scope", duration: "~5 min", focus: "Functional vs non-functional, scale assumptions, in/out of scope" },
-  { phase: "Entities & relationships", duration: "~2 min", focus: "Core nouns, ownership boundaries, read vs write paths" },
-  { phase: "API surface", duration: "~5 min", focus: "Key endpoints, idempotency keys, pagination, error contracts" },
-  { phase: "High-level design", duration: "~15 min", focus: "Boxes-and-arrows diagram, data flow, bottleneck callouts" },
-  { phase: "Deep dives", duration: "~10 min", focus: "Interviewer-chosen topics: sharding, fan-out, failure modes" },
-  { phase: "Buffer / trade-offs", duration: "~8 min", focus: "Explicit trade-offs, evolution path, monitoring hooks" },
-];
-
-const tableTradeoffs = [
-  {
-    benefit: "**Pattern reuse** (once you recognize the shape such as feed, chat, or checkout, you spend less time inventing from scratch)",
-    cost: "**Over-application** (forcing WebSockets or sharding when a simple REST and cache design suffices loses credibility)",
-  },
-  {
-    benefit: "**Structured pacing** (a time budget prevents drowning in API details before drawing architecture)",
-    cost: "**Rigid scripts** (interviewers may jump to deep dives early, so adapt while keeping scope explicit)",
-  },
+const pacingRows = [
+  { window: "0–5 min", artifact: "Scope and constraints", detail: "Two or three core flows, explicit exclusions, consistency and latency targets" },
+  { window: "5–8 min", artifact: "Decision-driving estimates", detail: "Request rates, payload sizes, hot working set, retention, and the bottleneck they select" },
+  { window: "8–13 min", artifact: "Entities and API", detail: "Ownership, identifiers, core mutations, idempotency, and pagination or streaming" },
+  { window: "13–25 min", artifact: "End-to-end design", detail: "Read, write, asynchronous, and recovery paths with an explicit source of truth" },
+  { window: "25–40 min", artifact: "One or two deep dives", detail: "The hardest hotspot or correctness boundary, with alternatives and failure behavior" },
+  { window: "40–45 min", artifact: "Close the argument", detail: "Check every requirement against a mechanism. Summarize the cost and next scaling trigger" },
 ];
 
 export const content: ConceptContent = {
@@ -118,260 +73,114 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Recognize pressure, not a product category",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Meta-concept: system design interviews follow a repeatable structure. We clarify requirements, estimate scale, sketch high-level boxes, then deep-dive where the interviewer points.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">A catalog of recurring solution shapes and a delivery rhythm for 45-minute system design interviews.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Recognize which pattern applies, name it confidently, and allocate time so the interviewer sees requirements, architecture, and depth rather than just one area.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Product systems (feeds, chat, commerce), infra-adjacent designs (queues, storage), and any problem where the same building blocks reappear with different nouns.</p>
-            </div>
-          </div>
+          <p>A feed, an auction, and a payment checkout are not three architectures to memorize. Each is a small set of pressures: hot reads, live delivery, exclusive state, delayed work, or large bytes. Start with those pressures and the correctness rule the product cannot violate. Technology selection comes after.</p>
+          <p>The reusable unit is a <strong>mechanism with a boundary</strong>. &ldquo;Cache the hot lookup&rdquo; is incomplete until you name its authority and staleness. &ldquo;Use a queue&rdquo; is incomplete until you specify persistence, retries, and where completion is recorded. A pattern is useful only when you can explain what breaks without it.</p>
+          <p>Use the catalog as contrasting cases rather than templates. {problem("01-url-shortener", "URL Shortener")} centers on a small, cacheable mapping. {problem("23-ticketing-system", "Ticketing")} centers on an atomic reservation. {problem("15-video-streaming-platform", "Video Streaming")} separates large media bytes from metadata and processing. Copying boxes between them hides the actual decision.</p>
         </div>
       ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Write the invariant before the diagram",
+      icon: "📌",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Most interview problems reduce to one or two of these axes:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">📡 Push vs Pull</p>
-              <p className="concept-subsection">Does the client need live updates? If yes, plan fan-out and connection management. If no, cache + pagination on pull is enough.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">⚡ Sync vs Async</p>
-              <p className="concept-subsection">Can the user wait? Short requests stay on the API path. Anything over ~200 ms of CPU or I/O belongs on a queue with status polling or webhooks.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">📈 Read vs Write Hot</p>
-              <p className="concept-subsection">Identify the hot dimension first. Read-heavy workloads call for replicas and a CDN, while write-heavy workloads call for shard keys, batch writes, or aggregate counters.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Spend the first 5 minutes on scope and non-goals rather than architecture. Drive the conversation by saying &quot;I&apos;ll start with requirements, then back-of-envelope, then HLD.&quot; Ask which deep-dive they prefer. Silence while drawing is fine, so narrate your reasoning as you go.</p>
-          </div>
+          <p>Functional requirements name user-visible operations. An invariant states what remains true under concurrency and failure. Examples: a seat has at most one confirmed owner. A charge key produces at most one ledger entry. A reconnecting chat client can recover messages after its cursor. A completed upload is visible only after validation.</p>
+          <FlowList items={[
+            { title: "Identify the authority.", children: "Which store or ordered log decides the accepted state? A cache, search index, dashboard, and client echo are derived views." },
+            { title: "Place the atomic boundary.", children: "Keep a conditional update and its state transition together. A lock in one system does not automatically protect a write in another." },
+            { title: "Define duplicate behavior.", children: "A timeout is not proof of failure. Give mutations a stable operation identity and return the prior result on replay." },
+            { title: "Define recovery.", children: "Explain whether lost derived state is rebuilt, an interrupted job resumes, or a user must reconcile an unknown outcome." },
+          ]} />
+          <p>{playbook("safe-commands-and-exclusive-state", "Safe Commands and Exclusive State")} and {concept("34-idempotency-and-exactly-once-effects", "Idempotency and Exactly-Once Effects")} develop the mutation boundary. {playbook("ordered-facts-and-derived-views", "Ordered Facts and Derived Views")} covers rebuilding read models without treating them as truth.</p>
         </div>
       ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Match mechanisms to the measured pressure",
+      icon: "🧩",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Pattern recognition saves interview time, since we map the prompt to a shape before picking technologies. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">You have 45 minutes and must show structured thinking rather than a laundry list of technologies.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Spending 20 minutes on APIs with no diagram, or jumping to Kafka before clarifying scale and consistency needs.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Signal density, because interviewers score pattern recognition, trade-off articulation, and communication under time pressure.</p>
-            </div>
-          </div>
+          <ContentTable headers={["Pressure", "Decision to make", "Do not add automatically", "Catalog examples"]} rows={pressureRows} />
+          <p>Two mechanisms can be correct alone and wrong together. A cache in front of authoritative inventory does not serialize purchases. Pub/Sub in front of chat storage does not recover a disconnected client. A workflow retry without a stable activity key repeats the external side effect. Compose mechanisms at their handoffs, not just on the whiteboard.</p>
+          <p>Large uploads need a completion path: authorize a short-lived direct upload, validate object metadata and checksum on completion, then transition the metadata record to visible. Lifecycle rules remove abandoned multipart parts. {playbook("large-payload-lifecycle", "Large Payload Lifecycle")} makes that distinction concrete.</p>
         </div>
       ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Let arithmetic remove options",
+      icon: "🧮",
       content: (
         <div className="stack-md">
-          <p >The architecture has five functional stages. <strong>Step 1 (sync API):</strong> a client-facing REST or gRPC layer for interactive requests. <strong>Step 2 (async workers):</strong> a queue for long-running jobs. <strong>Step 3 (read scale):</strong> cache, replicas, and CDN on the hot path. <strong>Step 4 (write scale):</strong> shard or pre-aggregate when the math demands it. <strong>Step 5 (real-time):</strong> WebSocket or SSE with pub/sub if live updates are required. Omit the boxes the requirements do not need.</p>
-          <AsciiDiagram diagram={diagram1} />
-        </div>
-      ),
-    },
-    {
-      type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Seven recurring patterns, plus Applied AI and Platform for modern stacks, let us map the problem statement to one or two shapes before choosing databases:</p>
-          <ContentTable headers={["Pattern", "Core Mechanic", "Primary Role", "Example Problems"]} rows={tablePatterns} />
-        
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Spend the first five minutes on scope and non-goals. Say "I'll start with requirements, then back-of-envelope, then HLD", because that pacing signal matters as much as the diagram.</p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Pattern reuse accelerates design but over-application loses credibility, so we compare both:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
-        </div>
-      ),
-    },
-    {
-      type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">WebSocket storms, lock contention, SSE mismatch, and multipart orphans are the usual pitfalls, so we lead with them:</p>
-          <div >
-            <span className="font-bold text-accent">🔌 WebSocket Connection Storms</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A celebrity goes live and millions of clients open WebSocket connections to a single region. Connection memory and fan-out CPU saturate before application logic runs.</p>
-            <p ><strong>Mitigation:</strong> Regional connection gateways, connection limits per user, SSE for one-way feeds where bidirectional channels are unnecessary, and shard fan-out by topic or room ID.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">🔒 Lock Contention Under Flash Traffic</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A flash sale uses a global distributed lock on inventory rows. Lock wait queues grow, so P99 latency spikes and checkout times out.</p>
-            <p ><strong>Mitigation:</strong> Pre-decrement counters in Redis with CAS, partition inventory by SKU shard, or serialize purchases per SKU via a single-partition queue instead of coarse global locks.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">📡 SSE vs WebSocket Mis-Match</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A one-way stock ticker uses bidirectional WebSockets, wasting connection memory and complicating load balancer sticky-session config when SSE would suffice.</p>
-            <p ><strong>Mitigation:</strong> Use SSE for server-to-client only feeds, and reserve WebSockets for chat and collaborative editing where the client must push frequently.</p>
-          </div>
-
-          <div >
-            <span className="font-bold text-accent">📦 Multipart Upload Orphans</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> Clients start multipart uploads but never complete them. Incomplete parts accumulate storage cost and clutter lifecycle policies.</p>
-            <p ><strong>Mitigation:</strong> Short-lived presigned URLs, lifecycle rules to abort incomplete uploads after 24 hours, and server-side finalize webhooks that validate checksum before marking the object visible.</p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-8",
-      title: "8. How to Read Our Articles (~20 min)",
-      icon: "📖",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Use our article reading passes to build pattern fluency before mock interviews:</p>
-          <ContentTable headers={["Pass", "What to read"]} rows={tableReadArticle} />
-          <p className="concept-subsection">
-            Full curated path:{" "}
-            <Link prefetch={false} href="/prep-plan" className="text-[var(--primary)] font-medium">
-              Prep Plan
-            </Link>{" "}
-            hub. When two problems overlap, such as {prob("06-news-feed-system", "News Feed")} and {prob("08-twitter-timeline", "Twitter Timeline")}, read the essential article first, since the variants add product-specific constraints only.
-          </p>
-        </div>
-      ),
-    },
-    {
-      type: "section-9",
-      title: "9. Curated Learning Path",
-      icon: "🗓️",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Follow the curated learning path when preparing systematically, taking concepts before problems:</p>
-          <ContentTable headers={["Phase", "Focus"]} rows={tableReadingPath.map(({ week, focus }) => ({ week, focus }))} />
-          <ul className="space-y-1 concept-subsection">
-            <li><Link prefetch={false} href="/system-design/core-concepts" className="text-[var(--primary)] font-medium">Core concepts</Link></li>
-            <li><Link prefetch={false} href="/system-design/sheets/arch25" className="text-[var(--primary)] font-medium">Arch 25 sheet</Link></li>
-            <li><Link prefetch={false} href="/system-design/sheets/arch50" className="text-[var(--primary)] font-medium">Arch 50 sheet</Link></li>
-            <li><Link prefetch={false} href="/system-design/sheets/arch75" className="text-[var(--primary)] font-medium">Arch 75 sheet</Link></li>
+          <p>Estimate only quantities that change a component or its configuration. For one million redirects per day, average traffic is about <strong>12 requests/s</strong>. Even a generous 100× peak is about 1,200 requests/s. That supports a modest service plus a cache, not a fleet of shards justified by the word &ldquo;million.&rdquo; A viral mapping is a hot-key problem, not automatically a cluster-wide capacity problem.</p>
+          <p>For a 5 GB video, the important calculation is bytes through the application tier and upload duration, not request count. Direct multipart upload removes that bandwidth from the API and permits independent part retries. For one million concurrent connections, estimate gateway memory and fan-out per event. Average HTTP QPS says almost nothing about that bottleneck.</p>
+          <ul className="list-disc pl-4 space-y-1">
+            <li><strong>Read path:</strong> peak QPS × miss rate × authoritative-store cost. The miss rate determines whether the database survives cache loss.</li>
+            <li><strong>Write path:</strong> events/s × bytes/event × retention. Add replication and index overhead before choosing storage.</li>
+            <li><strong>Contention:</strong> operations targeting the same seat, SKU, account, or room. Aggregate QPS can be low while one key is overloaded.</li>
+            <li><strong>Async path:</strong> arrival rate × service time / worker parallelism. If arrivals exceed service capacity, lag grows until backpressure or more capacity changes it.</li>
           </ul>
         </div>
       ),
     },
     {
-      type: "section-10",
-      title: "10. Common HLD Usage (Interview Timing)",
-      icon: "💼",
+      type: "section-5",
+      title: "5. Draw one coherent request at a time",
+      icon: "✏️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">The timing table below is our default 45-minute pacing, which you should adapt when the interviewer steers early:</p>
-          <ContentTable
-            headers={["Interview Phase", "Time Budget", "What to Cover"]}
-            rows={tableTiming}
-          />
-          <p className="concept-subsection">Treat the table as a default, since senior interviewers often allocate more time to deep dives if your HLD is crisp. Always leave ~2 minutes to summarize trade-offs and next evolution steps.</p>
+          <p>Start with the client, application boundary, and authoritative store. Trace the primary read or write completely. Add a second flow only for a requirement the first cannot satisfy: live delivery, background processing, replay, or large-object transfer. Every box should own a named responsibility. Every arrow should say what operation crosses it.</p>
+          <p>A live auction illustrates composition without unnecessary boxes. The authoritative bid update checks <code>new_bid &gt;= current_bid + tick</code> and writes the accepted bid. An ordered auction event feeds connected-client fan-out and derived history. Catalog pages can come from a CDN. Settlement begins only after the close transition and uses idempotent payment commands. Redis may accelerate the hot decision, but it is not automatically the durable auction ledger.</p>
+          <p>When the interviewer narrows the problem, redraw the relevant boundary rather than adding more logos. {problem("90-realtime-bidding-system", "Real-Time Bidding")} exercises live fan-out and ordered auction state. {problem("24-payment-gateway", "Payment Gateway")} exercises durable, retry-safe external effects. {playbook("live-state-delivery", "Live State Delivery")} separates ephemeral connections from recoverable history.</p>
         </div>
       ),
     },
     {
-      type: "section-11",
-      title: "11. Decision Signals",
-      icon: "🚦",
+      type: "section-6",
+      title: "6. Make degradation a designed response",
+      icon: "🧯",
       content: (
         <div className="stack-md">
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Reach for these patterns when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li><strong>Real-time:</strong> When the prompt says &quot;users see updates within seconds,&quot; reach for WebSocket or SSE with pub/sub fan-out.</li>
-              <li><strong>Async work:</strong> When &quot;video processing takes minutes,&quot; reach for a queue, workers, and a job status API.</li>
-              <li><strong>Contention:</strong> When &quot;only one seat left&quot; or &quot;exactly once charge,&quot; reach for CAS, idempotency keys, or a saga.</li>
-              <li><strong>Read scale:</strong> When &quot;millions of reads, few writes,&quot; reach for cache-aside, read replicas, and a CDN.</li>
-              <li><strong>Write scale:</strong> When &quot;billions of events per day,&quot; reach for sharding by user or time, batch inserts, and counter aggregation.</li>
-              <li><strong>Large files:</strong> When &quot;upload a 5 GB video,&quot; reach for presigned multipart uploads to object storage.</li>
-              <li><strong>Multi-step:</strong> When &quot;reserve, pay, and ship, where any step can fail,&quot; reach for a saga or workflow engine.</li>
-              <li><strong>Applied AI:</strong> When &quot;multi-agent research and codegen pipeline,&quot; reach for a state graph as in {prob("115-multi-agent-orchestration-platform", "Multi-Agent Orchestration")}, an LLM gateway as in {prob("108-llm-chat-application-chatgpt", "LLM Chat")}, and optional RAG as in {prob("111-document-qa-platform-rag", "Document Q&A (RAG)")}.</li>
-            </ul>
-          </div>
+          <ul className="list-disc pl-4 space-y-2">
+            <li><strong>Cache or replica unavailable:</strong> bound and coalesce authoritative reads. Shed nonessential traffic instead of allowing a synchronized miss storm. State whether stale reads are acceptable.</li>
+            <li><strong>Connection gateway unavailable:</strong> clients reconnect with jitter and a cursor. Regional connection state can be rebuilt. Missed durable messages must be fetched from history.</li>
+            <li><strong>Worker or broker failure:</strong> redelivery is expected. Make the job handler idempotent, bound retries, route poison work aside, and expose lag rather than pretending execution is exactly once.</li>
+            <li><strong>Contention spike:</strong> narrow serialization to the contended entity. Preallocated per-shard stock requires an allocation and reconciliation protocol. It cannot independently enforce one exact global count.</li>
+            <li><strong>Partial workflow failure:</strong> resume from persisted state or compensate a completed step. A compensation is another retry-safe operation, not a distributed rollback.</li>
+          </ul>
+          <p>Mention the user-visible result: delayed processing, stale catalog, rejected purchase, or queued retry. &ldquo;The system is highly available&rdquo; says nothing unless you identify which operation continues and which guarantee is relaxed.</p>
         </div>
       ),
     },
     {
-      type: "section-12",
-      title: "12. Related Concepts",
-      icon: "🔗",
+      type: "section-7",
+      title: "7. Spend 45 minutes on decisions",
+      icon: "⏱️",
       content: (
         <div className="stack-md">
-          <p >These patterns lean on several core concepts. Transport choice for sync vs push workloads is covered in {concept("03-network-protocols-http-grpc-websocket-dns", "Network Protocols")}, and the saga pattern for multi-step flows is detailed in {concept("11-distributed-transactions-2pc-vs-saga", "Distributed Transactions: 2PC vs Saga")}. The first lever for read scaling is {concept("12-caching-patterns-and-invalidation", "Caching Patterns and Invalidation")}, backed by the static and media read path in {concept("16-cdn-and-edge-delivery", "CDN and Edge Delivery")}. The strangler and outbox moves for modernization interviews live in {concept("30-microservices-patterns-strangler-saga-outbox", "Microservices Patterns")}, and the gateway boundary contracts come from {concept("32-api-contract-and-integration-design", "API Contract and Integration Design")}.</p>
+          <ContentTable headers={["Window", "Artifact", "What good looks like"]} rows={pacingRows} />
+          <p>This is a budget, not a script. If the interviewer starts with flash-sale contention, move directly to the reservation invariant and hot-key behavior while keeping scope explicit. Do not spend ten minutes enumerating CRUD endpoints, and do not save the only difficult design question for the final minute.</p>
+          <p>Close by checking claims against requirements: the latency target has a path, the durability target has an authority, the scale target has a sizing argument, and each important dependency has a failure response. One justified simplification is stronger than three unexplained managed services.</p>
         </div>
       ),
     },
     {
-      type: "section-13",
-      title: "13. Deep Dive (Optional)",
-      icon: "🤿",
+      type: "section-8",
+      title: "8. Practice by contrasting designs",
+      icon: "🔁",
       content: (
         <div className="stack-md">
-          <h3>Pattern Composition: A Live Auction Example</h3>
-          <p >Real interviews rarely isolate a single pattern. An ad auction or flash sale typically composes four at once:</p>
-          <ol className="list-decimal pl-4 space-y-2">
-            <li><strong>Real-time bids</strong> arrive over WebSocket, and a regional gateway publishes to a partitioned Kafka topic keyed by auction ID.</li>
-            <li><strong>Contention</strong> on the winning bid uses CAS in Redis, which only increments if the new bid exceeds the current high by the minimum tick.</li>
-            <li><strong>Read scaling</strong> serves auction catalog pages from the CDN and edge cache, while bid history reads come from read replicas lagging ~100 ms behind the leader.</li>
-            <li><strong>Settlement</strong> after auction close triggers a saga that locks funds, records the winner, and notifies loser wallets, with compensating releases on failure.</li>
-          </ol>
-          <p >Walking through this composition in ~3 minutes demonstrates pattern fluency without drawing every box, which is a strong signal at senior level.</p>
-
-          <h3>Geographic Proximity Routing</h3>
-          <p >Location-aware products such as ride matching, food delivery, nearby friends, and edge CDN selection share a pattern distinct from generic read scaling:</p>
-          <ol className="list-decimal pl-4 space-y-2">
-            <li><strong>Index by geography</strong>: Store entities in geohash, S2, or H3 cells so &quot;nearby drivers&quot; becomes a bounded cell lookup rather than a full table scan.</li>
-            <li><strong>Regional partitioning</strong>: Route users to the datacenter closest to their coordinates, and run cross-region queries only when the search radius spans boundaries.</li>
-            <li><strong>Freshness against accuracy</strong>: Driver GPS updates every 3 to 5 seconds via WebSocket, and matchmaking reads a slightly stale position cache. Strong consistency on exact lat/lng is unnecessary, but results must refresh within one tick.</li>
-            <li><strong>Fallback hierarchy</strong>: Expand the search radius or adjacent geohash cells when supply is thin, which is product logic layered on top of spatial indexing.</li>
-          </ol>
-          <p >Name this pattern when problems mention Uber, Yelp, Tinder radius, or &quot;find nearest X,&quot; since it combines real-time updates, spatial data structures, and regional sharding without over-sharding on day one.</p>
+          <p>Read {problem("06-news-feed-system", "News Feed")} against {problem("08-twitter-timeline", "Twitter Timeline")} to see how fan-out and celebrity hotspots change materialization. Compare {problem("07-real-time-chat", "Real-Time Chat")} with {problem("50-user-presence-system", "User Presence")}: durable chat history and ephemeral presence need different loss and reconnect semantics.</p>
+          <p>Then explain one design aloud in five minutes, draw it from memory, and spend ten minutes defending a single bottleneck. Record assumptions you forgot to state. Reading more architectures without making those decisions yourself mostly improves recognition, not design judgment.</p>
+          <p>Use {concept("03-network-protocols-http-grpc-websocket-dns", "Network Protocols")} for transport boundaries, {concept("12-caching-patterns-and-invalidation", "Caching and Invalidation")} for derived read state, and {concept("11-distributed-transactions-2pc-vs-saga", "Distributed Transactions")} for multi-step completion. The playbooks connect these primitives to recurring catalog decisions rather than adding another list of patterns to memorize.</p>
         </div>
-      )
+      ),
     },
   ],
 };

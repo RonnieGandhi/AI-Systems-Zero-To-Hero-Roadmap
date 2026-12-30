@@ -1,80 +1,21 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList, Formula, FormulaList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1 } from "./ascii";
 
 export const title = "Vector Embeddings & ANN Search";
-export const summary = "Dense vector embeddings capture semantic meaning, and approximate nearest neighbor (ANN) indexes like HNSW and IVF make billion-scale similarity search feasible. This is the retrieval backbone of recommendations, semantic search, and RAG.";
+export const summary = "Build semantic retrieval as a measured candidate pipeline: version embeddings, choose a distance and ANN index, enforce metadata visibility, fuse lexical evidence, rerank, and tune recall against exact neighbors and product metrics.";
 
-const tableSimilarityMetrics = [
-  {
-    metric: "Cosine similarity",
-    formula: <Formula inline>{String.raw`\frac{\mathbf{a} \cdot \mathbf{b}}{\lVert\mathbf{a}\rVert\,\lVert\mathbf{b}\rVert}`}</Formula>,
-    when: "Default for normalized text embeddings, giving a scale-invariant direction match",
-  },
-  {
-    metric: "Dot product",
-    formula: <Formula inline>{String.raw`\sum_i a_i b_i`}</Formula>,
-    when: "When vectors are pre-normalized, since it is fastest on SIMD/GPU",
-  },
-  {
-    metric: "L2 (Euclidean) distance",
-    formula: <Formula inline>{String.raw`\sqrt{\sum_i (a_i - b_i)^2}`}</Formula>,
-    when: "Image embeddings and geographic coords, equivalent to cosine if normalized",
-  },
+const indexRows = [
+  { index: "Exact flat scan", mechanism: "Compare the query with every stored vector", strength: "Ground truth for recall tests. Simple and excellent on small corpora", cost: "O(Nd) distance work per query before filtering and implementation optimizations" },
+  { index: "HNSW", mechanism: "Greedy traversal of a layered proximity graph, then a wider layer-0 candidate search", strength: "Strong latency/recall and incremental inserts on memory-rich deployments", cost: "Graph memory, build/update cost, and recall controlled by parameters such as ef_search" },
+  { index: "IVF", mechanism: "Assign vectors to coarse centroids and inspect nprobe nearby lists", strength: "Tunable candidate budget. Combines well with compression and disk layouts", cost: "Skewed lists and too few probes hurt recall. Training and list maintenance are required" },
+  { index: "PQ / scalar quantization", mechanism: "Store short approximate codes or lower-precision coordinates instead of full float32 vectors", strength: "Reduces vector memory and bandwidth. PQ can estimate distances with lookup tables", cost: "Approximation can reduce ranking quality. Codebooks/training and reranking may be needed" },
 ];
 
-const tableAnnIndexes = [
-  {
-    index: "HNSW (Hierarchical NSW)",
-    mechanic: "Multi-layer proximity graph with greedy search from the top layer down",
-    tradeoff: "Best recall and latency balance, but high RAM and slow to build",
-  },
-  {
-    index: "IVF (Inverted File)",
-    mechanic: "K-means clusters, probing only the nearest centroids",
-    tradeoff: "Lower memory, with a tunable nprobe recall vs speed tradeoff",
-  },
-  {
-    index: "Product Quantization (PQ)",
-    mechanic: "Compress vectors into sub-codebooks",
-    tradeoff: "10 to 50x memory savings with approximate distances, and pairs with IVF",
-  },
-  {
-    index: "FAISS / Milvus / Pinecone",
-    mechanic: "Libraries and services built on HNSW, IVF, PQ, and GPU indexes (FAISS is a library, Milvus is self-hosted, Pinecone is managed)",
-    tradeoff: "Managed vs self-hosted ops tradeoff",
-  },
-];
-
-const tableTradeoffs = [
-  {
-    benefit: "**Semantic retrieval** (finds conceptually similar items even when keywords do not match)",
-    cost: "**Embedding drift** (model updates invalidate stored vectors, and the reindex cost is non-trivial)",
-  },
-  {
-    benefit: "**Sub-100ms ANN at billion scale** (HNSW and IVF avoid the brute-force O(n) scan)",
-    cost: "**Approximate recall** (tuning is required, and 95% recall may miss the best match)",
-  },
-];
-
-const tableUsage = [
-  {
-    system: "Recommendation platforms (Spotify built the Annoy ANN library)",
-    pattern: "User and item embeddings feed ANN candidate retrieval, then a reranker",
-    rationale: "Retrieve the top-500 similar items in milliseconds, and an ML reranker scores the final 20.",
-  },
-  {
-    system: "RAG document QA",
-    pattern: "Chunk embeddings in a vector DB feed top-K retrieval into LLM context",
-    rationale: "Semantic search finds relevant paragraphs that keyword search misses.",
-  },
-  {
-    system: "E-commerce search",
-    pattern: "Hybrid BM25 and dense vector with score fusion",
-    rationale: "Sparse retrieval catches exact SKUs, and dense retrieval catches synonyms and intent.",
-  },
+const similarityRows = [
+  { metric: "Cosine similarity", formula: <Formula inline>{String.raw`\frac{a\cdot b}{\lVert a\rVert\lVert b\rVert}`}</Formula>, use: "Directional text similarity. Normalize once so it becomes dot-product ranking" },
+  { metric: "Inner product", formula: <Formula inline>{String.raw`a\cdot b`}</Formula>, use: "Models trained for maximum-inner-product retrieval. On unit vectors it ranks like cosine" },
+  { metric: "Squared L2", formula: <Formula inline>{String.raw`\lVert a-b\rVert^2`}</Formula>, use: "Models trained with Euclidean geometry. Omit the square root for ranking" },
 ];
 
 export const content: ConceptContent = {
@@ -85,274 +26,110 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. Retrieval quality starts before the index",
+      icon: "🧬",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Semantic search and recommendations increasingly rely on vector embeddings and approximate nearest-neighbor indexes. We trade exact recall for speed at billion-vector scale.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">A fixed-length dense vector (typically 256 to 1536 floats) produced by a neural embedding model that maps text, images, or user behavior into a semantic space where similar items are geometrically close.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Enable similarity search, meaning &quot;find items most like this query,&quot; at scale using approximate nearest neighbor (ANN) indexes instead of brute-force comparison.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Recommendation candidate generation, semantic search, RAG retrieval, duplicate detection, image similarity, and personalization features.</p>
-            </div>
-          </div>
+          <p>An embedding model maps text, images, or interaction features into a fixed-dimensional space learned for a similarity task. &ldquo;Install a vector database&rdquo; does not specify that task. A model tuned for question–passage retrieval, product recommendations, and duplicate detection can produce very different neighborhoods.</p>
+          <p>Queries and documents must live in a compatible model space. Store <code>model_id</code>, model revision, preprocessing/chunking version, normalization, and distance metric with every index. A query encoded by v2 cannot be compared meaningfully with a corpus encoded by v1 merely because both have 768 dimensions.</p>
+          <p>Define a labeled evaluation set before tuning infrastructure: queries, relevant documents, access-control expectations, and freshness requirements. Measure recall@K against exact search plus downstream answer quality or ranking metrics. A high vector similarity score is not evidence of truth, permission, or business relevance.</p>
         </div>
       ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. Keep geometry consistent from training to query",
+      icon: "📐",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Embeddings turn &quot;find similar meaning&quot; into &quot;find nearest points in high-dimensional space.&quot; ANN indexes trade perfect accuracy for speed, so the interview answer is to retrieve candidates with ANN and then rerank with a heavier model.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">📐 Embedding</p>
-              <p className="concept-subsection">The model encodes input into a float vector. The same model version must encode both query and corpus for distances to be meaningful.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔍 ANN search</p>
-              <p className="concept-subsection">A graph (HNSW) or cluster-probe (IVF) approach skips most vectors and returns the top-K approximate neighbors in sub-linear time.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔀 Hybrid retrieval</p>
-              <p className="concept-subsection">Combine sparse BM25 (keyword) and dense vector scores using a weighted sum or reciprocal rank fusion (RRF).</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say &quot;approximate&quot; loudly, because ANN indexes (HNSW, IVF) sacrifice perfect recall for latency. Mention embedding model choice, re-ranking with a cross-encoder, and hybrid search (BM25 plus vectors) for production quality.</p>
-          </div>
+          <ContentTable headers={["Metric", "Expression", "Use and normalization"]} rows={similarityRows} />
+          <p>For unit-normalized vectors, <Formula inline>{String.raw`\lVert a-b\rVert^2 = 2 - 2a\cdot b`}</Formula>, so squared L2, cosine, and dot product induce the same ranking. They are not interchangeable on unnormalized vectors: dot product also rewards magnitude. Choose the geometry expected by the model and configure the index and query path identically.</p>
+          <p>Dimension and precision drive memory. One billion 768-dimensional float32 vectors require about <strong>3.072 TB decimal</strong> before IDs, metadata, graph edges, centroid lists, allocator overhead, and replicas. int8 cuts coordinate storage roughly fourfold but needs calibration and quality testing. PQ compresses further with a different approximation.</p>
+          <p>Do not assume higher dimensions improve retrieval. Compare task metrics, embedding latency, memory, and ANN behavior on your corpus. Model projection or a smaller model may be better than paying for dimensions that add little useful separation.</p>
         </div>
       ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. ANN changes the candidate budget, not the objective",
+      icon: "🕸️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Vector search finds nearest neighbors in embedding space, which is core to RAG, recommendations, and semantic search. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Catalogs exceed brute-force scan (millions+ vectors), queries are semantic not lexical, or personalization requires user/item similarity in embedding space.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Full-table cosine scans, keyword-only search missing synonyms, and cold-start recommendations with zero interaction history (content-based embeddings).</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Retrieval latency (p99 &lt; 50ms), recall@K for downstream rerankers, and index memory efficiency at billion-vector scale.</p>
-            </div>
-          </div>
+          <ContentTable headers={["Index", "Mechanism", "Strength", "Cost and tuning"]} rows={indexRows} />
+          <p>HNSW puts every vector in layer 0 and samples upper layers for longer jumps. Search greedily descends, then maintains a wider candidate set at layer 0. Larger <code>ef_search</code> generally improves recall at added latency. Larger <code>M</code> and <code>ef_construction</code> improve graph connectivity/search quality at memory and build cost. Deletions and updates need explicit graph/index maintenance, not just a metadata update.</p>
+          <p>IVF partitions vectors among coarse centroids. With 4,096 balanced lists and <code>nprobe=32</code>, the query examines roughly 0.8% of the list population, but the actual candidate fraction varies with skew. Missing the list containing the true neighbor loses it regardless of the distance computation inside other lists.</p>
+          <FormulaList items={[
+            { label: "Balanced IVF candidate fraction", formula: String.raw`32/4096 \approx 0.8\%` },
+            { label: "Example PQ code", formula: String.raw`768/8 = 96\ \text{subvectors};\quad96\times1\ \text{B}=96\ \text{B}` },
+            { label: "Coordinate compression", formula: String.raw`3072/96=32\times`, note: "Excludes IDs, metadata, coarse lists, codebooks, and any full-precision rerank copy." },
+          ]} />
         </div>
       ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. Filtering is part of correctness and recall",
+      icon: "🔐",
       content: (
         <div className="stack-md">
-          <p>RAG retrieval connects offline indexing to query-time context assembly.</p>
-          <FlowList
-            items={[
-              { title: "Embed", children: "Chunk documents and generate vectors via the embedding model." },
-              { title: "Index", children: "Insert into an ANN index (HNSW, IVF)." },
-              { title: "Query", children: "Embed the user question, and a k-NN search returns the top-k chunks." },
-              { title: "Augment", children: "Inject the chunks into the LLM prompt context." },
-              { title: "Filter", children: "Apply a metadata pre-filter before ANN to reduce the search space." },
-            ]}
-          />
-          <AsciiDiagram diagram={diagram1} />
-          <h3>Cosine similarity computation</h3>
-          <CodeBlock language="typescript" code={`const dot = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
-const norm = (a: number[]) => Math.sqrt(dot(a, a));
-
-const cosineSimilarity = (a: number[], b: number[]) => dot(a, b) / (norm(a) * norm(b));
-
-// Pre-normalize vectors at index time so cosine equals dot product (faster ANN)
-const normalize = (v: number[]) => v.map((x) => x / norm(v));
-
-// Weighted hybrid score (common interview pattern). BM25 scores are unbounded,
-// so min-max normalize them per query before mixing, or use RRF (below) instead.
-const finalScore = 0.3 * bm25Normalized + 0.7 * cosineSim;`} />
-
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Separate embedding generation (batch or offline) from query-time ANN, say HNSW for low-latency recall, and mention metadata filters before vector search.</p>
-          </div>
+          <p>Metadata filters enforce tenant, locale, catalog, freshness, and access-control constraints. They are not optional post-processing decoration. Returning an inaccessible chunk and removing it later can both leak timing/existence information and starve the final top-K of valid results.</p>
+          <p>Pre-filtering restricts candidates before traversal and works well when selective indexed predicates leave a useful search set, but an overly selective filter can make graph traversal disconnected or inefficient. Post-filtering retrieves extra ANN candidates then discards mismatches. With a 1% matching population, requesting exactly K candidates will rarely produce K valid results. Some engines integrate filtered traversal or maintain partitioned indexes.</p>
+          <ul className="list-disc pl-4 space-y-1">
+            <li>Benchmark recall and latency on the <strong>filtered</strong> query distribution, not only the full corpus.</li>
+            <li>Size oversampling from selectivity and validate it. Fixed <code>K × 2</code> is not a guarantee.</li>
+            <li>Partition by tenant/category only when partitions will not become tiny, highly skewed, or require enormous scatter/gather.</li>
+            <li>Keep authorization changes fresh. A fast index with day-old ACL metadata is a security defect, not a caching win.</li>
+          </ul>
+          <p><Link prefetch={false} href="/system-design/technologies/vector-retrieval" className="content-internal-link">Vector Retrieval</Link> compares engine responsibilities. For small highly selective searches, an exact scan over the filtered candidate set can beat a complex global ANN traversal.</p>
         </div>
       ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Hybrid retrieval and reranking fix different errors",
+      icon: "🔀",
       content: (
         <div className="stack-md">
-          <p className="mb-2">We compare HNSW vs IVF, cosine vs dot product, and the dimension trade-offs:</p>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><strong>Similarity metrics</strong>: pick one and stay consistent across index and query:</li>
-          </ul>
-          <ContentTable headers={["Metric", "Formula", "When to Use"]} rows={tableSimilarityMetrics} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>ANN index families</strong>: the index choice drives latency, memory, and recall:</li>
-          </ul>
-          <ContentTable headers={["Index", "Mechanic", "Tradeoff"]} rows={tableAnnIndexes} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>Dimensionality</strong>: 384 to 768 is common for sentence transformers and 1536 for OpenAI ada, and more dimensions are not always better, so match the model to the use case.</li>
-            <li><strong>Sharding</strong>: partition the index by category, geography, or consistent hash, then fan the query out to shards and merge the top-K globally.</li>
-            <li><strong>Freshness</strong>: new items need an embedding plus an incremental index insert, and a nightly batch rebuild trades latency against consistency compared to an online HNSW insert.</li>
-          </ul>
+          <p>Dense retrieval catches paraphrase and intent. BM25 catches exact names, SKUs, rare identifiers, and term overlap. Run both when both failure modes matter. Weighted score sums require comparable calibration because raw BM25 and cosine values do not naturally share a scale. Reciprocal Rank Fusion avoids that score normalization:</p>
+          <Formula>{String.raw`\operatorname{RRF}(d)=\sum_{r\in\text{rankings}}\frac{1}{k+\operatorname{rank}_r(d)},\qquad k\approx60\ \text{is common}`}</Formula>
+          <FlowList items={[
+            { title: "Retrieve independent candidates.", children: "For example BM25 top-100 and ANN top-100, with metadata and authorization applied correctly to each path." },
+            { title: "Fuse by stable document identity.", children: "RRF combines ranks and rewards documents supported by either or both retrievers. Deduplicate chunks that represent the same source span." },
+            { title: "Rerank a bounded set.", children: "A cross-encoder sees query and candidate together and is more expensive but often more precise than independent embeddings. Rerank tens or hundreds, not the whole corpus." },
+            { title: "Assemble context deliberately.", children: "Apply business rules, token budgets, diversity, recency, and citation metadata after relevance ranking. Retrieval never guarantees a grounded generated answer." },
+          ]} />
+          <p>The <Link prefetch={false} href="/system-design/problems/101-search-ranking-learning-to-rank" className="content-internal-link">Search Ranking</Link> design extends this pipeline with learned ranking. <Link prefetch={false} href="/system-design/technologies/elasticsearch-for-retrieval" className="content-internal-link">Elasticsearch</Link> can serve lexical and vector retrieval in some architectures. Separate engines are justified only by measured capability or scaling needs.</p>
         </div>
       ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. RAG indexing is a document lifecycle",
+      icon: "📚",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Semantic recall trades index build cost, memory, and approximate accuracy, so each choice has a cost:</p>
-          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
-          <p className="concept-subsection"><strong>Two-stage retrieval</strong> is the standard interview pattern: ANN returns 200 to 1000 cheap candidates, and a cross-encoder or learning-to-rank model reranks them to the top 10 to 20. Never run a cross-encoder on the full billion-item corpus.</p>
+          <p>For document QA, chunk along document structure where possible rather than blindly splitting every 500 tokens. A 256–512 token target with modest overlap is a starting experiment, not a law. Keep <code>document_id</code>, revision, source offsets, heading path, ACL, and embedding version with each chunk so citations and deletion remain possible.</p>
+          <p>Embed and index asynchronously from document ingestion, then publish a searchable revision only when its required chunks are complete. Updates need stable chunk identities, obsolete-vector deletion, and a reader-visible revision policy. Document deletion must remove source text, metadata, cached answers where required, and every vector copy rather than merely hide the document in search.</p>
+          <p>During model migration, build a separate versioned index, backfill, compare quality and recall, then switch query traffic. Dual writes keep both indexes current during migration. In-place mixed-model vectors are not a valid rollback strategy. Cache query embeddings/results only with tenant-aware keys and freshness bounds.</p>
+          <p>The <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA with RAG</Link> design applies this lifecycle. <Link prefetch={false} href="/system-design/playbooks/retrieval-and-ranking" className="content-internal-link">Retrieval and Ranking</Link> separates candidate generation from final ordering.</p>
         </div>
       ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Scale by shard behavior and recovery, not vector count alone",
+      icon: "🧯",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Stale embeddings, cold-start, and hallucination from bad retrieval all need named mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">📉 Recall Collapse (Under-Tuned ANN)</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> IVF with nprobe=1 on a skewed cluster misses the true nearest neighbor, so users see irrelevant recommendations.</p>
-            <p ><strong>Mitigation:</strong> Benchmark recall@K on held-out queries, increase nprobe or HNSW ef_search, and A/B test recall against latency.</p>
-          </div>
-          <div >
-            <span className="font-bold text-accent">🔄 Embedding Model Version Skew</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> The query is encoded with the v2 model while the index was built with v1, so distances are meaningless.</p>
-            <p ><strong>Mitigation:</strong> Dual-write during migration, add a version tag on index shards, and run a blue/green reindex before cutover.</p>
-          </div>
-          <div >
-            <span className="font-bold text-accent">💾 RAM Explosion at Scale</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> <Formula inline>{String.raw`1\text{B} \times 768\ \text{dimensions} \times 4\ \text{bytes} \approx 3\ \text{TB}`}</Formula> of raw vectors before HNSW graph overhead.</p>
-            <p ><strong>Mitigation:</strong> Product quantization (PQ), int8 scalar quantization, tiering the hot catalog in RAM with the cold catalog on disk (DiskANN), or sharding across nodes.</p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">RAG chatbots, product recommendations, and image similarity use vector search:</p>
-          <ContentTable headers={["Production System", "Pattern", "Rationale"]} rows={tableUsage} />
-        </div>
-      ),
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Add vector DB when similarity search on embeddings is the core query pattern:</p>
-          <div >
-            <span className="font-bold text-accent-2 block mb-2">🎯 Reach for vector ANN when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li><strong>Semantic similarity</strong> matters more than exact keyword match (RAG, &quot;similar products&quot;).</li>
-              <li><strong>Catalog &gt; 100K items</strong> where brute-force scan is too slow.</li>
-              <li><strong>Cold-start content</strong>: embed item metadata such as title and tags for recommendations before interaction data exists.</li>
-              <li><strong>Multimodal search</strong>: image and text live in a shared embedding space.</li>
-            </ul>
-          </div>
-          <div className="concept-subsection">
-            <span className="font-bold text-accent block mb-2">⏭️ Skip vectors when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>Exact match suffices (SKU lookup, user_id fetch), where a B-tree index wins.</li>
-              <li>The corpus fits in memory for brute-force (under 50K vectors), where HNSW overhead is not justified.</li>
-              <li>Interpretability is required, since &quot;why this result?&quot; is harder with dense vectors than with BM25 term overlap.</li>
-            </ul>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Vector search connects to indexing, caching, and Applied AI interview patterns. The inverted indexes for sparse BM25 in <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing &amp; Query Optimization</Link> complement dense ANN indexes, and <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns</Link> let you cache hot query embeddings and top-K results for trending searches.</p>
-          <p className="mb-2">On the problem side, the <Link prefetch={false} href="/system-design/problems/48-recommendation-system" className="content-internal-link">Recommendation System</Link> combines two-tower embeddings with ANN candidate retrieval and a reranker, <Link prefetch={false} href="/system-design/problems/101-search-ranking-learning-to-rank" className="content-internal-link">Search Ranking (Learning to Rank)</Link> uses the ANN recall stage to feed an LTR reranker, the <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> chains chunk embeddings, vector DB retrieval, and LLM generation, and the <Link prefetch={false} href="/system-design/problems/12-search-engine" className="content-internal-link">Search Engine</Link> builds a hybrid sparse and dense retrieval pipeline.</p>
-        </div>
-      ),
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>HNSW Internals (Interview Sketch)</h3>
-          <p >Hierarchical Navigable Small World builds a multi-layer graph. Layer 0 contains every vector with dense local links. Upper layers are subsamples with longer jumps. Search starts at the entry point in the top sparse layer, greedily moves to the nearest neighbor until stuck, drops to the next layer, repeats until layer 0, then expands a candidate list controlled by <code>ef_search</code>.</p>
+          <p>Sharding reduces per-node memory but adds top-K merge, uneven shard load, partial failures, and more complicated filtered recall. A query retrieves K per shard then merges globally. Returning only K total across shards is incorrect. Replication improves query capacity and availability but multiplies index memory and update work.</p>
           <ul className="list-disc pl-4 space-y-1">
-            <li><strong>ef_construction</strong> (build time): higher values give better graph quality but a slower index build.</li>
-            <li><strong>ef_search</strong> (query time): higher values give better recall but higher latency.</li>
-            <li><strong>M</strong> (max neighbors per node per upper layer, with layer 0 typically allowing 2M): 16 to 48 is a common range, and a higher M means more RAM and better recall.</li>
+            <li><strong>Recall collapse:</strong> compare ANN results with exact neighbors on representative queries. Tune ef_search/nprobe, quantization, filters, and candidate oversampling together.</li>
+            <li><strong>Hot shard:</strong> category/tenant partitioning can concentrate traffic and produce tiny or huge lists. Hash distribution spreads vectors but does not remove a globally popular query burden.</li>
+            <li><strong>Index loss:</strong> retain source documents and versioned embedding manifests so an index can be rebuilt. The vector index is usually derived state, not the only copy of the corpus.</li>
+            <li><strong>Freshness lag:</strong> expose indexing delay and failed embedding jobs. A nightly rebuild is cheaper operationally but unsuitable when newly uploaded content must be searchable immediately.</li>
           </ul>
-
-          <h3>IVF + PQ Memory Math</h3>
-          <p>IVF with 4096 centroids partitions vectors into clusters. At query time, probe the nearest <code>nprobe</code> centroids (for example, 32 of 4096), searching only about 0.8% of the corpus when clusters are balanced. Product Quantization splits each 768-dim vector into 96 sub-vectors of 8 dims, each mapped to one of 256 centroids (1 byte each), with approximate distance via lookup tables.</p>
-          <FormulaList
-            items={[
-              { label: "IVF search space", formula: String.raw`32 / 4096 \approx 0.8\%\ \text{of the corpus}` },
-              { label: "PQ vector size", formula: String.raw`96 \times 1 = 96\ \text{bytes},\quad 768 \times 4 = 3072\ \text{bytes raw}` },
-              { label: "Compression", formula: String.raw`3072 / 96 = 32\times\ \text{smaller}`, note: "Before the IVF and codebook overhead." },
-            ]}
-          />
-
-          <h3>Hybrid Sparse + Dense Retrieval</h3>
-          <p>Reciprocal Rank Fusion (RRF) needs no score normalization:</p>
-          <CodeBlock language="python" code={`def rrf_score(rank_sparse, rank_dense, k=60):
-    return 1/(k + rank_sparse) + 1/(k + rank_dense)`} />
-          <FlowList
-            items={[
-              { title: "BM25 top-100", children: "Retrieve from Elasticsearch." },
-              { title: "ANN top-100", children: "Retrieve from Milvus/FAISS." },
-              { title: "Merge by doc_id", children: "Compute RRF and return top-20." },
-              { title: "Cross-encoder rerank", children: "Rerank top-20 to produce the final top-10." },
-            ]}
-          />
-          <p >Sparse retrieval catches exact entity names and SKUs, while dense retrieval catches paraphrases (where &quot;laptop&quot; matches &quot;notebook computer&quot;). The <Link prefetch={false} href="/system-design/problems/101-search-ranking-learning-to-rank" className="content-internal-link">Search Ranking (Learning to Rank)</Link> problem extends this with a learning-to-rank model on hand-crafted and embedding features.</p>
-
-          <h3>RAG Chunking Strategy</h3>
-          <p >For the <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> problem, split documents into 256 to 512 token chunks with 50-token overlap, embed each chunk, and store chunk_id mapped to (doc_id, offset, vector). At query time, retrieve the top-K chunks, dedupe by doc_id, and pass them to the LLM with citation metadata. Re-rank chunks with a cross-encoder before context assembly to reduce the hallucination surface.</p>
-
-          <h3>FAISS Quick Reference</h3>
-          <ul className="list-disc pl-4 space-y-1">
-            <li><code>IndexFlatL2</code>: exact brute force, used as the baseline for recall benchmarks.</li>
-            <li><code>IndexIVFPQ</code>: IVF with PQ, for billion-scale under RAM constraints.</li>
-            <li><code>IndexHNSWFlat</code>: HNSW without compression, giving the best recall and latency for RAM-rich deployments.</li>
-            <li>GPU indexes (<code>GpuIndexIVFPQ</code>) for batch embedding ingestion and high-QPS serving.</li>
-          </ul>
+          <p>Exact flat FAISS search is the recall baseline. HNSW and IVF/PQ serve different memory/latency points, while DiskANN-style systems target SSD-resident large indexes. Managed services reduce some operations but not model versioning, ACL correctness, evaluation, or recovery design.</p>
+          <p>See <Link prefetch={false} href="/system-design/problems/48-recommendation-system" className="content-internal-link">Recommendation System</Link> for candidate generation, <Link prefetch={false} href="/system-design/problems/113-vector-database-semantic-search" className="content-internal-link">Vector Database</Link> for the storage system itself, and <Link prefetch={false} href="/system-design/problems/12-search-engine" className="content-internal-link">Search Engine</Link> for hybrid retrieval.</p>
         </div>
       ),
     },

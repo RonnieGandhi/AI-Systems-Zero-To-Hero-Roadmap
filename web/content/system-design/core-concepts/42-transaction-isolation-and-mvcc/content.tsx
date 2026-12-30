@@ -1,134 +1,53 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, FlowList } from "@/content/components";
-import { AsciiDiagram } from "@/components/ascii-diagram";
+import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
-import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Transaction Isolation and MVCC";
-export const summary = "Isolation decides which concurrency anomalies a transaction can observe, and MVCC lets readers and writers proceed without blocking each other. Pick the narrowest tool that protects the invariant, from an atomic UPDATE to row locks, version checks, or SERIALIZABLE with retries.";
+export const summary = "MVCC gives transactions consistent row-version snapshots without blocking readers and writers, but it does not prevent every concurrent invariant violation. Protect each invariant with the narrowest suitable atomic statement, lock, version check, constraint, or serializable transaction and retry retryable aborts.";
 
-const anomalies = [
-  {
-    name: "Dirty read",
-    allowed: "Allowed only at READ UNCOMMITTED. PostgreSQL never allows it and treats READ UNCOMMITTED as READ COMMITTED.",
-    timeline: `T1: BEGIN;
-T1: UPDATE accounts SET balance = 0 WHERE id = 7;
-T2: SELECT balance FROM accounts WHERE id = 7;     -- returns 0, T1 has not committed
-T1: ROLLBACK;                                      -- balance is 500 again
-T2: acted on a balance of 0 that never officially existed`,
-  },
-  {
-    name: "Non-repeatable read",
-    allowed: "Allowed at READ UNCOMMITTED and READ COMMITTED, because each statement sees the newest committed data.",
-    timeline: `T1: BEGIN;
-T1: SELECT balance FROM accounts WHERE id = 7;     -- 500
-T2: UPDATE accounts SET balance = 300 WHERE id = 7;  COMMIT;
-T1: SELECT balance FROM accounts WHERE id = 7;     -- 300, same row, same transaction, new answer`,
-  },
-  {
-    name: "Phantom read",
-    allowed: "The standard allows it up to REPEATABLE READ. PostgreSQL REPEATABLE READ prevents it. A row lock cannot protect a row that does not exist yet.",
-    timeline: `T1: BEGIN;
-T1: SELECT count(*) FROM bookings WHERE room_id = 12 AND night = '2026-12-24';   -- 0, looks free
-T2: INSERT INTO bookings (room_id, night, guest_id) VALUES (12, '2026-12-24', 88);  COMMIT;
-T1: SELECT count(*) FROM bookings WHERE room_id = 12 AND night = '2026-12-24';   -- 1, a new row matches`,
-  },
-  {
-    name: "Lost update",
-    allowed: "Happens whenever code reads a value, computes in the application, and writes it back. Possible at READ COMMITTED. PostgreSQL REPEATABLE READ fails the second writer, InnoDB REPEATABLE READ does not.",
-    timeline: `items.stock = 10 for id 42
-T1: SELECT stock FROM items WHERE id = 42;         -- 10
-T2: SELECT stock FROM items WHERE id = 42;         -- 10
-T1: UPDATE items SET stock = 9 WHERE id = 42;  COMMIT;     -- application computed 10 - 1
-T2: UPDATE items SET stock = 9 WHERE id = 42;  COMMIT;     -- application computed 10 - 1
-Final stock is 9 after two sales, and it should be 8`,
-  },
-  {
-    name: "Write skew",
-    allowed: "Allowed at PostgreSQL REPEATABLE READ (snapshot isolation) and at InnoDB REPEATABLE READ (snapshot reads). Only SERIALIZABLE (or an explicit lock or constraint) prevents it.",
-    timeline: `Rule: at least one doctor stays on call. Alice and Bob are both on call.
-T1: SELECT count(*) FROM doctors WHERE on_call;    -- 2, so Alice may leave
-T2: SELECT count(*) FROM doctors WHERE on_call;    -- 2, so Bob may leave
-T1: UPDATE doctors SET on_call = false WHERE name = 'Alice';  COMMIT;
-T2: UPDATE doctors SET on_call = false WHERE name = 'Bob';    COMMIT;
-Zero doctors on call. The writes touched different rows, so no write conflict was ever seen`,
-  },
+const tableAnomalies = [
+  { anomaly: "Dirty read", mechanism: "A transaction observes another transaction's uncommitted value, which later rolls back", example: "T1 sets balance=0; T2 reads 0 and acts; T1 rolls back to 500", status: "READ UNCOMMITTED permits it in the standard; PostgreSQL never permits dirty reads and treats READ UNCOMMITTED as READ COMMITTED." },
+  { anomaly: "Non-repeatable read", mechanism: "The same row returns different committed values within one transaction", example: "T1 reads 500; T2 commits 300; T1 reads 300", status: "Allowed at READ COMMITTED because each statement takes a new snapshot; a stable REPEATABLE READ snapshot prevents it." },
+  { anomaly: "Phantom", mechanism: "Re-executing a predicate returns newly inserted/deleted matching rows", example: "T1 sees zero bookings for room/night; T2 inserts one and commits; T1 sees one", status: "The standard permits phantoms at REPEATABLE READ; PostgreSQL snapshots and InnoDB next-key locking have stronger engine-specific behavior." },
+  { anomaly: "Lost update", mechanism: "Two transactions read the same value, compute independently, and overwrite each other", example: "Both read stock=10 and write 9 after two sales; correct final stock is 8", status: "Possible with application read-modify-write at READ COMMITTED. PostgreSQL REPEATABLE READ aborts a conflicting second writer; do not generalize that to every engine." },
+  { anomaly: "Write skew", mechanism: "Transactions read an overlapping predicate, then update different rows and jointly violate a cross-row rule", example: "Both doctors see two on call and independently remove themselves; zero remain", status: "Snapshot isolation, including PostgreSQL REPEATABLE READ, allows it. SERIALIZABLE or explicit conflict materialization/locking is required." },
 ];
 
 const tableLevels = [
-  { level: "READ UNCOMMITTED", dirty: "Possible", nonRepeatable: "Possible", phantom: "Possible" },
+  { level: "READ UNCOMMITTED", dirty: "Possible by the standard", nonRepeatable: "Possible", phantom: "Possible" },
   { level: "READ COMMITTED", dirty: "Prevented", nonRepeatable: "Possible", phantom: "Possible" },
-  { level: "REPEATABLE READ", dirty: "Prevented", nonRepeatable: "Prevented", phantom: "Possible by the standard, engine dependent in practice" },
+  { level: "REPEATABLE READ", dirty: "Prevented", nonRepeatable: "Prevented", phantom: "Possible by the standard; implementation dependent" },
   { level: "SERIALIZABLE", dirty: "Prevented", nonRepeatable: "Prevented", phantom: "Prevented" },
 ];
 
 const tableEngines = [
-  { engine: "PostgreSQL READ COMMITTED (default)", phantom: "Possible", lost: "Possible", skew: "Possible" },
-  { engine: "PostgreSQL REPEATABLE READ (snapshot isolation)", phantom: "Prevented", lost: "Prevented, the second writer gets a serialization failure", skew: "**Possible**" },
-  { engine: "PostgreSQL SERIALIZABLE (SSI)", phantom: "Prevented", lost: "Prevented", skew: "Prevented, but a transaction may abort and must be retried" },
-  { engine: "MySQL InnoDB REPEATABLE READ (default)", phantom: "Prevented for plain reads by the snapshot, and for locking reads by next-key locks", lost: "Possible with plain reads, so use a locking read or an atomic UPDATE", skew: "**Possible**" },
-  { engine: "MySQL InnoDB SERIALIZABLE", phantom: "Prevented, plain reads inside a transaction take shared locks", lost: "Prevented", skew: "Prevented, with more blocking and deadlocks" },
+  { engine: "PostgreSQL READ COMMITTED (default)", snapshot: "New snapshot per statement", conflict: "Lost update and write skew are possible in application read/decide/write flows", response: "Use an atomic conditional statement, row lock, or version check for the invariant." },
+  { engine: "PostgreSQL REPEATABLE READ", snapshot: "One transaction snapshot; snapshot isolation prevents non-repeatable reads and phantoms", conflict: "Second writer of a row changed since the snapshot gets a serialization failure; write skew remains possible", response: "Retry SQLSTATE 40001; use SERIALIZABLE or explicit locking for cross-row rules." },
+  { engine: "PostgreSQL SERIALIZABLE (SSI)", snapshot: "Snapshot execution plus dangerous-dependency tracking", conflict: "A transaction may abort even though it did not simply overwrite the same row; conservative false positives are possible", response: "Retry the entire transaction, reads included; keep contention and transaction duration bounded." },
+  { engine: "MySQL InnoDB REPEATABLE READ (default)", snapshot: "Consistent plain reads; locking reads/writes see current records", conflict: "Plain-read lost update and write skew remain possible; next-key locks guard scanned ranges", response: "Use atomic UPDATE/locking reads. Unique equality lookups and nonunique range scans have different gap-lock behavior." },
+  { engine: "MySQL InnoDB SERIALIZABLE", snapshot: "Plain transactional reads become locking reads", conflict: "Stronger serialization with more blocking and deadlock potential", response: "Retry deadlock victims and keep lock order consistent." },
 ];
 
-const tableTradeoffs = [
-  { approach: "Raise the isolation level", benefit: "Fewer anomalies to reason about, and the database enforces the rule for you", cost: "Aborts that callers must retry, tracking overhead, and lower throughput under contention" },
-  { approach: "Atomic conditional UPDATE", benefit: "One statement with no lock held across round trips, correct at READ COMMITTED", cost: "Only expresses a rule on one row or a simple predicate, not a multi step decision" },
-  { approach: "Pessimistic lock (`SELECT ... FOR UPDATE`)", benefit: "Correct by construction with no retry loop, ideal when conflicts are likely", cost: "Waiters queue on hot rows, hold connections, and can deadlock" },
-  { approach: "Optimistic check (version column)", benefit: "No lock held while a user or service thinks, and it scales when conflicts are rare", cost: "Losers must retry or return 409, and heavy conflicts cause retry storms" },
+const tableTools = [
+  { invariant: "Stock never below zero", tool: "UPDATE items SET stock=stock-1 WHERE id=? AND stock>=1; require one affected row; add CHECK(stock>=0)", why: "Check and decrement execute against the current locked row in one statement; no application stale write-back." },
+  { invariant: "A specific seat/room night sells once", tool: "Lock a pre-created inventory row FOR UPDATE or conditionally update its status; back it with UNIQUE", why: "A row lock cannot protect a row that does not exist. On-demand inserts need a parent lock, constraint, predicate/gap protection, or SERIALIZABLE." },
+  { invariant: "Debit and credit stay balanced", tool: "One transaction, accounts locked in ascending ID order, CHECK(balance>=0), unique idempotency key", why: "Atomicity keeps entries together; deterministic lock order reduces deadlocks; constraints survive buggy paths." },
+  { invariant: "A counter increments exactly per accepted event", tool: "Atomic UPDATE ... SET n=n+1 plus unique event/idempotency key where retries exist", why: "The statement avoids stale application arithmetic; uniqueness prevents replay applying twice." },
+  { invariant: "Workers claim distinct available jobs/seats", tool: "SELECT ... FOR UPDATE SKIP LOCKED", why: "Workers bypass rows held by others. It is unsuitable when the query must return a complete set." },
+  { invariant: "At least one doctor remains on call", tool: "SERIALIZABLE with retry, or lock every row/parent involved in the decision", why: "Different-row updates do not conflict under plain snapshot isolation; the read/write dependency must be detected or materialized." },
+  { invariant: "Rarely conflicting document/profile edits", tool: "UPDATE ... SET version=version+1 WHERE id=? AND version=?; return 409 or reload on zero rows", why: "No database lock is held across user think time; losers explicitly resolve the conflict." },
+  { invariant: "A long report uses one consistent view", tool: "Bounded read-only REPEATABLE READ snapshot, often on a replica", why: "The report is coherent, but its old snapshot pins row versions and must not run indefinitely." },
 ];
 
-const tableDecision = [
-  { situation: "Prevent overselling inventory", tool: "`UPDATE ... SET stock = stock - 1 WHERE id = ? AND stock >= 1`, check rows affected, plus `CHECK (stock >= 0)`", why: "The check and the decrement are one statement, so two buyers cannot both take the last unit. Multi item orders lock rows in a fixed order, and a hot SKU moves its counter to Redis." },
-  { situation: "Prevent double booking a specific seat or room night", tool: "`FOR UPDATE` on the existing inventory row, or a conditional UPDATE guarded by status, plus a UNIQUE constraint as the last barrier", why: "Pre created rows give the lock something to hold. If rows are inserted on demand, a row lock has nothing to hold, so a UNIQUE constraint, SERIALIZABLE, a lock on a parent row, or in InnoDB a gap lock must stop the phantom insert." },
-  { situation: "Keep a ledger balanced", tool: "One transaction writing both entries, accounts locked in id order, `CHECK (balance >= 0)`, a unique idempotency key", why: "Atomicity keeps debit and credit together, ordered locks avoid deadlocks, and the CHECK and unique key still hold if application code has a bug." },
-  { situation: "Counter increment (views, likes, quota used)", tool: "`UPDATE t SET n = n + 1`, one atomic statement", why: "The database re-reads the newest committed row once the lock frees, so no explicit lock or higher level is needed. Pair it with an event id if retries can repeat the increment." },
-  { situation: "Pick any free seat or job without waiting", tool: "`FOR UPDATE SKIP LOCKED`", why: "Each worker skips rows another transaction holds, so workers spread across distinct rows instead of queueing on one." },
-  { situation: "Invariant over many rows (at least one on call, a total under a cap)", tool: "SERIALIZABLE with a retry loop, or lock every row the decision read", why: "Plain snapshots allow write skew, so the conflict must be forced into a write conflict or detected by SSI." },
-  { situation: "Low conflict edits with long think time (profile, document, admin form)", tool: "Optimistic version column, return 409 on mismatch", why: "No lock is held while the user thinks, and conflicts are rare enough that a retry is cheap." },
-  { situation: "Long read only report", tool: "A read only REPEATABLE READ snapshot, or a replica, with a statement timeout", why: "A stable snapshot gives a consistent report, but an old snapshot pins old row versions, so keep it bounded." },
-];
-
-const tableUsage = [
-  {
-    system: <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link>,
-    pattern: "`SELECT ... FOR UPDATE` on the idempotency key row, plus a version column on the payment state machine",
-    rationale: "A retry and the original request serialize on the key row, so only one runs the charge. The version column guards status transitions, balance mutations use SERIALIZABLE, and dashboards stay at READ COMMITTED.",
-  },
-  {
-    system: <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link>,
-    pattern: "`FOR UPDATE` on the account row plus `CHECK (balance >= 0)`",
-    rationale: "Two concurrent withdrawals queue on the account row, and the second sees the reduced balance. Hot merchant accounts spread credits over bucket sub-accounts that each commit durably and are swept into the main row every few seconds, which cuts row contention without holding money outside the database.",
-  },
-  {
-    system: <Link prefetch={false} href="/system-design/problems/96-hotel-booking-system" className="content-internal-link">Hotel Booking System</Link>,
-    pattern: "`FOR UPDATE` on the pre created room night rows for the whole stay, at READ COMMITTED",
-    rationale: "Booking only updates existing rows, so phantom inserts cannot occur and SERIALIZABLE is not needed. Every night commits together or rolls back together.",
-  },
-  {
-    system: <Link prefetch={false} href="/system-design/problems/23-ticketing-system" className="content-internal-link">Ticketing System</Link>,
-    pattern: "`ORDER BY seat_id FOR UPDATE`, a version column, `SKIP LOCKED` in the hold expiry worker, Redis holds in front",
-    rationale: "A fixed order avoids deadlocks on multi seat holds and `SKIP LOCKED` lets cleanup workers take different expired holds. Pure row locks exhaust connection pools in an on-sale burst, so Redis absorbs the first wave.",
-  },
-  {
-    system: <Link prefetch={false} href="/system-design/problems/105-relational-database-postgresql" className="content-internal-link">Relational Database (PostgreSQL)</Link>,
-    pattern: "MVCC tuple versions with `xmin` and `xmax`, snapshot visibility, VACUUM",
-    rationale: "Readers use a snapshot and take no row locks that conflict with writers. VACUUM reclaims dead versions only after no active transaction can see them, so long transactions hold back cleanup.",
-  },
-  {
-    system: <Link prefetch={false} href="/system-design/problems/66-inventory-management-system" className="content-internal-link">Inventory Management System</Link>,
-    pattern: "`FOR UPDATE` plus `CHECK` constraints for normal stock, a Redis counter for hot SKUs",
-    rationale: "Row locks are safe, but a flash sale of 1,000 units with 500K buyers piles waiters on one row. The hot path decrements in Redis and PostgreSQL is reconciled afterwards.",
-  },
-  {
-    system: <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale System</Link>,
-    pattern: "One atomic Redis Lua script instead of database locks",
-    rationale: "A script runs without interleaving, so the stock check, decrement and per user limit are one step. It marks where database isolation stops being the answer, and orders reach PostgreSQL asynchronously.",
-  },
-  {
-    system: <Link prefetch={false} href="/system-design/problems/22-ecommerce-platform" className="content-internal-link">Ecommerce Platform</Link>,
-    pattern: "`FOR UPDATE`, an atomic conditional decrement, or Redis, chosen by contention",
-    rationale: "The conditional decrement is the recommended default for standard stock. Multi item orders update rows in a deterministic product order to reduce deadlock risk, and flash sales move to Redis admission control.",
-  },
+const tableApplications = [
+  { design: <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link>, choice: "Lock the idempotency-key row and version payment-state transitions", reason: "Retries serialize around one charge attempt; no transaction remains open across the PSP call." },
+  { design: <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link>, choice: "Ordered account locks and CHECK constraints; bucket hot merchant credits without moving authority outside the database", reason: "Contended withdrawals serialize correctly, while hot counters are partitioned to increase throughput." },
+  { design: <Link prefetch={false} href="/system-design/problems/96-hotel-booking-system" className="content-internal-link">Hotel Booking</Link>, choice: "Lock pre-created room-night rows for the whole stay at READ COMMITTED", reason: "Booking updates existing rows, so no phantom insert is needed and every night commits atomically." },
+  { design: <Link prefetch={false} href="/system-design/problems/23-ticketing-system" className="content-internal-link">Ticketing</Link>, choice: "Fixed-order seat locks, versions, SKIP LOCKED expiry workers, Redis admission ahead of the database", reason: "Locks preserve correctness; connection pools cannot absorb an entire on-sale crowd." },
+  { design: <Link prefetch={false} href="/system-design/problems/66-inventory-management-system" className="content-internal-link">Inventory Management</Link>, choice: "Conditional updates/row locks for normal stock, Redis for extremely hot SKUs", reason: "The protection mechanism changes as single-row serialization becomes the bottleneck." },
+  { design: <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale</Link>, choice: "Atomic Redis Lua admission, then asynchronous durable order processing", reason: "One script checks stock/decrements/limits without interleaving; this is a different authority boundary from PostgreSQL." },
+  { design: <Link prefetch={false} href="/system-design/problems/22-ecommerce-platform" className="content-internal-link">Ecommerce Platform</Link>, choice: "Conditional decrement by default, deterministic multi-item ordering, specialized hot-sale admission", reason: "The simplest correct statement wins until contention proves otherwise." },
+  { design: <Link prefetch={false} href="/system-design/problems/105-relational-database-postgresql" className="content-internal-link">PostgreSQL Internals</Link>, choice: "Tuple xmin/xmax visibility and VACUUM", reason: "MVCC storage reclamation depends on the oldest snapshot that can still need a version." },
 ];
 
 export const content: ConceptContent = {
@@ -139,279 +58,150 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. What It Is",
-      icon: "◎",
+      title: "1. State the invariant before the isolation level",
+      icon: "🧾",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Isolation is the I in ACID. It promises that each transaction behaves as if it ran alone even though thousands run at once. Real databases sell weaker, cheaper versions of that promise, so the level you choose decides which concurrency bugs your code must handle itself.</p>
-          <div className="-col gap-3">
-            <div>
-              <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">The rules for what one transaction may observe of other transactions that run at the same time. The strongest form, serializability, means the outcome equals some one-at-a-time ordering of the transactions. MVCC (multi-version concurrency control) is the common implementation, keeping several versions of each row so readers and writers do not block each other.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Purpose:</p>
-              <p className="concept-subsection">Protect invariants such as stock never going negative, a seat selling once, and debits equalling credits, while many transactions run in parallel and without forcing all work into a single queue.</p>
-            </div>
-            <div>
-              <p className="font-bold concept-subsection">Common uses:</p>
-              <p className="concept-subsection">Inventory decrements, seat and room booking, balance transfers, counters, and any read-modify-write on rows that several requests can touch.</p>
-            </div>
-          </div>
+          <p>“Use SERIALIZABLE” is not a design until you name what can go wrong. The useful sequence is: state the invariant, construct two interleaved transactions that violate it, then choose the cheapest mechanism that prevents that interleaving.</p>
+          <p>For stock, the invariant is <code>stock ≥ 0</code>. The bad interleaving is two buyers both reading stock=1 and both deciding a sale is legal. One conditional UPDATE protects it without raising every query on the database to SERIALIZABLE. For “at least one doctor on call,” updates affect different rows, so that same row-level tool cannot prevent write skew.</p>
+          <CodeBlock language="sql" code={`-- Narrow, atomic protection for one-row inventory
+UPDATE items
+SET stock = stock - 1
+WHERE id = 42 AND stock >= 1;
+-- 1 affected row: reserved. 0: missing or sold out.
+
+-- Database-enforced last barrier, even if another code path is buggy
+ALTER TABLE items ADD CONSTRAINT stock_nonnegative CHECK (stock >= 0);`} />
+          <p>Serializability means the committed outcome is equivalent to some one-at-a-time execution, not that transactions physically run one at a time. Weaker levels allow specific anomalies in exchange for concurrency. Engine behavior matters more than memorizing the standard table.</p>
         </div>
       ),
     },
     {
       type: "section-2",
-      title: "2. Core Mental Model",
-      icon: "🧠",
+      title: "2. MVCC shares snapshots, not write ownership",
+      icon: "📸",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Think of isolation levels as a <strong>menu of anomalies you agree to tolerate</strong>. Every protection vs the rest is one of three mechanisms, and good answers name the invariant first and then pick the cheapest mechanism that defends it.</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">📸 Snapshot (MVCC)</p>
-              <p className="concept-subsection">Each read sees a consistent set of committed row versions, so readers never wait for writers. This gives you a stable view but does not stop two writers from acting on stale data.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">🔒 Lock first (pessimistic)</p>
-              <p className="concept-subsection">Claim the row with <code>SELECT ... FOR UPDATE</code> before deciding. Competing writers queue behind you, so the decision is made on data nobody else can change.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">✅ Check at write time (optimistic)</p>
-              <p className="concept-subsection">Work without blocking, then write only if nothing changed, using a version column or a conditional UPDATE. The loser retries or reports a conflict.</p>
-            </div>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Do not say &quot;I will use SERIALIZABLE&quot; and stop. Name the invariant (stock never below zero), name the anomaly that breaks it (two transactions read stock 1 and both sell it), then pick the narrowest fix, which is usually one atomic conditional UPDATE or a row lock. State which database you assume, because defaults differ.</p>
-          </div>
+          <p>Multi-version concurrency control retains row versions so readers can use a snapshot while writers create newer versions. Readers do not block writers and writers do not block readers for ordinary snapshot reads. <strong>Writers still conflict with writers of the same row.</strong></p>
+          <FlowList items={[
+            { title: "Take a snapshot.", children: "READ COMMITTED takes one per statement; REPEATABLE READ/SERIALIZABLE retain one for the transaction's consistent reads." },
+            { title: "Read visible versions.", children: "Return the newest version committed before the snapshot, including the transaction's own changes under its visibility rules." },
+            { title: "Create a new version.", children: "A writer marks the old version ended and creates its successor. Another writer of that row waits or later receives a conflict, depending on engine/level." },
+            { title: "Commit.", children: "Later snapshots can see the new version; older snapshots continue seeing the version visible to them." },
+            { title: "Reclaim.", children: "VACUUM/purge removes obsolete versions only after no active snapshot or other retention requirement can need them." },
+          ]} />
+          <p>PostgreSQL stores tuple <code>xmin</code> and <code>xmax</code> and keeps versions in table storage, making VACUUM necessary. InnoDB updates the current row and reconstructs older versions from undo records until purge can discard them. The storage differs; the snapshot principle is shared.</p>
+          <p>Locking reads such as <code>SELECT ... FOR UPDATE</code> deliberately leave the nonblocking snapshot path. They read current data and claim the row so application decisions cannot race another lock holder.</p>
         </div>
       ),
     },
     {
       type: "section-3",
-      title: "3. Why It Matters in HLD",
-      icon: "🎯",
+      title: "3. Five anomalies describe five different races",
+      icon: "⚡",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Many correctness bugs in booking, payment, and inventory designs are concurrency bugs on a few shared rows, so isolation is where those designs are won or lost. Consider three factors:</p>
-          <div >
-            <div >
-              <p className="font-bold concept-subsection">Use when:</p>
-              <p className="concept-subsection">Two requests can touch the same row, code reads a value before writing a new one, or a rule spans several rows such as a balance, a capacity, or a minimum staffing level.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Avoids:</p>
-              <p className="concept-subsection">Overselling, double booking, lost updates, unbalanced ledgers, and reports that mix data from before and after a transfer.</p>
-            </div>
-            <div >
-              <p className="font-bold concept-subsection">Optimizes for:</p>
-              <p className="concept-subsection">Correctness per unit of contention, reads that never block on writes, and the lowest isolation level and shortest lock time that still protects the invariant.</p>
-            </div>
-          </div>
+          <ContentTable headers={["Anomaly", "Interleaving", "Concrete example", "Where it can occur"]} rows={tableAnomalies} />
+          <p>The SQL standard defines its four levels using dirty reads, non-repeatable reads, and phantoms. Lost update and write skew still require separate reasoning.</p>
+          <ContentTable headers={["Level", "Dirty read", "Non-repeatable read", "Phantom"]} rows={tableLevels} />
+          <p>Write skew is the most important missing row. Two doctors read <code>count(on_call)=2</code>, then Alice and Bob update their own different rows. No same-row write conflict occurs, yet both commits leave zero doctors on call. A snapshot alone did not protect the predicate on which both decisions depended.</p>
+          <p>Phantoms also explain why “lock the booking row” is incomplete when availability is represented by the <em>absence</em> of a row. There is nothing to lock. Pre-create inventory, lock a parent row, enforce uniqueness/exclusion constraints, use appropriate range locking, or use SERIALIZABLE.</p>
         </div>
       ),
     },
     {
       type: "section-4",
-      title: "4. Architecture & Data Flow",
-      icon: "🗺️",
+      title: "4. PostgreSQL and InnoDB do not make identical promises",
+      icon: "🛢️",
       content: (
         <div className="stack-md">
-          <p>A read and a write move through MVCC in five steps:</p>
-          <FlowList items={[
-            { title: "Begin.", children: "The transaction takes a snapshot that records which other transactions had committed. READ COMMITTED takes a fresh snapshot per statement, while REPEATABLE READ and SERIALIZABLE take one at the first query and keep it." },
-            { title: "Read.", children: "Return the newest row version visible to that snapshot, taking no lock that blocks writers." },
-            { title: "Write.", children: "Never overwrite what an older snapshot can still see. Create a new version and mark the old one as ended by this transaction. PostgreSQL keeps both in the table, while InnoDB updates the row and keeps the old image in undo. A second writer on the same row waits until the first commits or aborts." },
-            { title: "Commit.", children: "The new version becomes visible to snapshots taken afterwards, while older snapshots keep seeing the old one." },
-            { title: "Clean up.", children: "Once no live snapshot can see an old version, vacuum or purge reclaims it." },
-          ]} />
-          <AsciiDiagram diagram={diagram1} />
-          <p >A version is visible to a snapshot when the transaction that created it committed before the snapshot (or is the reader itself) and no transaction that committed before the snapshot has ended it. PostgreSQL stores this as <code>xmin</code> and <code>xmax</code> on each tuple and keeps old versions in the table, which is why <code>VACUUM</code> exists. InnoDB keeps only the newest version in the table and rebuilds older ones from undo records, and a purge process discards them when no read view needs them.</p>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say that readers do not block writers and writers do not block readers, but writers still block writers on the same row. That last clause is what separates a prepared answer from a slogan, and the interviewer will often ask what happens to the second writer next.</p>
-          </div>
+          <ContentTable headers={["Engine/level", "Read behavior", "Conflict behavior", "Application response"]} rows={tableEngines} />
+          <p>PostgreSQL SSI tracks read/write dependencies and aborts a transaction when the detected pattern could violate serial equivalence. This is not a lock on every row read, and it does not eliminate retries. SQLSTATE <code>40001</code> denotes serialization failure; <code>40P01</code> denotes deadlock detected. MySQL deadlock error 1213 also uses SQLSTATE 40001.</p>
+          <p>InnoDB next-key locks combine a record lock with a gap lock for qualifying range scans, preventing inserts into the protected gap. An equality lookup on a unique index can lock only the matching record. An UPDATE operates on current records rather than treating the plain-read snapshot as current truth. Mixing consistent reads and writes without understanding that distinction produces subtle bugs.</p>
+          <p>Always name the database and isolation level in a design. Defaults differ—PostgreSQL READ COMMITTED versus InnoDB REPEATABLE READ—and identical application code can have different races.</p>
         </div>
       ),
     },
     {
       type: "section-5",
-      title: "5. Key Characteristics",
-      icon: "📋",
+      title: "5. Four SQL shapes cover most row-level decisions",
+      icon: "🔒",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Five anomalies illustrate the main isolation problems. Each timeline uses two concurrent transactions, T1 and T2, on the same database.</p>
-          {anomalies.map((a) => (
-            <div key={a.name} >
-              <span className="font-bold text-accent">{a.name}</span>
-              <p className="concept-subsection mb-2">{a.allowed}</p>
-              <CodeBlock language="sql" code={a.timeline} />
-            </div>
-          ))}
-          <h3>Isolation levels and the standard anomalies</h3>
-          <p >The SQL standard defines the four levels by the first three anomalies only:</p>
-          <ContentTable headers={["Isolation level", "Dirty read", "Non-repeatable read", "Phantom read"]} rows={tableLevels} />
-          <h3>What real engines do</h3>
-          <p >Lost update and write skew are not in the standard table, so reason about them per engine:</p>
-          <ContentTable headers={["Engine and level", "Phantom read", "Lost update (read, compute, write back)", "Write skew"]} rows={tableEngines} />
-          <ul className="list-disc pl-4 space-y-1 concept-subsection">
-            <li><strong>PostgreSQL REPEATABLE READ is snapshot isolation.</strong> It prevents phantoms, which is stricter than the standard requires, but it still allows write skew. It also fails the second writer of a row that changed since its snapshot, so it needs a retry loop too.</li>
-            <li><strong>PostgreSQL SERIALIZABLE uses serializable snapshot isolation (SSI).</strong> Transactions run on snapshots without blocking, the database tracks read and write dependencies, and it aborts one transaction with SQLSTATE 40001 (serialization failure) when it sees a pattern that no serial order could produce. The caller must retry the whole transaction, and some aborts are false alarms because detection is conservative.</li>
-            <li><strong>MySQL InnoDB REPEATABLE READ uses next-key locks.</strong> Plain SELECTs read from a snapshot, while locking reads and writes that scan a range take a record lock plus a gap lock that blocks inserts into the scanned range (an equality lookup on a unique index locks only the record). An UPDATE sees the newest committed rows rather than the snapshot, so mixing plain reads and writes can still surprise you.</li>
-            <li><strong>Defaults differ.</strong> PostgreSQL defaults to READ COMMITTED and MySQL InnoDB to REPEATABLE READ, so the same code can behave differently on each. Name the engine you assume.</li>
-          </ul>
+          <CodeBlock language="sql" code={`-- 1. Atomic conditional update: preferred for one-row stock/quota
+UPDATE items SET stock = stock - 1 WHERE id = 42 AND stock >= 1;
+
+-- 2. Pessimistic decision: lock in one global order, then verify and update
+BEGIN;
+SELECT id, stock FROM items WHERE id IN (7, 42) ORDER BY id FOR UPDATE;
+-- verify all rows, then UPDATE; COMMIT
+
+-- 3. Optimistic compare-and-set for rare conflicts and long think time
+UPDATE seats
+SET status = 'held', held_by = 501, version = version + 1
+WHERE id = 88 AND version = 3;
+-- 0 rows: reload and retry, or return HTTP 409
+
+-- 4. Claim any available row without waiting behind other workers
+SELECT id FROM seats
+WHERE show_id = 9 AND status = 'available'
+ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;`} />
+          <p>Choose locks when conflicts are likely and waiters can be bounded. Choose optimistic versions when conflicts are rare and the loser can re-read or report a conflict. Choose an atomic statement when it expresses the entire rule; it avoids holding a transaction open across application round trips.</p>
+          <p>All three explicit-lock/version patterns still need short transactions, deterministic ordering for multi-row operations, and an idempotent request contract. <code>SKIP LOCKED</code> is for competing consumers, not ordinary reads: its result intentionally omits locked rows.</p>
         </div>
       ),
     },
     {
       type: "section-6",
-      title: "6. Strategic Tradeoffs",
-      icon: "⚖️",
+      title: "6. Retry the whole transaction, not only the failed statement",
+      icon: "🔁",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Every option trades protection vs throughput in a different way, so consider both sides before choosing:</p>
-          <ContentTable headers={["Approach", "Benefit", "Cost"]} rows={tableTradeoffs} />
-          <p className="concept-subsection"><strong>Contention decides between locks and version checks.</strong> Assume a transaction holds a hot row&apos;s lock for 5 ms including network round trips. That row completes at most 1 / 0.005 s = 200 transactions per second, however many app servers you add. A flash sale with 500,000 buyers on one SKU then needs 500,000 / 200 = 2,500 s, about 42 minutes, to drain, so the hot counter has to leave the row.</p>
-          <p ><strong>Optimistic checks avoid the queue but not the conflict.</strong> If 100 writers read version 7 together and retry in lockstep, one wins per round, so the attempts total 100 + 99 + ... + 1 = 100 x 101 / 2 = 5,050 against 100 with a lock, about 50 attempts per writer. Jittered backoff spreads them out, but high conflict is still where version checks collapse. The rule is simple: rare conflicts favor version checks, frequent conflicts on a few rows favor an atomic conditional UPDATE or a lock, and beyond what one row can serialize you move the counter to Redis or shard it.</p>
+          <p>A serialization failure or deadlock invalidates the transaction attempt. Re-executing only the final UPDATE can reuse values read from an obsolete snapshot and recreate the original bug. Retry from BEGIN, re-read the inputs, recompute the decision, and cap attempts with jitter.</p>
+          <CodeBlock language="typescript" code={`const RETRYABLE = new Set(["40001", "40P01"]);
+
+async function withRetry<T>(work: (tx: Transaction) => Promise<T>, max = 5): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await db.transaction("SERIALIZABLE", work);
+    } catch (err) {
+      if (!RETRYABLE.has(sqlState(err)) || attempt === max) throw err;
+      await sleep(Math.random() * 20 * 2 ** attempt);
+    }
+  }
+}`} />
+          <p>Contention determines whether this is reasonable. If 100 writers read version 7 and retry in lockstep, one succeeds per round: <code>100 + 99 + ... + 1 = 5,050</code> attempts for 100 updates, about 50 attempts/writer. Jitter reduces synchronization but not fundamental conflict. High contention favors atomic conditional updates or locks; extreme contention requires a different data layout.</p>
+          <p>A lost response is different from a known abort: the original transaction might have committed. An idempotency key lets the retry discover or safely reproduce the intended effect instead of charging or decrementing twice.</p>
         </div>
       ),
     },
     {
       type: "section-7",
-      title: "7. Failure / Bottleneck Awareness",
-      icon: "⚠️",
+      title: "7. Hot rows and old snapshots set operational limits",
+      icon: "🌡️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Lost updates, unretried aborts, bloat, and deadlocks are the failures interviewers probe, so we volunteer the mitigations:</p>
-          <div >
-            <span className="font-bold text-accent">🕳️ Lost Update from Read, Compute, Write Back</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> The application selects stock, subtracts in code, and writes the result back. Two requests both read 10 and both write 9, so a sale vanishes. It passes single-user tests and fails under concurrency, and READ COMMITTED does not stop it.</p>
-            <p ><strong>Mitigation:</strong> Push the arithmetic into the statement (<code>{`SET stock = stock - 1 WHERE stock >= 1`}</code>), lock the row with <code>FOR UPDATE</code> before reading, or write with a version check. Add <code>{`CHECK (stock >= 0)`}</code> so a bug fails loudly instead of overselling.</p>
-          </div>
-          <div >
-            <span className="font-bold text-accent">🔁 Serialization Failures Nobody Retries</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> PostgreSQL REPEATABLE READ and SERIALIZABLE abort correct transactions that conflict (SQLSTATE 40001), and deadlock victims get 40P01. A handler with no retry loop turns this into random 500 errors under load.</p>
-            <p ><strong>Mitigation:</strong> Retry the whole transaction, including its reads, with jittered backoff and a small attempt cap. Keep transactions short to shrink the conflict window, and make the operation idempotent so a retried request cannot apply twice.</p>
-          </div>
-          <div >
-            <span className="font-bold text-accent">🧹 Long Transactions Bloat Storage</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> An open snapshot must keep every old row version it could still see, including each version replaced or deleted since it began, so vacuum or purge cannot reclaim them. A report running for hours, or a connection left idle in transaction, makes tables and indexes bloat, scans slower, and lets the InnoDB undo history grow.</p>
-            <p ><strong>Mitigation:</strong> Set statement and idle-in-transaction timeouts, never hold a transaction open across a call to a payment provider or any slow service, run long reports on a replica, and alert on the age of the oldest open transaction.</p>
-          </div>
-          <div >
-            <span className="font-bold text-accent">💀 Deadlocks</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> T1 holds a lock and wants the one T2 holds, while T2 wants T1&apos;s. Neither can proceed, so the database detects the cycle and aborts one victim. Transfers between two accounts and multi seat holds are the usual cause.</p>
-            <p ><strong>Mitigation:</strong> Lock rows in one global order such as ascending id, keep transactions short, and treat the deadlock error as retryable.</p>
-          </div>
-          <AsciiDiagram diagram={diagram2} />
+          <p>If a transaction holds a row lock for 5 ms including round trips, that row can serialize at most <code>1 / 0.005 = 200</code> such transactions/s. Processing 500,000 buyers for one SKU would take at least 2,500 seconds, about 42 minutes, regardless of application-server count. Move admission to an atomic in-memory authority, shard counters with a reconciliation contract, or redesign allocation; adding replicas for writes does not remove the single-row serialization point.</p>
+          <ContentTable headers={["Failure", "Mechanism", "Mitigation"]} rows={[
+            { failure: "Storage bloat", mechanism: "An old snapshot pins every tuple/undo version it might still see; VACUUM/purge cannot reclaim them", mitigation: "Bound statements and idle-in-transaction time, alert on oldest transaction, move long reports to a replica." },
+            { failure: "Deadlock", mechanism: "Transactions acquire rows in incompatible orders and form a wait cycle", mitigation: "Use one global lock order, shorten transactions, retry the database-selected victim." },
+            { failure: "Connection-pool exhaustion", mechanism: "Hot-row waiters each occupy an application connection and database session", mitigation: "Bound admission before the database, cap lock waits, move extreme hot counters off the single row." },
+            { failure: "Long distributed transaction", mechanism: "A database transaction stays open during a payment/provider/network call", mitigation: "Commit local state, use a durable workflow/saga, and reconcile the external attempt by idempotency key." },
+          ]} />
+          <p>Routine PostgreSQL VACUUM makes dead space reusable but normally does not shrink the table file; VACUUM FULL rewrites with much heavier locking. Treat a stuck hours-old transaction as a production incident, not merely a maintenance inconvenience.</p>
         </div>
       ),
     },
     {
       type: "section-8",
-      title: "8. Common HLD Usage",
-      icon: "💼",
+      title: "8. Match the protection to the invariant and contention",
+      icon: "🧭",
       content: (
         <div className="stack-md">
-          <p className="mb-2">The same few moves appear across booking, payment, and inventory designs. Read the rows as a scale of contention, from a conditional UPDATE through row locks to Redis admission control:</p>
-          <ContentTable headers={["Problem", "Pattern", "Rationale"]} rows={tableUsage} />
-        </div>
-      ),
-    },
-    {
-      type: "section-9",
-      title: "9. Decision Signals",
-      icon: "🚦",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Choose the tool from the invariant and the contention level, not from the name of an isolation level. The four classic interview cases are the first four rows:</p>
-          <ContentTable headers={["Situation", "Right tool", "Why"]} rows={tableDecision} />
-          <div className="concept-subsection">
-            <span className="font-bold text-accent-2 block mb-2">🎯 Raise the isolation level when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li><strong>The rule spans rows or a predicate</strong> such as a minimum on-call count or a capacity total, so write skew is possible and there is no single row to lock.</li>
-              <li><strong>You can afford a retry loop</strong> and contention is moderate, so aborts stay rare.</li>
-              <li><strong>A read only report needs one consistent snapshot</strong> across many queries.</li>
-            </ul>
-          </div>
-          <div className="concept-subsection">
-            <span className="font-bold text-accent block mb-2">⏭️ Do not rely on isolation when:</span>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>A single atomic statement already enforces the rule (conditional UPDATE, UNIQUE, CHECK), so a higher level only adds aborts.</li>
-              <li>The work spans services or databases, because isolation covers one database transaction and a saga gives it up.</li>
-              <li>One row cannot serialize the traffic, which means the counter belongs in Redis or in sharded rows.</li>
-              <li>Reads come from a lagging replica, since no isolation level fixes stale replica data.</li>
-            </ul>
-          </div>
-          <div className="concept-subsection">
-            <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Expect these follow-ups: what happens to the second writer, whether REPEATABLE READ stops write skew (not in PostgreSQL and not in InnoDB), what the caller does on a serialization failure (retry the whole transaction), and what changes when one SKU takes 100 times the traffic (move the counter off the row). The classic mistakes are read-modify-write in application code, assuming a higher level removes the need for retries, and holding a transaction open across a network call.</p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      type: "section-10",
-      title: "10. Related Concepts",
-      icon: "🔗",
-      content: (
-        <div className="stack-md">
-          <p className="mb-2">Isolation covers concurrent transactions inside one database, so its neighbors are the topics that start where it ends. Once an order, a payment, and an inventory update span services, no transaction can stay open across them, and <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> explains how sagas give up cross-service locks for availability and use compensating actions instead, with each local step still using the tools on this page. Retries after a serialization failure, a deadlock victim, or a lost response re-run the operation, so <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency &amp; Exactly-Once Effects</Link> supplies the keys and dedup records that make a retry safe. Locks and uniqueness depend on indexes, because InnoDB locks the index records it scans and a UNIQUE constraint is the last barrier against double booking. <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link> covers how indexes and unique constraints work.</p>
-          <p className="mb-2"><Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL Databases</Link> frames the storage choice, since many NoSQL stores promise atomicity per item plus conditional writes, so an invariant across rows pushes you toward a relational store or a redesign around single item conditions. <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem &amp; Consistency Models</Link> separates two ideas that interviews blur. Isolation levels describe concurrent transactions on one logical copy of the data, while linearizability and read-your-writes describe replicas and real time ordering, so a lagging replica breaks read-your-writes at any isolation level.</p>
-          <p className="mb-2">On the problem side, the <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> and <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link> show row locks and constraints guarding money, the <Link prefetch={false} href="/system-design/problems/96-hotel-booking-system" className="content-internal-link">Hotel Booking System</Link> and <Link prefetch={false} href="/system-design/problems/23-ticketing-system" className="content-internal-link">Ticketing System</Link> show double booking prevention with locked inventory rows, and the <Link prefetch={false} href="/system-design/problems/66-inventory-management-system" className="content-internal-link">Inventory Management System</Link>, <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale System</Link>, and <Link prefetch={false} href="/system-design/problems/22-ecommerce-platform" className="content-internal-link">Ecommerce Platform</Link> show where row locks stop scaling. The <Link prefetch={false} href="/system-design/problems/105-relational-database-postgresql" className="content-internal-link">Relational Database (PostgreSQL)</Link> problem goes inside the engine for tuple versions, snapshots, and VACUUM.</p>
-        </div>
-      ),
-    },
-    {
-      type: "section-11",
-      title: "11. Deep Dive (Optional)",
-      icon: "🤿",
-      content: (
-        <div className="stack-md">
-          <h3>Four Ways to Protect One Row</h3>
-          <p >These four statements cover most booking and inventory answers. <code>SKIP LOCKED</code> suits work queues and &quot;any free seat&quot; picks, but not reads that need a complete answer, because it silently skips locked rows.</p>
-          <CodeBlock language="sql" code={`-- 1. Atomic conditional UPDATE: no explicit lock, safe at READ COMMITTED
-UPDATE items SET stock = stock - 1 WHERE id = 42 AND stock >= 1;
--- rows affected = 1 means reserved, 0 means sold out
-
--- 2. Pessimistic: lock rows in a fixed order, then decide
-BEGIN;
-SELECT id, stock FROM items WHERE id IN (7, 42) ORDER BY id FOR UPDATE;
--- verify every stock >= 1 in application code, then:
-UPDATE items SET stock = stock - 1 WHERE id IN (7, 42);
-COMMIT;
-
--- 3. Optimistic: compare-and-set on a version column
-UPDATE seats SET status = 'held', held_by = 501, version = version + 1
-WHERE id = 88 AND version = 3;
--- rows affected = 0 means the row changed since it was read, so reload and retry or return 409
-
--- 4. Take any free row without waiting on rows other transactions hold
-SELECT id FROM seats WHERE show_id = 9 AND status = 'available'
-ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;`} />
-
-          <h3>Retry Loop for Serialization Failures and Deadlocks</h3>
-          <p >Wrap the entire transaction, reads included, because a retry must recompute from fresh data. The sleep ceilings below are 40, 80, 160, and 320 ms for attempts 1 to 4. The two codes are PostgreSQL SQLSTATEs, and MySQL reports a deadlock as error 1213 with SQLSTATE 40001, so the same set works there.</p>
-          <CodeBlock language="typescript" code={`const RETRYABLE = new Set(["40001", "40P01"]); // serialization failure, deadlock detected
-
-async function withRetry<T>(work: (tx: Transaction) => Promise<T>, maxAttempts = 5): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await db.transaction("SERIALIZABLE", work); // BEGIN ... COMMIT as one retryable unit
-    } catch (err) {
-      if (!RETRYABLE.has(sqlState(err)) || attempt === maxAttempts) throw err;
-      await sleep(Math.random() * 20 * 2 ** attempt);    // full jitter in milliseconds
-    }
-  }
-}`} />
-
-          <h3>Fixing Write Skew</h3>
-          <p >Write skew has four standard fixes. First, run the transaction at SERIALIZABLE and retry aborts. Second, lock every row the decision read with <code>FOR UPDATE</code>, such as both doctor rows or a parent row like the hotel, which turns the hidden conflict into a visible write conflict. Third, materialize the conflict by creating rows ahead of time, which is why booking designs pre-create room night and seat rows, since there is then something to lock. Fourth, add a constraint the database enforces, such as a UNIQUE key on room and night, or in PostgreSQL an exclusion constraint for overlapping ranges. The constraint is the strongest option because it does not depend on every code path remembering to lock.</p>
-
-          <h3>Garbage Collection in Practice</h3>
-          <p >Routine VACUUM in PostgreSQL makes dead tuple space reusable inside the table but normally does not shrink the file, while VACUUM FULL rewrites the table and returns space at the cost of heavy locking. Autovacuum runs in the background, and it can only remove versions that no open snapshot could still see. Watch the age of the oldest open transaction and the dead tuple ratio, and treat a stuck old transaction as a production incident. See <Link prefetch={false} href="/system-design/problems/105-relational-database-postgresql" className="content-internal-link">Relational Database (PostgreSQL)</Link> for tuple headers, visibility flags, and transaction ID wraparound.</p>
+          <ContentTable headers={["Invariant/workload", "Protection", "Why it fits"]} rows={tableTools} />
+          <ContentTable headers={["Applied design", "Chosen mechanism", "Reason"]} rows={tableApplications} />
+          <p>The <Link prefetch={false} href="/system-design/playbooks/safe-commands-and-exclusive-state" className="content-internal-link">safe commands and exclusive state playbook</Link> composes these local guarantees with retry-safe APIs. <Link prefetch={false} href="/system-design/technologies/postgresql-for-authoritative-state" className="content-internal-link">PostgreSQL</Link> can atomically commit row changes, constraints, WAL, and an outbox record; it cannot hold that transaction across an external payment call.</p>
+          <p>Once work spans services, <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">distributed transactions and sagas</Link> replace one isolation boundary with local transactions and compensation. <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency</Link> makes retries safe. Finally, isolation is not replica consistency: even SERIALIZABLE cannot make a lagging read replica satisfy read-your-writes.</p>
         </div>
       ),
     },

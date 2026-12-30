@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
+import { TRACK_STORAGE_KEYS } from "@/lib/tracks";
 
 export type StringMap = Record<string, string>;
 export type BooleanMap = Record<string, boolean | number>;
@@ -116,6 +117,7 @@ export function syncProgressWithCloud(): void {
         "machine-coding-patterns-progress",
         "machine-coding-patterns-starred",
         "machine-coding-patterns-notes",
+        ...TRACK_STORAGE_KEYS,
         "tdr_study_onboarding_v1",
       ];
 

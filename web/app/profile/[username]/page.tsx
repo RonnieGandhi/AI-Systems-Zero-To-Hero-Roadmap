@@ -9,6 +9,8 @@ import {
   getAllMachineCodingDesignPatterns,
   getAllMachineCodingProblems,
 } from "@/lib/machine-coding-content";
+import { getTrackTopics } from "@/lib/track-content";
+import { TRACKS } from "@/lib/tracks";
 import { ProfileHeader } from "./profile-header";
 import { ProfileHeatmap } from "./profile-heatmap";
 import { SiteShell } from "@/components/site-shell";
@@ -127,6 +129,17 @@ export default async function ProfilePage({ params }: ProfileProps) {
   const allMcPatterns = getAllMachineCodingDesignPatterns();
   const problemsSolvedCount = stats.sysDesignSolved + stats.mcSolved;
   const theoryCompletedCount = stats.coreSolved + stats.patternsSolved;
+  const trackSolved = { "ai-infra": stats.aiInfraSolved, "applied-ai": stats.appliedAiSolved };
+  const trackSources = TRACKS.map((track) => ({
+    progressKey: `${track.key}-progress`,
+    typeLabel: track.name,
+    lookup: new Map(
+      getTrackTopics(track.key).map((topic) => [
+        topic.slug,
+        { title: topic.title, href: `${track.href}/${topic.slug}` },
+      ]),
+    ),
+  }));
 
   type SolvedItemEntry = {
     key: string;
@@ -165,6 +178,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
         typeLabel: "Machine Coding",
         lookup: mcLookup,
       },
+      ...trackSources,
     ];
 
   const recentSolved: SolvedItemEntry[] = [];
@@ -214,10 +228,10 @@ export default async function ProfilePage({ params }: ProfileProps) {
                 <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-1">Total Completed</span>
                 <span className="text-4xl font-bold text-[var(--primary)]">{stats.totalSolved}</span>
                 <span className="text-xs text-[var(--muted)] mt-2 font-medium">
-                  {problemsSolvedCount} {problemsSolvedCount === 1 ? "problem" : "problems"} · {theoryCompletedCount} concepts &amp; patterns
+                  {problemsSolvedCount} {problemsSolvedCount === 1 ? "problem" : "problems"} · {theoryCompletedCount} concepts &amp; patterns · {stats.aiInfraSolved + stats.appliedAiSolved} AI topics
                 </span>
               </div>
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                 <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-5 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                   <span className="text-[var(--muted)] text-xs sm:text-sm font-medium tracking-wide uppercase mb-2 text-center">System Design</span>
                   <span className="text-2xl sm:text-3xl font-bold text-[var(--fg)]">{stats.sysDesignSolved} <span className="text-base sm:text-lg text-[var(--muted)]">/ {allHldProblems.length}</span></span>
@@ -234,6 +248,12 @@ export default async function ProfilePage({ params }: ProfileProps) {
                   <span className="text-[var(--muted)] text-xs sm:text-sm font-medium tracking-wide uppercase mb-2 text-center">Design Patterns</span>
                   <span className="text-2xl sm:text-3xl font-bold text-[var(--fg)]">{stats.patternsSolved} <span className="text-base sm:text-lg text-[var(--muted)]">/ {allMcPatterns.length}</span></span>
                 </div>
+                {TRACKS.map((track) => (
+                  <div key={track.key} className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-5 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                    <span className="text-[var(--muted)] text-xs sm:text-sm font-medium tracking-wide uppercase mb-2 text-center">{track.name}</span>
+                    <span className="text-2xl sm:text-3xl font-bold text-[var(--fg)]">{trackSolved[track.key]} <span className="text-base sm:text-lg text-[var(--muted)]">/ {getTrackTopics(track.key).length}</span></span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

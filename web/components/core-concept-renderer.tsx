@@ -9,6 +9,8 @@ import { DiagramImage } from "./diagram-image";
 import { CodeBlock } from "@/content/components/code-block";
 
 import { AsciiDiagram } from "./ascii-diagram";
+import { MermaidDiagram } from "./mermaid-diagram";
+import Link from "@/components/link";
 import { TableOfContents } from "./table-of-contents";
 import { ContentSection } from "@/content/components/content-section";
 import { PageFeedback } from "./page-feedback";
@@ -51,8 +53,11 @@ function splitIntoSections(md: string): Array<{ heading: string | null; body: st
   const sections: Array<{ heading: string | null; body: string }> = [];
   let current: { heading: string | null; lines: string[] } = { heading: null, lines: [] };
 
+  let inFence = false;
+
   for (const line of lines) {
-    if (line.startsWith("## ")) {
+    if (line.trimStart().startsWith("```")) inFence = !inFence;
+    if (!inFence && line.startsWith("## ")) {
       if (current.lines.some((l) => l.trim())) {
         sections.push({ heading: current.heading, body: current.lines.join("\n").trim() });
       }
@@ -80,6 +85,12 @@ const mdComponents: Components = {
   pre({ children }) {
     return <>{children}</>;
   },
+  a({ href, children }) {
+    if (href?.startsWith("/")) {
+      return <Link prefetch={false} href={href} className="content-internal-link">{children}</Link>;
+    }
+    return <a href={href}>{children}</a>;
+  },
   code({ className, children }) {
     const match = /language-(\w+)/.exec(className || "");
     const inline = !match;
@@ -89,6 +100,9 @@ const mdComponents: Components = {
     const lang = match[1];
     if (lang === "ascii") {
       return <AsciiDiagram diagram={String(children).replace(/\n$/, "")} />;
+    }
+    if (lang === "mermaid") {
+      return <MermaidDiagram chart={String(children).replace(/\n$/, "")} />;
     }
     return (
       <CodeBlock

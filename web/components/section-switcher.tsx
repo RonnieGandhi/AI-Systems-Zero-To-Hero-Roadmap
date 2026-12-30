@@ -35,17 +35,21 @@ export function SectionSwitcher({
           <Link prefetch={false} href={selectedLeftItem.href} className={leftActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
             {selectedLeftItem.label}
           </Link>
-          <span className="nav-tab-divider" aria-hidden="true" />
-          <span className="nav-tab-sheet" aria-hidden="true">
-            <span className="nav-caret">▾</span>
-          </span>
-          <div className="nav-menu" role="menu" aria-label={menuAriaLabel}>
-            {leftItems.map((item) => (
-              <Link prefetch={false} key={item.key} href={item.href} className={selectedLeftItem.key === item.key ? "nav-item-active" : undefined}>
-                {item.label}
-              </Link>
-            ))}
-          </div>
+          {leftItems.length > 1 ? (
+            <>
+              <span className="nav-tab-divider" aria-hidden="true" />
+              <span className="nav-tab-sheet" aria-hidden="true">
+                <span className="nav-caret">▾</span>
+              </span>
+              <div className="nav-menu" role="menu" aria-label={menuAriaLabel}>
+                {leftItems.map((item) => (
+                  <Link prefetch={false} key={item.key} href={item.href} className={selectedLeftItem.key === item.key ? "nav-item-active" : undefined}>
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            </>
+          ) : null}
         </div>
 
         <Link prefetch={false} href={rightHref} className={rightActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>

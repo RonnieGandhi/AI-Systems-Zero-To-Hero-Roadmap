@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { mergeProgressMaps } from "@/lib/progress-utils";
+import { TRACK_STORAGE_KEYS } from "@/lib/tracks";
 
 declare global {
   interface Window {
@@ -167,6 +168,7 @@ export function GoogleOneTap() {
             "machine-coding-patterns-progress",
             "machine-coding-patterns-starred",
             "machine-coding-patterns-notes",
+            ...TRACK_STORAGE_KEYS,
             "tdr_study_onboarding_v1",
           ];
 

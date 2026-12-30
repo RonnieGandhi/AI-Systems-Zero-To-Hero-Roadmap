@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
 import { getAllProblems, getAllCoreConcepts } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
+import { getTrackTopics } from "@/lib/track-content";
+import { TRACKS } from "@/lib/tracks";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const domain = "https://thedesignround.com";
@@ -21,6 +23,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/machine-coding/sheets/maco30",
     "/machine-coding/sheets/maco60",
     "/machine-coding/sheets/macoAll",
+    ...TRACKS.map((track) => track.href),
   ].map((route) => {
     const isLegal = route === "/privacy" || route === "/terms";
     return {
@@ -63,8 +66,20 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.9,
   }));
 
+  const trackModules = TRACKS.flatMap((track) =>
+    getTrackTopics(track.key)
+      .filter((topic) => topic.hasNotes)
+      .map((topic) => ({
+        url: `${domain}${track.href}/${topic.slug}`,
+        lastModified: new Date(),
+        changeFrequency: "monthly" as const,
+        priority: 0.8,
+      })),
+  );
+
   return [
     ...staticRoutes,
+    ...trackModules,
     ...hldProblems,
     ...coreConceptsSystemDesign,
     ...lldProblems,

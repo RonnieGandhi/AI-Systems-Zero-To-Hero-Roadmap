@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAllProblems, getAllCoreConcepts, getCategoryLabel } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
+import { getTrackTopics } from "@/lib/track-content";
+import { TRACK_SERIES_NAME, TRACKS } from "@/lib/tracks";
 import {
   buildProblemSummary,
   extractSearchAliases,
@@ -61,6 +63,36 @@ export async function GET() {
       type: "design-pattern",
       url: `/machine-coding/design-patterns/${item.slug}`,
       aliases: extractSearchAliases(item.title, item.slug),
+      companies: [],
+      tags: [],
+    }));
+
+    const trackTopics: SearchDocument[] = TRACKS.flatMap((track) =>
+      getTrackTopics(track.key)
+        .filter((topic) => topic.hasNotes)
+        .map((topic) => ({
+          id: `${track.key}-${topic.slug}`,
+          slug: topic.slug,
+          title: topic.title,
+          summary: topic.summary,
+          category: track.name,
+          type: "track-topic",
+          url: `${track.href}/${topic.slug}`,
+          aliases: extractSearchAliases(topic.title, topic.slug),
+          companies: [],
+          tags: [topic.chapterTitle],
+        })),
+    );
+
+    const trackSheets: SearchDocument[] = TRACKS.map((track) => ({
+      id: `sheet-${track.key}`,
+      slug: track.key,
+      title: track.title,
+      summary: track.description,
+      category: TRACK_SERIES_NAME,
+      type: "sheet",
+      url: track.href,
+      aliases: [track.name],
       companies: [],
       tags: [],
     }));
@@ -155,7 +187,7 @@ export async function GET() {
     return NextResponse.json(
       {
         success: true,
-        items: [...hldProblems, ...coreConcepts, ...lldProblems, ...designPatterns, ...sheets],
+        items: [...hldProblems, ...coreConcepts, ...lldProblems, ...designPatterns, ...trackTopics, ...sheets, ...trackSheets],
       },
       {
         headers: {

@@ -5,6 +5,8 @@ import { StructuredData } from "@/components/structured-data";
 import { PrepPlanHub } from "@/components/prep-plan-hub";
 import { getAllCoreConcepts, getAllProblems, getAllSheets } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
+import { getTrackTopics } from "@/lib/track-content";
+import { TRACKS } from "@/lib/tracks";
 
 export const metadata: Metadata = {
   title: "Prep Plan – Interview Learning Paths",
@@ -51,6 +53,16 @@ export default function PrepPlanPage() {
   const macoProblems = getAllMachineCodingProblems();
   const macoPatterns = getAllMachineCodingDesignPatterns();
   const macoSheets = getAllMachineCodingSheets();
+  const trackPlans = TRACKS.map((track) => {
+    const topics = getTrackTopics(track.key);
+    return {
+      key: track.key,
+      chapters: [...new Set(topics.map((topic) => topic.chapter))].map((number) => {
+        const inChapter = topics.filter((topic) => topic.chapter === number);
+        return { number, title: inChapter[0].chapterTitle, slugs: inChapter.map((topic) => topic.slug) };
+      }),
+    };
+  });
 
   const collectionSchema = {
     "@context": "https://schema.org",
@@ -87,6 +99,7 @@ export default function PrepPlanPage() {
             description: s.description,
             itemIds: s.itemIds,
           }))}
+          trackPlans={trackPlans}
         />
       </Suspense>
     </SiteShell>

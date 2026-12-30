@@ -43,7 +43,7 @@ export function ProgressPanel({
             <div>
               <p className="progress-label">Overall progress</p>
               <p className="progress-value">
-                {solvedCount}/{total} solved
+                {solvedCount}/{total} {centerLabel.toLowerCase()}
               </p>
             </div>
             <p className="progress-percent">{completionPercent}%</p>

@@ -6,19 +6,21 @@ import { useLocalStorageMap, saveMap, emitLocalStorageUpdate, type BooleanMap } 
 import { useArticleTimer } from "@/components/use-article-timer";
 import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
 import { showReadingDepthToast } from "@/components/reading-depth-toast";
+import { getTrack, isTrackKey, type TrackKey } from "@/lib/tracks";
 
 export type SidebarProblem = {
   id: string;
   slug: string;
   title: string;
   category: string;
-  type?: "problem" | "core-concept" | "design-pattern";
+  type?: "problem" | "core-concept" | "design-pattern" | TrackKey;
   difficulty?: "easy" | "medium" | "hard" | number;
   targetLevel?: "senior" | "staff";
   readTime?: number;
 };
 
 function formatCategory(cat: string) {
+  if (cat.includes(" ")) return cat;
   return cat
     .split("-")
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
@@ -32,7 +34,7 @@ export type SidebarSheet = {
 };
 
 interface ProblemSidebarClientProps {
-  round: "system-design" | "machine-coding";
+  round: "system-design" | "machine-coding" | TrackKey;
   activeSlug?: string;
   problems: SidebarProblem[];
   sheets: SidebarSheet[];
@@ -112,40 +114,37 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   const hldCoreProgressMap = useLocalStorageMap<Record<string, any>>("hld-core-progress");
   const mcProgressMap = useLocalStorageMap<Record<string, any>>("machine-coding-problems-progress");
   const mcPatternsProgressMap = useLocalStorageMap<Record<string, any>>("machine-coding-patterns-progress");
+  const aiInfraProgressMap = useLocalStorageMap<typeof hldProgressMap>("ai-infra-progress");
+  const appliedAiProgressMap = useLocalStorageMap<typeof hldProgressMap>("applied-ai-progress");
 
   const hldStarredMap = useLocalStorageMap<BooleanMap>("hld-starred");
   const hldCoreStarredMap = useLocalStorageMap<BooleanMap>("hld-core-starred");
   const mcStarredMap = useLocalStorageMap<BooleanMap>("machine-coding-problems-starred");
   const mcPatternsStarredMap = useLocalStorageMap<BooleanMap>("machine-coding-patterns-starred");
+  const aiInfraStarredMap = useLocalStorageMap<BooleanMap>("ai-infra-starred");
+  const appliedAiStarredMap = useLocalStorageMap<BooleanMap>("applied-ai-starred");
 
   const initialSavedTimeRef = useRef<Record<string, number>>({});
 
-  const getKeysForProblem = (prob?: SidebarProblem) => {
-    if (prob?.type === "core-concept") {
-      return { progressKey: "hld-core-progress", starredKey: "hld-core-starred" };
-    }
-    if (prob?.type === "design-pattern") {
-      return { progressKey: "machine-coding-patterns-progress", starredKey: "machine-coding-patterns-starred" };
-    }
-    if (round === "system-design") {
-      return { progressKey: "hld-progress", starredKey: "hld-starred" };
-    }
-    return { progressKey: "machine-coding-problems-progress", starredKey: "machine-coding-problems-starred" };
+  const getStoresForProblem = (prob?: SidebarProblem) => {
+    const type = prob?.type;
+    const store = (prefix: string, progress: typeof hldProgressMap, starred: BooleanMap) => ({
+      progressKey: `${prefix}-progress`,
+      starredKey: `${prefix}-starred`,
+      progress,
+      starred,
+    });
+    if (type === "core-concept") return store("hld-core", hldCoreProgressMap, hldCoreStarredMap);
+    if (type === "design-pattern") return store("machine-coding-patterns", mcPatternsProgressMap, mcPatternsStarredMap);
+    if (type === "ai-infra") return store(type, aiInfraProgressMap, aiInfraStarredMap);
+    if (type === "applied-ai") return store(type, appliedAiProgressMap, appliedAiStarredMap);
+    if (round === "system-design") return store("hld", hldProgressMap, hldStarredMap);
+    return store("machine-coding-problems", mcProgressMap, mcStarredMap);
   };
 
-  const getProgressVal = (prob: SidebarProblem) => {
-    if (prob.type === "core-concept") return hldCoreProgressMap[prob.id];
-    if (prob.type === "design-pattern") return mcPatternsProgressMap[prob.id];
-    if (round === "system-design") return hldProgressMap[prob.id];
-    return mcProgressMap[prob.id];
-  };
+  const getProgressVal = (prob: SidebarProblem) => getStoresForProblem(prob).progress[prob.id];
 
-  const getStarredVal = (prob: SidebarProblem) => {
-    if (prob.type === "core-concept") return !!hldCoreStarredMap[prob.id];
-    if (prob.type === "design-pattern") return !!mcPatternsStarredMap[prob.id];
-    if (round === "system-design") return !!hldStarredMap[prob.id];
-    return !!mcStarredMap[prob.id];
-  };
+  const getStarredVal = (prob: SidebarProblem) => !!getStoresForProblem(prob).starred[prob.id];
 
   const toggleProgress = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -153,16 +152,8 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
     const prob = problems.find((p) => p.id === id);
     if (!prob) return;
 
-    const { progressKey } = getKeysForProblem(prob);
-    const targetMap = prob.type === "core-concept" 
-      ? hldCoreProgressMap 
-      : prob.type === "design-pattern"
-      ? mcPatternsProgressMap
-      : round === "system-design"
-      ? hldProgressMap
-      : mcProgressMap;
-
-    const newMap = { ...targetMap };
+    const { progressKey, progress } = getStoresForProblem(prob);
+    const newMap = { ...progress };
     const prevVal = getProgressVal(prob);
 
     const isCurrentActive = prob.slug === activeSlug;
@@ -198,7 +189,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         badge: depthInfo.badge,
         label: depthInfo.label,
         description: depthInfo.description,
-        xp: prob.type === "core-concept" || prob.type === "design-pattern" ? 0 : depthInfo.xp,
+        xp: !prob.type || prob.type === "problem" ? depthInfo.xp : 0,
         timeSpentSeconds: totalTimeSpent,
         variant: metric.variant,
         weightApplied: metric.weightApplied,
@@ -214,17 +205,8 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
     const prob = problems.find((p) => p.id === id);
     if (!prob) return;
 
-    const { starredKey } = getKeysForProblem(prob);
-    const targetMap = prob.type === "core-concept" 
-      ? hldCoreStarredMap 
-      : prob.type === "design-pattern"
-      ? mcPatternsStarredMap
-      : round === "system-design"
-      ? hldStarredMap
-      : mcStarredMap;
-
-    const currentVal = getStarredVal(prob);
-    const newMap = { ...targetMap, [id]: !currentVal };
+    const { starredKey, starred } = getStoresForProblem(prob);
+    const newMap = { ...starred, [id]: !getStarredVal(prob) };
     saveMap(starredKey, newMap);
     emitLocalStorageUpdate();
   };
@@ -272,7 +254,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
     <div className="py-4 px-3 flex flex-col gap-3 h-full">
       <div className="flex flex-col gap-2 px-2">
         <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] mb-4 pb-4 text-center border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]">
-          {round === "system-design" ? "System Design Sheet" : "Machine Coding Sheet"}
+          {isTrackKey(round) ? `${getTrack(round).name} Sheet` : round === "system-design" ? "System Design Sheet" : "Machine Coding Sheet"}
         </h3>
         <div 
           className="relative" 
@@ -338,6 +320,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
               let targetUrl = `/${round}/problems/${prob.slug}`;
               if (prob.type === "core-concept") targetUrl = `/system-design/core-concepts/${prob.slug}`;
               if (prob.type === "design-pattern") targetUrl = `/machine-coding/design-patterns/${prob.slug}`;
+              if (prob.type === "ai-infra" || prob.type === "applied-ai") targetUrl = `/${prob.type}/${prob.slug}`;
               
               return (
                 <Link 

@@ -1,6 +1,7 @@
 export type StudyTimeline = "1w" | "2-3w" | "4-6w" | "8w+";
 
 import type { InterviewRound } from "@/lib/constants";
+import { isTrackKey } from "@/lib/tracks";
 import { syncProgressWithCloud } from "@/components/explorer/local-state";
 
 export type StudyOnboardingState = {
@@ -39,9 +40,18 @@ export const TIMELINE_OPTIONS: Array<{
   { id: "8w+", label: "8+ weeks", subtitle: "Arch 75 — overprepared + platform/AI tracks" },
 ];
 
+const TRACK_TIMELINE_SUBTITLES: Record<StudyTimeline, string> = {
+  "1w": "Read the chapters closest to your work",
+  "2-3w": "One track, chapter by chapter",
+  "4-6w": "One track plus its build exercises",
+  "8w+": "Both tracks with working prototypes",
+};
+
 export function getTimelineSubtitle(timeline: StudyTimeline, rounds: InterviewRound[]): string {
   const hasHld = rounds.includes("system-design");
   const hasMaco = rounds.includes("machine-coding");
+
+  if (!hasHld && !hasMaco && rounds.some(isTrackKey)) return TRACK_TIMELINE_SUBTITLES[timeline];
   
   if (hasHld && hasMaco) {
     if (timeline === "1w") return "Crash prep — top 10 Arch 25 & MaCo 30";

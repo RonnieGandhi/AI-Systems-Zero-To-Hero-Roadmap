@@ -52,6 +52,8 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
   const mcProgress = rawProgress["machine-coding-problems-progress"] || {};
   const coreProgress = rawProgress["hld-core-progress"] || {};
   const mcPatternsProgress = rawProgress["machine-coding-patterns-progress"] || {};
+  const aiInfraProgress = rawProgress["ai-infra-progress"] || {};
+  const appliedAiProgress = rawProgress["applied-ai-progress"] || {};
 
   let totalXp = 0;
   let weeklyXp = 0;
@@ -87,8 +89,10 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
   const mcSolved = processCategory(mcProgress, true);
   const coreSolved = processCategory(coreProgress, false);
   const patternsSolved = processCategory(mcPatternsProgress, false);
+  const aiInfraSolved = processCategory(aiInfraProgress, false);
+  const appliedAiSolved = processCategory(appliedAiProgress, false);
 
-  const totalSolved = sysDesignSolved + mcSolved + coreSolved + patternsSolved;
+  const totalSolved = sysDesignSolved + mcSolved + coreSolved + patternsSolved + aiInfraSolved + appliedAiSolved;
   const tierInfo = calculateUserTier({ totalSolved, sysDesignSolved, mcSolved });
 
   return {
@@ -97,6 +101,8 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
     mcSolved,
     coreSolved,
     patternsSolved,
+    aiInfraSolved,
+    appliedAiSolved,
     totalXp,
     weeklyXp,
     tier: tierInfo.tier,

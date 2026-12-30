@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Props = {
   chart: string;
@@ -16,12 +16,15 @@ async function renderChart(chart: string): Promise<string> {
       startOnLoad: false,
       securityLevel: "strict",
       theme: "dark",
+      // useMaxWidth: false gives every diagram type a fixed pixel size, which the zoom control scales.
+      sequence: { useMaxWidth: false, wrap: true, actorMargin: 40 },
+      state: { useMaxWidth: false },
       flowchart: {
-        nodeSpacing: 60,
-        rankSpacing: 90,
+        nodeSpacing: 40,
+        rankSpacing: 45,
         curve: "basis",
         htmlLabels: true,
-        padding: 24,
+        padding: 14,
         useMaxWidth: false,
       },
       themeVariables: {
@@ -52,6 +55,8 @@ async function renderChart(chart: string): Promise<string> {
 }
 
 const STEP = 0.2;
+const MIN_FIT_ZOOM = 0.5;
+const VIEWPORT_PADDING = 50;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 
@@ -59,18 +64,31 @@ export function MermaidDiagram({ chart }: Props) {
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [fitZoom, setFitZoom] = useState(1);
+  const loadingRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
     renderChart(chart)
-      .then((rendered) => { if (!cancelled) setSvg(rendered); })
+      .then((rendered) => {
+        if (cancelled) return;
+        // Start wide diagrams scaled to the column; below MIN_FIT_ZOOM the labels stop being readable.
+        const width = Number(rendered.match(/viewBox="\S+ \S+ ([\d.]+) /)?.[1]);
+        const available = loadingRef.current?.clientWidth;
+        if (width && available) {
+          const fit = +Math.max(MIN_FIT_ZOOM, Math.min(1, (available - VIEWPORT_PADDING) / width)).toFixed(2);
+          setFitZoom(fit);
+          setZoom(fit);
+        }
+        setSvg(rendered);
+      })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
   }, [chart]);
 
   const zoomIn  = useCallback(() => setZoom((z) => Math.min(MAX_ZOOM, +(z + STEP).toFixed(2))), []);
   const zoomOut = useCallback(() => setZoom((z) => Math.max(MIN_ZOOM, +(z - STEP).toFixed(2))), []);
-  const zoomReset = useCallback(() => setZoom(1), []);
+  const zoomReset = useCallback(() => setZoom(fitZoom), [fitZoom]);
 
   if (error) {
     return (
@@ -81,7 +99,7 @@ export function MermaidDiagram({ chart }: Props) {
   }
 
   if (!svg) {
-    return <div className="mermaid-loading">Rendering diagram…</div>;
+    return <div ref={loadingRef} className="mermaid-loading">Rendering diagram…</div>;
   }
 
   return (

@@ -2,9 +2,11 @@ import { getAllProblems, getAllSheets, getAllCoreConcepts } from "@/lib/content"
 import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
 import { ProblemSidebarClient, type SidebarProblem, type SidebarSheet } from "./problem-sidebar-client";
 import { coreConceptCategory } from "@/lib/core-concept-categories";
+import { getTrackTopics } from "@/lib/track-content";
+import { getTrack, isTrackKey, TRACKS, type TrackKey } from "@/lib/tracks";
 
 interface ProblemSidebarProps {
-  round: "system-design" | "machine-coding";
+  round: "system-design" | "machine-coding" | TrackKey;
   activeSlug?: string;
 }
 
@@ -51,6 +53,22 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
         readTime: 10,
       });
     });
+  } else if (isTrackKey(round)) {
+    // Both tracks are offered in the sheet dropdown, the current one first.
+    for (const track of [getTrack(round), ...TRACKS.filter((other) => other.key !== round)]) {
+      const topics = getTrackTopics(track.key).filter((topic) => topic.hasNotes);
+      sheets.push({ key: track.key, name: track.name, problemIds: topics.map((topic) => topic.slug) });
+      problems.push(
+        ...topics.map((topic) => ({
+          id: topic.slug,
+          slug: topic.slug,
+          title: topic.title,
+          category: `${topic.chapter}. ${topic.chapterTitle}`,
+          type: track.key,
+          readTime: topic.readTime,
+        })),
+      );
+    }
   } else if (round === "machine-coding") {
     const all = getAllMachineCodingProblems();
     problems = all.map(p => ({

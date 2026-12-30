@@ -20,6 +20,8 @@ import { SHEET_PROBLEM_IDS } from "@/lib/sheet-ids";
 import type { SheetKey, HldSheetKey } from "@/lib/types";
 import { useLocalStorageMap } from "@/components/explorer/local-state";
 import { isProgressCompleted } from "@/lib/progress-utils";
+import { TrackStudyLoop } from "@/components/track-study-loop";
+import { getTrack, isTrackKey, TRACKS, type TrackKey } from "@/lib/tracks";
 
 type ProgressMap = Record<string, boolean | number>;
 
@@ -62,7 +64,47 @@ type PrepPlanHubProps = {
   macoProblemCount: number;
   macoPatternCount: number;
   macoSheets: Array<{ key: string; name: string; description: string; itemIds: string[] }>;
+  trackPlans: Array<{ key: TrackKey; chapters: Array<{ number: number; title: string; slugs: string[] }> }>;
 };
+
+function TrackPlan({ plan, progress }: { plan: PrepPlanHubProps["trackPlans"][number]; progress: ProgressMap }) {
+  const track = getTrack(plan.key);
+  return (
+    <>
+      <section className="group-card stack-sm">
+        <header className="group-head items-start">
+          <div className="group-head-main flex-col !items-start gap-1">
+            <p className="progress-label text-[var(--fg)] opacity-60">Chapter by chapter</p>
+            <h2 className="text-xl font-bold tracking-tight text-[var(--fg)]">{track.title}</h2>
+          </div>
+          <Link prefetch={false} href={track.href} className="home-cta home-cta-secondary text-sm !py-2 !px-4 shrink-0">
+            Open sheet →
+          </Link>
+        </header>
+        <p className="text-sm text-[var(--muted)] max-w-2xl">{track.description}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 mt-4 pt-4 border-t border-[var(--line)]">
+          {plan.chapters.map((chapter) => {
+            const { done, total } = countIds(progress, chapter.slugs);
+            return (
+              <Link key={chapter.number} prefetch={false} href={`${track.href}#chapter-${chapter.number}`} className="group flex flex-col gap-1.5">
+                <span className="text-xs font-bold text-[var(--muted)] group-hover:text-[var(--fg)] transition-colors">
+                  {chapter.number}. {chapter.title}
+                </span>
+                <span className="text-xl font-mono font-medium text-[var(--fg)] mt-auto">
+                  {done}<span className="text-[var(--muted)] text-sm ml-0.5">/{total}</span>
+                </span>
+                <div className="h-1 rounded-full bg-[var(--line)] overflow-hidden">
+                  <div className="h-full rounded-full bg-[var(--fg)] transition-all" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+      <TrackStudyLoop track={track} />
+    </>
+  );
+}
 
 export function PrepPlanHub({
   conceptCount,
@@ -72,6 +114,7 @@ export function PrepPlanHub({
   macoProblemCount,
   macoPatternCount,
   macoSheets,
+  trackPlans,
 }: PrepPlanHubProps) {
   const searchParams = useSearchParams();
   const roundParam = searchParams.get("round") as InterviewRound | null;
@@ -82,6 +125,9 @@ export function PrepPlanHub({
 
   const hldProgress = useLocalStorageMap<ProgressMap>("hld-progress");
   const mcProgress = useLocalStorageMap<ProgressMap>("machine-coding-problems-progress");
+  const aiInfraProgress = useLocalStorageMap<ProgressMap>("ai-infra-progress");
+  const appliedAiProgress = useLocalStorageMap<ProgressMap>("applied-ai-progress");
+  const trackProgress: Record<TrackKey, ProgressMap> = { "ai-infra": aiInfraProgress, "applied-ai": appliedAiProgress };
 
   const loadOnboarding = useCallback(() => {
     const state = readStudyOnboarding();
@@ -436,6 +482,12 @@ export function PrepPlanHub({
         </>
       ) : null}
 
+      {isTrackKey(activeRound)
+        ? trackPlans
+            .filter((plan) => plan.key === activeRound)
+            .map((plan) => <TrackPlan key={plan.key} plan={plan} progress={trackProgress[plan.key]} />)
+        : null}
+
       {activeRound === "machine-coding" ? (
         <>
           {hasPlan ? (
@@ -632,6 +684,11 @@ export function PrepPlanHub({
         <Link prefetch={false} href="/machine-coding/sheets/maco30" className="home-cta home-cta-secondary">
           Machine Coding sheets
         </Link>
+        {TRACKS.map((track) => (
+          <Link key={track.key} prefetch={false} href={track.href} className="home-cta home-cta-secondary">
+            {track.name} sheet
+          </Link>
+        ))}
         <Link prefetch={false} href="/guide" className="home-cta home-cta-secondary">
           Study guide
         </Link>

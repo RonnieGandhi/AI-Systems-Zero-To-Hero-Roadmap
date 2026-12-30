@@ -3,7 +3,7 @@ import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCo
 import { ProblemSidebarClient, type SidebarProblem, type SidebarSheet } from "./problem-sidebar-client";
 import { coreConceptCategory } from "@/lib/core-concept-categories";
 import { getTrackTopics } from "@/lib/track-content";
-import { getTrack, getTrackXpWeight, isTrackKey, TRACKS, type TrackKey } from "@/lib/tracks";
+import { getTrack, getTrackXpWeight, isTrackKey, type TrackKey } from "@/lib/tracks";
 
 interface ProblemSidebarProps {
   round: "system-design" | "machine-coding" | TrackKey;
@@ -54,22 +54,17 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
       });
     });
   } else if (isTrackKey(round)) {
-    // Both tracks are offered in the sheet dropdown, the current one first.
-    for (const track of [getTrack(round), ...TRACKS.filter((other) => other.key !== round)]) {
-      const topics = getTrackTopics(track.key).filter((topic) => topic.hasNotes);
-      sheets.push({ key: track.key, name: track.name, problemIds: topics.map((topic) => topic.slug) });
-      problems.push(
-        ...topics.map((topic) => ({
-          id: topic.slug,
-          slug: topic.slug,
-          title: topic.title,
-          category: `${topic.chapter}. ${topic.chapterTitle}`,
-          type: track.key,
-          readTime: topic.readTime,
-          xpWeight: getTrackXpWeight(topic.chapter),
-        })),
-      );
-    }
+    const topics = getTrackTopics(round).filter((topic) => topic.hasNotes);
+    sheets = [{ key: round, name: getTrack(round).name, problemIds: topics.map((topic) => topic.slug) }];
+    problems = topics.map((topic) => ({
+      id: topic.slug,
+      slug: topic.slug,
+      title: topic.title,
+      category: `${topic.chapter}. ${topic.chapterTitle}`,
+      type: round,
+      readTime: topic.readTime,
+      xpWeight: getTrackXpWeight(topic.chapter),
+    }));
   } else if (round === "machine-coding") {
     const all = getAllMachineCodingProblems();
     problems = all.map(p => ({

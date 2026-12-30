@@ -17,7 +17,7 @@ import { CircularProgressTracker } from "@/components/circular-progress-tracker"
 import { SearchModal } from "@/components/search-modal";
 import { StudyPathBanner } from "@/components/study-path-banner";
 import { TrackIcon } from "@/components/track-icon";
-import { getTrack, getTrackFromPath, TRACK_SERIES_NAME, TRACKS } from "@/lib/tracks";
+import { getTrackFromPath, TRACK_SERIES_NAME, TRACKS } from "@/lib/tracks";
 
 const HLD_SHEETS: readonly SwitcherItem[] = [
   {
@@ -70,13 +70,6 @@ const MACO_SHEETS: readonly SwitcherItem[] = [
 ] as const;
 
 const MACHINE_CODING_MENU = [...MACO_SHEETS] as const;
-
-const TRACK_MENU: readonly SwitcherItem[] = TRACKS.map((track) => ({
-  key: track.key,
-  label: track.name,
-  href: track.href,
-  description: track.description,
-}));
 
 function getSelectedHldSheet(pathname: string): (typeof HLD_SHEETS)[number] {
   const exactActive = HLD_SHEETS.find((sheet) => pathname === sheet.href);
@@ -344,7 +337,6 @@ export function SiteShell({
 
   const shouldShowSystemDesignSwitcher = showSectionSwitcher && systemActive && isSystemDesignListPage;
   const shouldShowMachineCodingSwitcher = showSectionSwitcher && machineCodingActive && isMachineCodingListPage;
-  const shouldShowTrackSwitcher = showSectionSwitcher && isTrackSheetPage;
 
   const sidebarContent = (
     <div
@@ -497,28 +489,6 @@ export function SiteShell({
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
               {sheet.label}
-            </Link>
-          ))}
-        </div>
-      )}
-
-      {isTrackSheetPage && !sidebar && (
-        <div className="pt-4 px-4 pb-4 flex flex-col gap-1.5 shrink-0">
-          <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] mb-4 pb-4 text-center border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]">
-            AI Stack Sheet
-          </h3>
-          {TRACKS.map(track => (
-            <Link
-              key={track.key}
-              prefetch={false}
-              href={track.href}
-              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${activeTrack?.key === track.key
-                ? 'bg-[var(--bg-panel-hover)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
-                }`}
-            >
-              <TrackIcon track={track.key} size={14} />
-              {track.name}
             </Link>
           ))}
         </div>
@@ -682,7 +652,7 @@ export function SiteShell({
                       onClick={() => setIsSheetsDropdownOpen(false)}
                       className="flex flex-col px-3 py-2 rounded-lg text-sm transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
                     >
-                      <span className="font-medium">{track.title}</span>
+                      <span className="font-medium">{track.name}</span>
                     </Link>
                   ))}
                 </div>
@@ -883,21 +853,6 @@ export function SiteShell({
                 rightActive={machineCodingDesignPatternsActive}
                 description={machineCodingDesignPatternsActive ? "Master reusable object-oriented design patterns." : selectedMachineCodingSheet.description}
                 menuAriaLabel="Machine coding sheets"
-              />
-            </div>
-          ) : null}
-
-          {shouldShowTrackSwitcher && activeTrack ? (
-            <div className="w-full flex justify-center pb-6">
-              <SectionSwitcher
-                leftItems={TRACK_MENU.slice(0, 1)}
-                selectedLeftItem={TRACK_MENU[0]}
-                leftActive={activeTrack.key === "ai-infra"}
-                rightLabel={getTrack("applied-ai").name}
-                rightHref={getTrack("applied-ai").href}
-                rightActive={activeTrack.key === "applied-ai"}
-                description={activeTrack.description}
-                menuAriaLabel="AI stack sheets"
               />
             </div>
           ) : null}

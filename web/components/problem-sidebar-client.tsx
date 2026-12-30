@@ -260,54 +260,56 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] mb-4 pb-4 text-center border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]">
           {isTrackKey(round) ? `${getTrack(round).name} Sheet` : round === "system-design" ? "System Design Sheet" : "Machine Coding Sheet"}
         </h3>
-        <div 
-          className="relative" 
-          ref={dropdownRef}
-          onMouseEnter={() => setIsDropdownOpen(true)}
-          onMouseLeave={() => setIsDropdownOpen(false)}
-        >
-          <button
-            type="button"
-            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-            className="w-full flex items-center justify-center bg-[var(--bg-panel)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-medium text-[var(--fg)] outline-none focus:border-[var(--primary)] transition-colors cursor-pointer"
+        {sheets.length > 1 ? (
+          <div 
+            className="relative" 
+            ref={dropdownRef}
+            onMouseEnter={() => setIsDropdownOpen(true)}
+            onMouseLeave={() => setIsDropdownOpen(false)}
           >
-            {activeSheet?.name}
-            <svg className={`w-3.5 h-3.5 ml-1.5 opacity-60 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" /></svg>
-          </button>
+            <button
+              type="button"
+              onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+              className="w-full flex items-center justify-center bg-[var(--bg-panel)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-medium text-[var(--fg)] outline-none focus:border-[var(--primary)] transition-colors cursor-pointer"
+            >
+              {activeSheet?.name}
+              <svg className={`w-3.5 h-3.5 ml-1.5 opacity-60 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" /></svg>
+            </button>
 
-          {isDropdownOpen && (
-            <div className="absolute top-full left-0 right-0 pt-1 z-50">
-              <div className="bg-[var(--bg-panel)] border border-[var(--line)] rounded-md shadow-[0_4px_20px_rgba(0,0,0,0.4)] overflow-hidden py-1 max-h-[40vh] overflow-y-auto">
-                {sheets.map((s) => {
-                if (s.key.startsWith("divider")) {
+            {isDropdownOpen && (
+              <div className="absolute top-full left-0 right-0 pt-1 z-50">
+                <div className="bg-[var(--bg-panel)] border border-[var(--line)] rounded-md shadow-[0_4px_20px_rgba(0,0,0,0.4)] overflow-hidden py-1 max-h-[40vh] overflow-y-auto">
+                  {sheets.map((s) => {
+                  if (s.key.startsWith("divider")) {
+                    return (
+                      <div key={s.key} className="px-2 py-1 text-center text-[var(--muted)] opacity-30 select-none pointer-events-none text-xs">
+                        ──────────
+                      </div>
+                    );
+                  }
+                  const isSelected = s.key === selectedSheet;
                   return (
-                    <div key={s.key} className="px-2 py-1 text-center text-[var(--muted)] opacity-30 select-none pointer-events-none text-xs">
-                      ──────────
-                    </div>
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSheet(s.key);
+                        setIsDropdownOpen(false);
+                        try { localStorage.setItem(storageKey, s.key); } catch(e) {}
+                      }}
+                      className={`w-full cursor-pointer px-2 py-1.5 text-sm text-center transition-colors rounded-md hover:text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] ${
+                        isSelected ? "text-[var(--primary)] font-semibold" : "text-[var(--fg)]"
+                      }`}
+                    >
+                      {s.name}
+                    </button>
                   );
-                }
-                const isSelected = s.key === selectedSheet;
-                return (
-                  <button
-                    key={s.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSheet(s.key);
-                      setIsDropdownOpen(false);
-                      try { localStorage.setItem(storageKey, s.key); } catch(e) {}
-                    }}
-                    className={`w-full cursor-pointer px-2 py-1.5 text-sm text-center transition-colors rounded-md hover:text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] ${
-                      isSelected ? "text-[var(--primary)] font-semibold" : "text-[var(--fg)]"
-                    }`}
-                  >
-                    {s.name}
-                  </button>
-                );
-              })}
+                })}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        ) : null}
       </div>
       
       <nav ref={navRef} className="flex-1 overflow-y-auto pr-2 space-y-4 mt-2 pb-4 scroll-smooth">

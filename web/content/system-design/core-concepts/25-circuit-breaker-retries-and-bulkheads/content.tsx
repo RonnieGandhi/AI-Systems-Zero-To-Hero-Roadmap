@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, Formula } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Circuit Breakers, Retries, & Bulkheads";
+export const title = "Circuit Breakers";
 export const summary = "Contain dependency failure with bounded deadlines, retry-safe commands, health-based circuit breaking, and per-dependency concurrency limits.";
 
 const breakerStates = [

@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "control-plane-and-fencing",
-  title: "Own the Control Plane and Fence the Writer",
+  title: "Leases and Fencing",
   summary: "Elect an owner when order matters, attach an epoch to its work, and reject stale writers at the resource. Reconcile from desired state rather than treating every watch as a complete history.",
   order: 9,
   sections: [

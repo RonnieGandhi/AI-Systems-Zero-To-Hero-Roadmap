@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Write-Ahead Logging (WAL)";
+export const title = "Write-Ahead Log";
 export const summary = "A write-ahead log orders durable change records before their data pages can be flushed. Commit acknowledgment, redo/undo recovery, checkpoints, and replication use different positions in that log; a WAL write or asynchronous replica alone does not prove a durable acknowledged commit.";
 
 export const content: ConceptContent = {

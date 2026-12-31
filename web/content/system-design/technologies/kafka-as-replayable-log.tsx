@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "kafka-as-replayable-log",
-  title: "Kafka: A Replayable Boundary, Not a Magic Transaction",
+  title: "Kafka",
   summary: "Use Kafka when independent consumers need a retained, partitioned event history. Choose keys, acknowledgment policy, retention, and sink recovery from the correctness requirement.",
   order: 4,
   sections: [

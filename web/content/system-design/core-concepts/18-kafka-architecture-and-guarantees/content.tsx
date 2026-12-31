@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Kafka Architecture and Guarantees";
+export const title = "Kafka Internals";
 export const summary = "Kafka retains partitioned, replicated logs and lets independent groups replay them by offset. Design key order, ISR durability, consumer recovery, retention, and external side effects explicitly. Partitions and transactions do not provide global ordering or universal exactly-once effects.";
 
 const durabilityRows = [

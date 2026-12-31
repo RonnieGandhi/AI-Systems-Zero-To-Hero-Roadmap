@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Database Sharding and Partitioning";
+export const title = "Sharding";
 export const summary = "Partition from the hot access paths: keep common operations local, make skew and secondary lookups explicit, and treat rebalancing and cross-shard writes as protocols rather than routing details.";
 
 const routingRows = [

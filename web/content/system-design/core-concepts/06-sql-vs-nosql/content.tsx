@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "SQL vs NoSQL Databases";
+export const title = "SQL vs NoSQL";
 export const summary = "Select storage from atomicity boundaries, query shapes, partition keys, and failure semantics. Relational and nonrelational systems can both scale; they make different work easy or expensive.";
 
 const modelRows = [

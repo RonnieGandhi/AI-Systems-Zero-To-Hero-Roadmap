@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Vector Embeddings & ANN Search";
+export const title = "Vector Search";
 export const summary = "Build semantic retrieval as a measured candidate pipeline: version embeddings, choose a distance and ANN index, enforce metadata visibility, fuse lexical evidence, rerank, and tune recall against exact neighbors and product metrics.";
 
 const indexRows = [

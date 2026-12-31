@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "durable-work-and-scheduling",
-  title: "Make Long Work Recoverable, Not Just Asynchronous",
+  title: "Long-Running Tasks",
   summary: "Persist the job and its attempt, let workers claim with a lease, and recover with idempotent execution. A queue moves work; it does not define completion or prevent duplicate effects.",
   order: 5,
   sections: [

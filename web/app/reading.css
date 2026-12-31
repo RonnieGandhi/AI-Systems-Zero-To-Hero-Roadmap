@@ -1,0 +1,1086 @@
+/* Reading experience: Core Concepts, article pages and diagrams. */
+
+.library-kind {
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.library-practice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin: 0.6rem 0 0;
+  font-size: 0.85rem;
+}
+
+.library-practice a {
+  color: var(--primary);
+}
+
+/* Whiteboard diagrams keep a light canvas in both themes. */
+.wb-diagram {
+  position: relative;
+  margin: 1.25rem 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--wb-board);
+  overflow: hidden;
+}
+
+.wb-scroll {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wb-canvas svg {
+  display: block;
+  margin: 0 auto;
+  height: auto;
+  max-width: 100%;
+  min-width: var(--wb-min, 640px);
+  font-family: var(--font-mono), ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.wb-canvas text {
+  fill: var(--wb-ink);
+  white-space: pre;
+}
+
+.wb-canvas .wb-bold {
+  font-weight: 700;
+}
+
+.wb-canvas .wb-title {
+  font-weight: 700;
+  fill: var(--primary);
+}
+
+.wb-canvas .wb-muted {
+  fill: var(--muted);
+  font-style: italic;
+}
+
+.wb-line {
+  fill: none;
+  stroke: var(--wb-stroke);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+.wb-dashed {
+  stroke-dasharray: 4 4;
+}
+
+.wb-head {
+  fill: var(--wb-stroke);
+}
+
+.wb-hollow {
+  fill: var(--wb-card);
+  stroke: var(--wb-stroke);
+  stroke-width: 1.4;
+}
+
+.wb-blue { fill: var(--wb-blue); }
+.wb-green { fill: var(--wb-green); }
+.wb-yellow { fill: var(--wb-yellow); }
+.wb-purple { fill: var(--wb-purple); }
+.wb-plain { fill: var(--wb-white); }
+.wb-group { fill: var(--wb-card); }
+
+.wb-diagram .wb-title {
+  fill: var(--wb-sub);
+}
+
+.wb-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.wb-toolbar button {
+  min-width: 2rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--fg);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.wb-open {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.wb-open .wb-scroll {
+  flex: 1;
+}
+
+.wb-open .wb-canvas svg {
+  max-width: none;
+  padding: 1rem;
+}
+
+/* ── Article pages ───────────────────────────────────────── */
+/* One column: prose, tables, code and diagrams all end at the same edge. */
+.reading-page {
+  --reading-width: 45rem;
+  --reading-size: 1.125rem;
+}
+
+html[data-text="s"] .reading-page { --reading-size: 1rem; }
+html[data-text="l"] .reading-page { --reading-size: 1.25rem; }
+html[data-text="xl"] .reading-page { --reading-size: 1.375rem; }
+
+.reading-page .main-content > * {
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+}
+
+.reading-page .problem-content-layout {
+  --problem-text-size: var(--reading-size);
+  --problem-text-leading: 1.7;
+  max-width: var(--reading-width);
+  color: color-mix(in srgb, var(--fg) 92%, var(--bg));
+}
+
+.reading-page .main-content > .flex-1 :is(header, section > .stack-sm, section > hr) {
+  max-width: var(--reading-width);
+}
+
+.reading-page .problem-content-layout :is(p, ul, ol, li, h2, h3, h4, blockquote, pre, figure, section, div) {
+  max-width: 100% !important;
+}
+
+.reading-page .problem-content-layout p {
+  text-wrap: pretty;
+  hyphens: manual;
+}
+
+.reading-page .problem-content-layout h2,
+.reading-page .problem-content-layout h3 {
+  text-wrap: balance;
+}
+
+.reading-page .problem-content-layout :is(td, th) :is(ul, ol) {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.reading-page .problem-content-layout :is(td, th) li {
+  padding-left: 0;
+}
+
+html[data-font="sans"] .reading-page .problem-content-layout {
+  --font-prose: var(--font-sora), system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@media (min-width: 1280px) {
+  .reading-page .main-content > .flex-1 .problem-content-layout {
+    flex: 0 1 var(--reading-width);
+  }
+}
+
+.reading-controls {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  width: max-content !important;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  white-space: nowrap;
+}
+
+.reading-controls button {
+  min-width: 2.25rem;
+  padding: 0.35rem 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-sora), system-ui, sans-serif;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.reading-controls button:hover,
+.reading-controls button[aria-pressed="true"] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+/* Room to scroll the last lines clear of the bar. */
+.reading-page .main-content {
+  padding-bottom: 5rem;
+}
+
+@media (max-width: 1023px) {
+  .reading-nav-toggle {
+    display: none;
+  }
+
+  .reading-page {
+    --reading-size: 1.0625rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  html[data-nav-hidden] .reading-page > aside {
+    display: none;
+  }
+}
+
+/* Focus view: the article and nothing else. */
+html[data-focus] :is(.site-header, .site-footer, .promo-banner),
+html[data-focus] .reading-page > aside,
+html[data-focus] .reading-page .toc-nav,
+html[data-focus] .reading-page .main-content > :not(.flex-1):not(.reading-controls),
+html[data-focus] .reading-page :is(.article-meta, .chip-row, .companies-list, .article-feedback, .build-this-answer) {
+  display: none !important;
+}
+
+html[data-focus] .reading-page .main-content > .flex-1 {
+  max-width: var(--reading-width);
+}
+
+
+html[data-focus] .reading-nav-toggle {
+  display: none;
+}
+
+/* ── Table of contents on small screens ─────────────────── */
+.toc-mobile-button {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 70;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--fg);
+  font-size: 0.85rem;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 0.35);
+}
+
+.toc-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  background: rgb(0 0 0 / 0.5);
+}
+
+.toc-sheet ul {
+  width: 100%;
+  max-height: 70vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.75rem 1rem 1.5rem;
+  list-style: none;
+  border-radius: 16px 16px 0 0;
+  background: var(--bg-panel);
+}
+
+.toc-sheet a {
+  display: block;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--fg);
+}
+
+.toc-sheet .toc-sheet-sub a {
+  padding-left: 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+@media (min-width: 1280px) {
+  .toc-mobile-button,
+  .toc-sheet {
+    display: none;
+  }
+}
+
+@media (max-width: 1279px) {
+  .reading-page .toc-nav {
+    display: none;
+  }
+
+  .reading-page .problem-content-layout {
+    margin-inline: auto;
+  }
+}
+
+/* ── Senior and staff depth ─────────────────────────────── */
+.depth-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.depth-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.depth-group-head h2 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.depth-group-head p {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.depth-group-head button {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--primary);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.depth-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.depth-item > summary {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.2rem 0.75rem;
+  align-items: center;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  cursor: pointer;
+  list-style: none;
+  scroll-margin-top: 6rem;
+}
+
+.depth-item > summary::-webkit-details-marker {
+  display: none;
+}
+
+.depth-item > summary:hover {
+  background: color-mix(in srgb, var(--primary), transparent 92%);
+}
+
+.depth-item[open] > summary {
+  border-bottom: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+}
+
+/* An explicit control, so it is obvious each block opens and closes. */
+.depth-toggle-hint {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--primary);
+  font-family: var(--font-sora), system-ui, sans-serif;
+  font-size: 0.75rem;
+}
+
+.depth-toggle-hint::before {
+  content: "Show";
+}
+
+.depth-toggle-hint::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.depth-item[open] > summary .depth-toggle-hint::before {
+  content: "Hide";
+}
+
+.depth-item[open] > summary .depth-toggle-hint::after {
+  transform: translateY(1px) rotate(-135deg);
+}
+
+@media (max-width: 600px) {
+  .depth-toggle-hint::before,
+  .depth-item[open] > summary .depth-toggle-hint::before {
+    content: none;
+  }
+
+  .depth-toggle-hint {
+    padding: 0.45rem;
+  }
+}
+
+.depth-level {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  color: var(--primary);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.depth-title {
+  font-weight: 600;
+}
+
+.reading-page .problem-content-layout .depth-takeaway {
+  font-size: calc(var(--reading-size) * 0.82) !important;
+}
+
+.depth-takeaway {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.depth-item > .prose-section-body {
+  padding: 1rem;
+}
+
+/* ── Markdown articles ──────────────────────────────────── */
+.article-md {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.article-md h2 {
+  margin: 1.5rem 0 0;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.4rem;
+  scroll-margin-top: 6rem;
+}
+
+.article-md h3 {
+  margin: 0.5rem 0 0;
+  font-size: 1.12rem;
+}
+
+.article-md :is(p, ul, ol, pre, blockquote) {
+  margin: 0;
+}
+
+.article-md ul {
+  list-style: disc;
+  padding-left: 1.3rem;
+}
+
+.article-md ol {
+  list-style: decimal;
+  padding-left: 1.3rem;
+}
+
+.article-md blockquote {
+  padding: 0.5rem 0.9rem;
+  border-left: 3px solid var(--primary);
+  border-radius: 0 8px 8px 0;
+  background: var(--bg-panel);
+  font-size: 0.95em;
+}
+
+.article-md pre {
+  overflow-x: auto;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.article-md pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.article-md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.article-md :is(th, td) {
+  padding: 0.55rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.article-md tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.board-figure {
+  display: block;
+}
+
+.board-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--wb-canvas);
+  cursor: zoom-in;
+}
+
+.board-open img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.board-hint {
+  display: block;
+  padding: 0.35rem;
+  background: var(--bg-panel);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.board-scroll img {
+  display: block;
+  max-width: none;
+  min-width: 900px;
+}
+
+.reading-controls .reading-size {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+/* Older layered rules pin the size, so the reader's choice has to win explicitly. */
+.reading-page .problem-content-layout,
+.reading-page .problem-content-layout :is(p, li, td, th, blockquote) {
+  font-size: var(--reading-size) !important;
+  line-height: 1.7 !important;
+}
+
+.reading-page .problem-content-layout :is(td, th) {
+  font-size: calc(var(--reading-size) * 0.92) !important;
+  line-height: 1.55 !important;
+}
+
+.reading-page .problem-content-layout :is(.quick-card li, .quick-card p) {
+  font-size: calc(var(--reading-size) * 0.85) !important;
+}
+
+.reading-page .problem-content-layout pre {
+  font-size: calc(var(--reading-size) * 0.78);
+}
+
+/* Depth blocks sit inside legacy prose styles, which add their own list marker. */
+.problem-content-layout .article-md li::before {
+  content: none !important;
+}
+
+.problem-content-layout .article-md li {
+  padding-left: 0;
+}
+
+/* ── Generated whiteboards ──────────────────────────────── */
+.board-live {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--wb-canvas);
+}
+
+.board-canvas {
+  display: block;
+}
+
+.board-canvas svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.board-inline .board-canvas {
+  cursor: zoom-in;
+}
+
+.board-live .board-hint {
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+}
+
+.board-live.wb-open .board-canvas {
+  min-width: 1100px;
+}
+
+/* ── Whiteboard theme: matches the page, thin outlines, quiet arrows ── */
+:root {
+  --wb-canvas: #ffffff;
+  --wb-board: #ffffff;
+  --wb-card: #f8fafc;
+  --wb-frame: #e2e8f0;
+  --wb-ink: #0f172a;
+  --wb-sub: #475569;
+  --wb-stroke: #94a3b8;
+  --wb-node: #ffffff;
+  --wb-tint: 7%;
+  --wb-white-line: #cbd5e1;
+  --wb-blue-line: #3b82f6;
+  --wb-green-line: #0d9488;
+  --wb-yellow-line: #d97706;
+  --wb-purple-line: #7c3aed;
+  --wb-red-line: #ea580c;
+}
+
+html[data-theme="dark"] {
+  --wb-canvas: #0a0a0a;
+  --wb-board: #0a0a0a;
+  --wb-card: #101010;
+  --wb-frame: #262626;
+  --wb-ink: #ededed;
+  --wb-sub: #a1a1a1;
+  --wb-stroke: #5c5c5c;
+  --wb-node: #111111;
+  --wb-tint: 8%;
+  --wb-white-line: #3a3a3a;
+  --wb-blue-line: #4c8dd6;
+  --wb-green-line: #4fb8a9;
+  --wb-yellow-line: #c99a45;
+  --wb-purple-line: #9a86e0;
+  --wb-red-line: #e0704a;
+}
+
+:root,
+html[data-theme="dark"] {
+  --wb-white: var(--wb-node);
+  --wb-blue: color-mix(in srgb, var(--wb-blue-line) var(--wb-tint), var(--wb-node));
+  --wb-green: color-mix(in srgb, var(--wb-green-line) var(--wb-tint), var(--wb-node));
+  --wb-yellow: color-mix(in srgb, var(--wb-yellow-line) var(--wb-tint), var(--wb-node));
+  --wb-purple: color-mix(in srgb, var(--wb-purple-line) var(--wb-tint), var(--wb-node));
+  --wb-red: color-mix(in srgb, var(--wb-red-line) var(--wb-tint), var(--wb-node));
+}
+
+/* Generated boards carry plain light colours; these attribute rules re-colour them. */
+.board-live svg { fill: var(--wb-ink); }
+.board-live svg text:not([font-weight]) { fill: var(--wb-sub); }
+.board-live svg [stroke="#1e1e1e"] { stroke: var(--wb-stroke); }
+.board-live svg path[fill="none"][stroke] { stroke-width: 1.4; }
+.board-live svg [stroke="#c92a2a"] { stroke: var(--wb-red-line); }
+.board-live svg :is(polygon, rect)[fill="#1e1e1e"] { fill: var(--wb-stroke); }
+.board-live svg polygon[fill="#c92a2a"] { fill: var(--wb-red-line); }
+.board-live svg rect[fill="#eaeff6"] { fill: var(--wb-canvas); }
+.board-live svg rect[fill="#f1f4f9"] { fill: var(--wb-board); stroke: none; }
+.board-live svg rect[fill="#f8f9fa"] { fill: var(--wb-card); stroke: var(--wb-frame); }
+.board-live svg rect[fill="#ffffff"]:not([stroke]) { fill: var(--wb-board); }
+.board-live svg text[data-board-title] { fill: var(--wb-sub); font-size: 20px; letter-spacing: 0.08em; text-transform: uppercase; }
+.board-live svg [fill="#ffffff"][stroke] { fill: var(--wb-white); stroke: var(--wb-white-line); }
+.board-live svg [fill="#d0ebff"][stroke] { fill: var(--wb-blue); stroke: var(--wb-blue-line); }
+.board-live svg [fill="#d3f9d8"][stroke] { fill: var(--wb-green); stroke: var(--wb-green-line); }
+.board-live svg [fill="#fff3bf"][stroke] { fill: var(--wb-yellow); stroke: var(--wb-yellow-line); }
+.board-live svg [fill="#e5dbff"][stroke] { fill: var(--wb-purple); stroke: var(--wb-purple-line); }
+.board-live svg [fill="#ffe3e3"][stroke] { fill: var(--wb-red); stroke: var(--wb-red-line); }
+.board-live svg circle[r="15"] { fill: var(--wb-node); stroke: var(--wb-frame); }
+.board-live svg g[stroke="#1e1e1e"] { stroke: var(--wb-sub); }
+.board-live svg rect[fill="#ebfbee"] { fill: color-mix(in srgb, var(--wb-green-line) 3%, var(--wb-board)); stroke: color-mix(in srgb, var(--wb-green-line) 40%, var(--wb-board)); stroke-width: 1; }
+.board-live svg text[fill="#2b8a3e"] { fill: var(--wb-green-line); }
+.board-live svg rect[fill="#e7f5ff"] { fill: color-mix(in srgb, var(--wb-blue-line) 3%, var(--wb-board)); stroke: color-mix(in srgb, var(--wb-blue-line) 40%, var(--wb-board)); stroke-width: 1; }
+.board-live svg text[fill="#1864ab"] { fill: var(--wb-blue-line); }
+.board-live svg rect[fill="#f3f0ff"] { fill: color-mix(in srgb, var(--wb-purple-line) 3%, var(--wb-board)); stroke: color-mix(in srgb, var(--wb-purple-line) 40%, var(--wb-board)); stroke-width: 1; }
+.board-live svg text[fill="#5f3dc4"] { fill: var(--wb-purple-line); }
+
+.board-inline .board-canvas {
+  max-width: var(--board-max, 100%);
+  margin: 0 auto;
+}
+
+/* On phones keep labels legible: the board scrolls sideways, and a tap opens it full screen. */
+@media (max-width: 600px) {
+  .board-inline {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .board-inline .board-canvas {
+    min-width: 640px;
+    max-width: none;
+  }
+}
+
+/* A little more room for the article column, so diagrams and tables read larger. */
+@media (min-width: 1024px) {
+  .reading-page .main-content .flex.gap-12 {
+    gap: 2rem;
+  }
+
+  .reading-page .toc-nav {
+    width: 14rem;
+  }
+}
+
+/* Imported boards are image files, so each has a generated dark copy. */
+.board-figure img.board-dark { display: none; }
+html[data-theme="dark"] .board-figure img.board-dark { display: block; }
+html[data-theme="dark"] .board-figure img.board-light { display: none; }
+
+/* ── Code: readable and coloured in both themes ─────────── */
+:root {
+  --code-bg: #ffffff;
+  --code-ink: #1e293b;
+  --code-comment: #64748b;
+  --code-keyword: #c2410c;
+  --code-string: #0f766e;
+  --code-number: #7c3aed;
+  --code-fn: #1d4ed8;
+  --code-op: #64748b;
+}
+
+html[data-theme="dark"] {
+  --code-bg: #1e2934;
+  --code-ink: #e8e6e0;
+  --code-comment: #8b9aa8;
+  --code-keyword: #ff865e;
+  --code-string: #70d2c5;
+  --code-number: #c4a7ff;
+  --code-fn: #7cc0f5;
+  --code-op: #a9b5bf;
+}
+
+/* The bundled Prism theme is dark-only and would grey out any code carrying a language class. */
+.problem-content-layout pre,
+.problem-content-layout pre code,
+.problem-content-layout pre[class*="language-"],
+.problem-content-layout code[class*="language-"] {
+  color: var(--code-ink) !important;
+  text-shadow: none !important;
+}
+
+.problem-content-layout .article-md pre.code-sheet,
+.problem-content-layout pre[class*="language-"] {
+  background: var(--code-bg) !important;
+}
+
+.hl-comment, .problem-content-layout .token:is(.comment, .prolog, .doctype, .cdata) { color: var(--code-comment) !important; font-style: italic; }
+.hl-keyword, .problem-content-layout .token:is(.keyword, .atrule, .important, .selector, .tag) { color: var(--code-keyword) !important; }
+.hl-method { color: var(--code-keyword) !important; font-weight: 700; }
+.hl-string, .hl-path, .problem-content-layout .token:is(.string, .char, .attr-value, .inserted) { color: var(--code-string) !important; }
+.hl-number, .hl-literal, .hl-param, .problem-content-layout .token:is(.number, .boolean, .constant, .symbol, .property) { color: var(--code-number) !important; }
+.hl-fn, .problem-content-layout .token:is(.function, .class-name, .builtin, .attr-name) { color: var(--code-fn) !important; }
+.hl-op, .problem-content-layout .token:is(.operator, .punctuation) { color: var(--code-op) !important; background: none !important; }
+
+/* ── API calls and name/description layouts ─────────────── */
+.api-list,
+.column-list {
+  margin: 0;
+  padding: 0 !important;
+  list-style: none !important;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--code-bg);
+}
+
+.problem-content-layout .article-md ul.api-list li {
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.problem-content-layout .article-md ul.api-list li:last-child,
+.column-row:last-child {
+  border-bottom: 0;
+}
+
+.api-call {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.problem-content-layout :is(.api-list, .column-list) code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--code-ink);
+  font-size: calc(var(--reading-size) * 0.8);
+  white-space: pre-wrap;
+}
+
+.api-body {
+  opacity: 0.85;
+}
+
+.api-method {
+  min-width: 3.4rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 6px;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--code-fn);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.api-post { color: var(--code-string); }
+.api-put,
+.api-patch { color: var(--code-number); }
+.api-delete { color: var(--code-keyword); }
+
+.api-result,
+.api-note {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: calc(var(--reading-size) * 0.82);
+}
+
+.column-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.45rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.column-row span {
+  color: var(--muted);
+  font-size: calc(var(--reading-size) * 0.85);
+}
+
+.column-full {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 600px) {
+  .column-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+  }
+}
+
+/* ── Words never split mid-way ──────────────────────────── */
+.reading-page .problem-content-layout,
+.reading-page .problem-content-layout :is(p, li, h2, h3, h4, blockquote, span) {
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* A column is at least as wide as its longest word, and the table scrolls if it must. */
+.reading-page .problem-content-layout :is(table, th, td, th *, td *) {
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+}
+
+.reading-page .problem-content-layout :is(.column-list, .api-list) code {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ── Phones: small tables become cards ──────────────────── */
+@media (max-width: 600px) {
+  .reading-page .problem-content-layout .article-md table.stack {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .article-md table.stack thead {
+    display: none;
+  }
+
+  .article-md table.stack :is(tbody, tr, td) {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .article-md table.stack tr {
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .article-md table.stack tr:last-child {
+    border-bottom: 0;
+  }
+
+  .problem-content-layout .article-md table.stack td {
+    padding: 0.15rem 0.85rem !important;
+    border: 0 !important;
+    text-align: left !important;
+    overflow-wrap: break-word !important;
+  }
+
+  .article-md table.stack td:first-child {
+    font-weight: 700;
+  }
+
+  .article-md table.stack td[data-label]:not(:first-child):not([data-label=""])::before {
+    content: attr(data-label);
+    display: block;
+    margin-top: 0.25rem;
+    color: var(--muted);
+    font-family: var(--font-sora), system-ui, sans-serif;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+}
+
+/* ── One type scale for every article page ──────────────────
+   Headings: Sora. Body: Source Serif. Code: Plex Mono. All sizes follow --reading-size. */
+.reading-page .problem-content-layout :is(h2, h3, h4, .depth-title, .prose-section-heading, .prose-section-title) {
+  font-family: var(--font-sora), system-ui, sans-serif !important;
+  letter-spacing: -0.01em;
+}
+
+.reading-page .problem-content-layout :is(h2, .prose-section-heading) {
+  font-size: calc(var(--reading-size) * 1.3) !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+}
+
+.reading-page .problem-content-layout h2 .prose-section-title {
+  font-size: inherit !important;
+}
+
+.reading-page .problem-content-layout h3 {
+  font-size: calc(var(--reading-size) * 1.08) !important;
+  font-weight: 650 !important;
+  line-height: 1.4 !important;
+}
+
+.reading-page .problem-content-layout h4,
+.reading-page .problem-content-layout .depth-title {
+  font-size: var(--reading-size) !important;
+  font-weight: 650 !important;
+  line-height: 1.45 !important;
+}
+
+.reading-page .problem-content-layout :not(pre) > code:not(.api-list code, .column-list code) {
+  font-family: var(--font-mono), ui-monospace, monospace !important;
+  font-size: 0.85em !important;
+  font-weight: 500 !important;
+}
+
+.reading-page .problem-content-layout th {
+  font-weight: 650 !important;
+}
+
+/* List pages (sheets, Core Concepts, guide, leaderboard) share one title size. */
+.app-body:not(.reading-page):has(> aside) .main-content h1 {
+  font-size: 2.2rem !important;
+  line-height: 1.2 !important;
+}
+
+/* ── Phones and tablets: bar on the right, Contents on the left ── */
+@media (max-width: 1023px) {
+  .reading-controls {
+    right: 0.75rem;
+    bottom: 0.75rem;
+    left: auto;
+    transform: none;
+  }
+
+  .reading-controls button {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.6rem;
+  }
+
+  .toc-mobile-button {
+    bottom: 0.75rem;
+    left: 0.75rem;
+    min-height: 3.1rem;
+  }
+}
+
+/* ── Floating controls: solid and high contrast over any content ── */
+:root {
+  --float-bg: #ffffff;
+  --float-line: #94a3b8;
+  --float-ink: #0f172a;
+  --float-shadow: 0 8px 28px rgb(15 23 42 / 0.22);
+}
+
+html[data-theme="dark"] {
+  --float-bg: #262626;
+  --float-line: #6b6b6b;
+  --float-ink: #ffffff;
+  --float-shadow: 0 8px 28px rgb(0 0 0 / 0.8), 0 0 0 1px #000;
+}
+
+.reading-controls,
+.toc-mobile-button {
+  border: 1px solid var(--float-line);
+  background: var(--float-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--float-shadow);
+}
+
+.reading-controls button,
+.toc-mobile-button {
+  color: var(--float-ink);
+  font-weight: 600;
+}
+
+.reading-controls button:hover,
+.reading-controls button[aria-pressed="true"] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 18%, var(--float-bg));
+}
+
+.reading-controls button:disabled {
+  opacity: 0.45;
+}
+
+/* Phones (either orientation) get only the Contents button: the browser already handles text size and reading mode.
+   The bar stays if focus view is on, so there is always a way out. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+  html:not([data-focus]) .reading-controls {
+    display: none;
+  }
+}

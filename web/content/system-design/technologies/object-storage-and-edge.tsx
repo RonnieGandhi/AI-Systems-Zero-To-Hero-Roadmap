@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "object-storage-and-edge",
-  title: "Object Storage and CDN: Lifecycle Before Throughput",
+  title: "Object Storage and CDN",
   summary: "Store large immutable payloads by generation, move bytes directly between clients and storage, and use the CDN for cacheable delivery. Keep metadata, permissions, and publication under application control.",
   order: 3,
   sections: [

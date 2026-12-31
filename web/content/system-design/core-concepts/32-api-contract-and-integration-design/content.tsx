@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "API Contract & Integration Design";
+export const title = "API Design";
 export const summary = "Design an API as a retry and evolution protocol, not a route list: stable resource identities, explicit outcome semantics, bounded pagination, durable asynchronous operations, signed webhooks, and changes old clients can survive.";
 
 const errorRows = [

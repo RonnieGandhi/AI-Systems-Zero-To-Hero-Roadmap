@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "coordination-and-discovery",
-  title: "ZooKeeper and etcd: Small Metadata, Strong Ownership",
+  title: "ZooKeeper and etcd",
   summary: "Use consensus-backed coordination for small critical metadata, leases, membership, and leader election. Keep reads fresh enough for the decision and fence writers at the resource they protect.",
   order: 8,
   sections: [

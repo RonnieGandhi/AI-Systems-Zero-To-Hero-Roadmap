@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "redis-as-derived-state",
-  title: "Redis: Fast State With an Exit Plan",
+  title: "Redis",
   summary: "Use Redis for a measured hot working set, short-lived leases, or atomic transitions. Decide what happens after eviction, failover, and replay before calling it a source of truth.",
   order: 1,
   sections: [

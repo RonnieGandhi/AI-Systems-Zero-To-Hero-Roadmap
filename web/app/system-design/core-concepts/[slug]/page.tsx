@@ -4,6 +4,7 @@ import { SiteShell } from "@/components/site-shell";
 import { ProblemSidebar } from "@/components/problem-sidebar";
 import { CoreConceptRenderer } from "@/components/core-concept-renderer";
 import { TSXConceptContent } from "@/components/tsx-concept-content";
+import { getGuideArticle } from "@/lib/articles/guides";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
 import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
@@ -22,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const concept = getCoreConceptBySlug(slug);
   if (!concept) return {};
   const pageTitle = `${concept.title} – System Design Core Concept`;
-  const pageDesc = concept.summary || `${concept.title} system design core concepts and fundamental architecture details.`;
+  const pageDesc = (getGuideArticle("concepts", slug)?.description ?? concept.summary) || `${concept.title} system design core concepts and fundamental architecture details.`;
   const pageUrl = `https://thedesignround.com/system-design/core-concepts/${slug}`;
   const keywords = generateSEOKeywords(concept.title, "concept", [slug]);
 
@@ -65,18 +66,19 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
   const prevConcept = currentIndex > 0 ? allConcepts[currentIndex - 1] : null;
   const nextConcept = currentIndex < allConcepts.length - 1 ? allConcepts[currentIndex + 1] : null;
 
+  const article = getGuideArticle("concepts", slug);
   return (
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="system-design" activeSlug={slug} />}>
       <section className="stack-lg" >
         <div className="stack-sm">
-          <p className="eyebrow">Design Primitive</p>
+          <p className="eyebrow">Core Concept</p>
           <h1 className="!mb-0">{concept.title}</h1>
-          <p className="muted">{concept.summary}</p>
+          {article ? null : <p className="muted">{concept.summary}</p>}
           <div className="flex flex-wrap items-center gap-4 mt-3">
             <ContentMetaHeader
               author={concept.author}
               creationDate={concept.creationDate}
-              readTime={concept.readTime}
+              readTime={article?.readTime ?? concept.readTime}
               slug={slug}
               domain="core-concepts"
             />
@@ -87,7 +89,7 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
 
         <article>
           {tsxContent ? (
-            <TSXConceptContent content={tsxContent} />
+            <TSXConceptContent content={article ? { ...tsxContent, sections: [] } : tsxContent} article={article} />
           ) : (
             <CoreConceptRenderer markdown={markdown} />
           )}

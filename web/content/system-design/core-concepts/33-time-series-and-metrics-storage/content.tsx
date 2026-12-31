@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Time-Series & Metrics Storage";
+export const title = "Time-Series Data";
 export const summary = "Design telemetry around series identity, event time, aggregation semantics, and retention. The hard limits are usually active-label combinations and query fan-out, not raw samples per second alone.";
 
 const metricRows = [

@@ -2,6 +2,18 @@
 
 _Last reviewed: 2026-12-31_
 
+## Direction change on 2026-12-31 (supersedes the two-view decisions below)
+
+- **One reading mode.** The Interview / Engineering Deep Dive switch is gone. The core is always visible; optional senior and staff topics are collapsible blocks.
+- **Rewritten problems are Markdown** in `web/content/system-design/articles/<slug>.md`, rendered on the server at build time. When one exists it replaces the TSX sections (the TSX file stays in the repo). LLD and unconverted HLD stay TSX.
+- **Fixed section order, opinionated content.** Functional requirements, Non-functional requirements, Capacity estimates, Core entities, API design, High-level design, Deep dives, Trade-offs, What costs candidates the offer, 60-second recall, then depth blocks. Rules are in `web/content/system-design/ARTICLE-GUIDE.md`.
+- **Every "Draw this" is a whiteboard.** A ```` ```board ```` block is laid out by `web/lib/diagrams/board.ts`; the full board adds panels from the article's own sections. Preview with `scripts/render-board.ts <slug>`.
+- **Core Concepts** is one page and one sidebar sheet holding primitives, playbooks and field guides by topic.
+- **Diagrams:** whiteboard SVGs imported with `scripts/import-diagram.ts`; text diagrams (HLD and LLD UML) are drawn as SVG automatically.
+- **Status:** 119 problem articles (core median ~2,400 words) and 64 concept, pattern and technology pages are Markdown (`content/system-design/guides/<kind>/`), with short standard titles and unchanged URLs. Writing rules: `ARTICLE-GUIDE.md` and `GUIDE-PAGES.md`. Automated fact checks done, no human review beyond the approved samples.
+- **Originality:** `bun scripts/check-originality.ts <reference>` passes against the third-party export.
+- **Checks:** `validate:articles`, `validate:diagrams`; page weight via `bun scripts/measure-page-weight.ts` after a build.
+
 ## Executive summary
 
 The HLD work is building an original, evidence-backed learning system from The Design Round's existing **119 system-design problems**. It is not intended to be a renamed copy of Hello Interview, nor a collection of mechanically shortened articles.

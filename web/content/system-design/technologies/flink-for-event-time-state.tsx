@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "flink-for-event-time-state",
-  title: "Flink: Stateful Streams With a Recovery Barrier",
+  title: "Flink",
   summary: "Use Flink for keyed event-time state, watermarks, windows, and checkpointed recovery. Keep external sink effects idempotent and size state by active keys and history, not only event rate.",
   order: 6,
   sections: [

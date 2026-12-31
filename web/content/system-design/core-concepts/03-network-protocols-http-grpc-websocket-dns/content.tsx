@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Network Protocols: HTTP, gRPC, WebSocket, DNS";
+export const title = "Networking";
 export const summary = "Design the request, stream, and recovery behavior before naming a protocol. HTTP, gRPC, WebSocket, SSE, and DNS solve different parts of that path and impose different failure modes.";
 
 const streamRows = [

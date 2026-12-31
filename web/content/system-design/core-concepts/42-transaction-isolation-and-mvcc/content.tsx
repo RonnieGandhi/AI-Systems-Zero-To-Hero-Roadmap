@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Transaction Isolation and MVCC";
+export const title = "Isolation and MVCC";
 export const summary = "MVCC gives transactions consistent row-version snapshots without blocking readers and writers, but it does not prevent every concurrent invariant violation. Protect each invariant with the narrowest suitable atomic statement, lock, version check, constraint, or serializable transaction and retry retryable aborts.";
 
 const tableAnomalies = [

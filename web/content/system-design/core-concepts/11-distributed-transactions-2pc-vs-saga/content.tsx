@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Distributed Transactions: 2PC vs Saga";
+export const title = "Distributed Transactions";
 export const summary = "Choose local atomic commitment where possible. Use 2PC for a bounded atomic commit across prepared participants, or a durable saga for independent commits with explicit intermediate states, retries, and compensations.";
 
 const choiceRows = [

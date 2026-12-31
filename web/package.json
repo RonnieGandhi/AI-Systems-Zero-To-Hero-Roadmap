@@ -34,7 +34,9 @@
     "validate:content-versions": "tsx scripts/validate-content-versions.ts",
     "export:architecture-diagrams": "tsx scripts/export-architecture-diagrams.ts",
     "validate:curriculum": "tsx scripts/validate-curriculum.ts",
-    "audit:catalog-briefs": "tsx scripts/audit-catalog-briefs.ts"
+    "audit:catalog-briefs": "tsx scripts/audit-catalog-briefs.ts",
+    "validate:diagrams": "bun scripts/validate-diagrams.ts",
+    "validate:articles": "bun scripts/validate-articles.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "CDN, Edge Caching, and Content Delivery";
+export const title = "CDN";
 export const summary = "Use a CDN to move repeatable bytes and connection setup near users. Engineer the cache key, freshness and authorization contract, then shield and admit origin misses. An edge hit ratio alone does not prove safety or origin relief.";
 
 const keyRows = [

@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Scaling 0 to 1M Users";
+export const title = "Scaling to 1M Users";
 export const summary = "Scale the resource that measurement shows is saturating. Move state out of application instances, protect the primary database, and partition only with a concrete write, storage, or recovery limit.";
 
 const triggerRows = [

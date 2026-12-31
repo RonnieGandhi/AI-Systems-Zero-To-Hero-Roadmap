@@ -3,6 +3,10 @@ import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
+import { ArticleMarkdown } from "@/components/article/markdown";
+import { getArticle } from "@/lib/articles/load";
+import { boardPanels } from "@/lib/articles/panels";
+import { describeArticle } from "@/lib/articles/parse";
 import { ProblemSidebar } from "@/components/problem-sidebar";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
@@ -10,6 +14,9 @@ import { StructuredData } from "@/components/structured-data";
 import { getAllProblems, getCoreConceptBySlug, getProblemBySlug } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
 import { generateSEOKeywords } from "@/lib/seo";
+// Unknown slugs are a static 404, so no request ever renders this page on the server.
+export const dynamicParams = false;
+
 type Props = {
   params: Promise<{ slug: string }>;
 };
@@ -23,7 +30,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const problem = getProblemBySlug(slug);
   if (!problem) return {};
   const pageTitle = `${problem.title} – System Design Walkthrough`;
-  const pageDesc = `${problem.title}: a complete 45-minute system design answer with requirements, capacity, architecture, API contracts, data model, failures, and justified trade-offs.`;
+  const article = getArticle(slug);
+  const pageDesc = article
+    ? describeArticle(article)
+    : `${problem.title}: a complete 45-minute system design answer with requirements, capacity, architecture, API contracts, data model, failures, and justified trade-offs.`;
   const pageUrl = `https://thedesignround.com/system-design/problems/${slug}`;
   const keywords = generateSEOKeywords(problem.title, "hld", [slug, ...(problem.tags || [])]);
 
@@ -61,6 +71,18 @@ export default async function ProblemDetailPage({ params }: Props) {
   }
 
   const tsxGraph = getGraph(slug);
+
+  const markdown = getArticle(slug);
+  const article = markdown && {
+    body: <ArticleMarkdown panels={boardPanels(markdown.core)}>{markdown.core}</ArticleMarkdown>,
+    depth: markdown.depth.map((block, i) => ({
+      id: `depth-article-${i}`,
+      level: block.level,
+      title: block.title,
+      takeaway: block.takeaway,
+      content: <ArticleMarkdown>{block.markdown}</ArticleMarkdown>,
+    })),
+  };
 
   const allProblems = getAllProblems();
   const currentIndex = allProblems.findIndex((p) => p.slug === slug);
@@ -107,11 +129,11 @@ export default async function ProblemDetailPage({ params }: Props) {
         <div className="stack-sm">
           <p className="eyebrow">System Design Problem</p>
           <h1 className="!mb-0">{problem.title}</h1>
-          <div className="flex flex-wrap items-center gap-4 mt-3">
+          <div className="article-meta flex flex-wrap items-center gap-4 mt-3">
             <ContentMetaHeader
               author={problem.author}
               creationDate={problem.creationDate}
-              readTime={problem.readTime}
+              readTime={markdown ? Math.ceil(markdown.core.split(/\s+/).length / 200) : problem.readTime}
               slug={slug}
               domain="system-design"
             />
@@ -144,7 +166,9 @@ export default async function ProblemDetailPage({ params }: Props) {
 
         <article>
           <TSXProblemContent
-            content={tsxContent}
+            // The replaced TSX article must not travel to the browser.
+            content={article ? { slug: tsxContent.slug, sections: [], variantOf: tsxContent.variantOf } as unknown as typeof tsxContent : tsxContent}
+            article={article}
             graph={tsxGraph}
             relatedConcepts={(tsxContent.relatedConcepts ?? [])
               .map((conceptSlug) => {

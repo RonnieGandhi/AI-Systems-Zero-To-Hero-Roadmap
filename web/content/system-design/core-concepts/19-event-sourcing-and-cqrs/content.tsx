@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Event Sourcing & CQRS";
+export const title = "Event Sourcing";
 export const summary = "An event-sourced log is the authoritative sequence of state transitions; CQRS gives commands and queries different models. Correct designs serialize appends, make projections replay-safe, and expose their freshness instead of implying synchronous consistency.";
 
 export const content: ConceptContent = {

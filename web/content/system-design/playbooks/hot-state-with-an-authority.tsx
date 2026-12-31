@@ -5,7 +5,7 @@ import Link from "@/components/link";
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "hot-state-with-an-authority",
-  title: "Keep Hot State Fast Without Losing the Truth",
+  title: "Scaling Reads",
   summary: "A cache, feed, counter, or presence record is an accelerator. Give it an authority, a freshness contract, and a way to recover before putting it on the serving path.",
   order: 1,
   sections: [

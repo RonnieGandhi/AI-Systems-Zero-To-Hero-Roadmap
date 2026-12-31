@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "partitioned-and-analytical-stores",
-  title: "Partitioned and Analytical Stores: Design for the Read Path",
+  title: "Cassandra and ClickHouse",
   summary: "Use wide-column stores for partitioned operational access and columnar analytics for scans and rollups. Model keys around query locality, source versions, and the required consistency boundary.",
   order: 10,
   sections: [

@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Probabilistic Data Structures";
+export const title = "Probabilistic Structures";
 export const summary = "Trade exact answers for bounded memory with Bloom membership filters, Count-Min frequency sketches, and HyperLogLog cardinality estimates—only where the error contract is safe.";
 
 const membershipOutcomes = [

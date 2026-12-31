@@ -13,6 +13,11 @@ import { extractBaseVariants, expandAliases } from "../lib/seo";
 async function main() {
   const { getAllSlugs, getContent } = await import("../content/registry");
   const { getAllConcepts } = await import("../content/system-design/core-concepts/registry");
+  // Short page titles that are also everyday words would turn every mention into a link.
+  const GENERIC_TITLES = new Set([
+    "API Design", "Backpressure", "Caching", "CDN", "Estimation", "Idempotency", "Indexing", "Networking",
+    "Observability", "Proxies", "RAID", "Replication", "Sharding",
+  ]);
   const { getAllProblems: getAllMachineCodingProblems } = await import(
     "../content/machine-coding/problems/registry"
   );
@@ -128,6 +133,7 @@ async function main() {
     const baseAliases = new Set<string>([...extractBaseVariants(concept.title), slugToTitle(concept.slug)]);
     const aliases = expandAliases(baseAliases, "concept");
     for (const text of aliases) {
+      if (GENERIC_TITLES.has(text)) continue;
       conceptEntries.push({ text, href, slug: concept.slug, wordBoundary: true, priority: 4 + Math.min(text.length, 40) });
     }
   }

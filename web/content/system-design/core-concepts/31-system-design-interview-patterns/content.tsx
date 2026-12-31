@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "System Design Interview Patterns";
+export const title = "Interview Patterns";
 export const summary = "Turn an open-ended prompt into a defensible architecture: expose the workload's hard invariant, budget the critical paths, compose only the mechanisms the requirements need, and make failure behavior part of the design.";
 
 const problem = (slug: string, label: string) => (

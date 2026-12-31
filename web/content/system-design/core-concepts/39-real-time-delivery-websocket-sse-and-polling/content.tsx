@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Real-Time Delivery: WebSocket, SSE and Polling";
+export const title = "WebSockets, SSE and Polling";
 export const summary = "Choose polling, long polling, SSE, or WebSocket from direction, freshness, and network constraints; then design the gateway directory, heartbeats, sequence-based resume, slow-consumer policy, and push fallback that make live delivery correct across disconnects.";
 
 const tableTransports = [

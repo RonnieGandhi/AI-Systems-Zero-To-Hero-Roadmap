@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Distributed File Systems: GFS & HDFS";
+export const title = "Distributed File Systems";
 export const summary = "GFS and HDFS optimize large sequential files by separating metadata coordination from block transfer. Their scale comes from large blocks, direct client-to-worker I/O, and rack-aware repair; metadata availability, small files, and single-writer semantics are the important limits.";
 
 export const content: ConceptContent = {

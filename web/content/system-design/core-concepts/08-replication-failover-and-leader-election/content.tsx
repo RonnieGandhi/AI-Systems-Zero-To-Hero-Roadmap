@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Replication, Failover, & Leader Election";
+export const title = "Replication";
 export const summary = "A safe failover joins an acknowledgement policy, an ordered replication history, quorum-based leadership, and fencing. Replication alone neither guarantees recovery nor makes replica reads fresh.";
 
 const acknowledgementRows = [

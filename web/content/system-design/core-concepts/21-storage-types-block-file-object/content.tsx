@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Storage Types: Block, File, & Object";
+export const title = "Storage Types";
 export const summary = "Block, file, and object storage expose different operations and consistency boundaries. Choose from I/O shape and sharing semantics, then design multipart publication, metadata, durability, and delivery rather than treating storage as a capacity-only choice.";
 
 export const content: ConceptContent = {

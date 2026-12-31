@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, Formula } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Merkle Tree";
+export const title = "Merkle Trees";
 export const summary = "Hash hierarchies localize replica differences and authenticate blocks with logarithmic proofs, provided both sides compare the same canonical snapshot.";
 
 const treeCosts = [

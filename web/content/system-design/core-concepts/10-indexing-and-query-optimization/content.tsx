@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Indexing and Query Optimization";
+export const title = "Indexing";
 export const summary = "Design an access path that reads approximately the rows it returns, in the required order. Verify the optimizer plan and account for write amplification, heap fetches, stale statistics, and pagination before adding infrastructure.";
 
 const structureRows = [

@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "large-payload-lifecycle",
-  title: "Move Large Payloads Around the Request Tier",
+  title: "Large Files",
   summary: "Keep application services in charge of authorization and metadata, but let clients and workers transfer large bytes directly to object storage and CDNs. Make validation the publication barrier.",
   order: 6,
   sections: [

@@ -1,8 +1,8 @@
-import { getAllProblems, getAllSheets, getAllCoreConcepts } from "@/lib/content";
+import { getAllProblems, getAllSheets } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
 import { ProblemSidebarClient, type SidebarProblem, type SidebarSheet } from "./problem-sidebar-client";
-import { coreConceptCategory } from "@/lib/core-concept-categories";
-import { getAllCurriculumGuides } from "@/lib/curriculum-content";
+import { CORE_CATEGORY_CONFIG } from "@/lib/core-concept-categories";
+import { getCurriculumLibrary } from "@/lib/curriculum-library";
 
 interface ProblemSidebarProps {
   round: "system-design" | "machine-coding";
@@ -33,40 +33,26 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
       problemIds: s.problemIds
     }));
 
-    // Design Primitives and guide sheets precede problem sheets.
-    const allCoreConcepts = getAllCoreConcepts();
+    // Core Concepts is one sheet, listed before the problem sheets.
+    const library = getCurriculumLibrary();
     curriculumStart = sheets.length;
     sheets.push({
       key: "core-concepts",
-      name: "Design Primitives",
-      problemIds: allCoreConcepts.map(c => c.id)
+      name: "Core Concepts",
+      problemIds: library.map((item) => item.id),
     });
 
-    allCoreConcepts.forEach(c => {
+    library.forEach((item) => {
       problems.push({
-        id: c.id,
-        slug: c.slug,
-        title: c.title,
-        category: coreConceptCategory(c.order).label,
-        type: "core-concept",
+        id: item.id,
+        slug: item.slug,
+        title: item.title,
+        category: CORE_CATEGORY_CONFIG.find((entry) => entry.key === item.topic)!.label,
+        type: item.kind === "concept" ? "core-concept" : item.kind,
         difficulty: "easy",
         readTime: 10,
       });
     });
-
-    for (const kind of ["technologies", "playbooks"] as const) {
-      const guides = getAllCurriculumGuides(kind);
-      sheets.push({ key: kind, name: kind === "technologies" ? "Technology Field Guides" : "Design Playbooks", problemIds: guides.map((guide) => `${kind}:${guide.slug}`) });
-      guides.forEach((guide) => problems.push({
-        id: `${kind}:${guide.slug}`,
-        slug: guide.slug,
-        title: guide.title,
-        category: kind === "technologies" ? "Technology Field Guide" : "Design Playbook",
-        type: kind,
-        difficulty: "easy",
-        readTime: 10,
-      }));
-    }
   } else if (round === "machine-coding") {
     const all = getAllMachineCodingProblems();
     problems = all.map(p => ({
@@ -84,7 +70,8 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
       problemIds: s.itemIds
     }));
 
-    // Add Design Patterns sheet and problems
+    // Design Patterns leads the list, as Core Concepts does for system design.
+    curriculumStart = sheets.length;
     const allDesignPatterns = getAllMachineCodingDesignPatterns();
     sheets.push({
       key: "design-patterns",
@@ -103,10 +90,7 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
     });
   }
 
-  if (round === "system-design") {
-    const curriculum = sheets.splice(curriculumStart);
-    sheets = [...curriculum, ...sheets];
-  }
+  sheets = [...sheets.slice(curriculumStart), ...sheets.slice(0, curriculumStart)];
 
   return (
     <ProblemSidebarClient

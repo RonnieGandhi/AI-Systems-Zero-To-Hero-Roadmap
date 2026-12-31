@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "gateway-and-load-balancing",
-  title: "Gateways and Load Balancers: Policy on the Real Request Path",
+  title: "API Gateway",
   summary: "Terminate and route traffic deliberately, select backends using useful load signals, and make health, retry, draining, and configuration propagation part of the design.",
   order: 9,
   sections: [

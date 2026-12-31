@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Caching Patterns and Invalidation";
+export const title = "Caching";
 export const summary = "Size a cache from hit-driven origin relief and working-set locality. Define authority, freshness and miss admission first. then choose write behavior, eviction, and recovery so stale copies and cache loss cannot overload or corrupt the system.";
 
 const writeRows = [

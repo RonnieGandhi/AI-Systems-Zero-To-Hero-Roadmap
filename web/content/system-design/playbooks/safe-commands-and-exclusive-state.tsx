@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "safe-commands-and-exclusive-state",
-  title: "Make Retries Safe and Scarcity Enforceable",
+  title: "Dealing with Contention",
   summary: "A unique request, an atomic ownership transition, and a durable recovery record solve different parts of a command. Use all three where double booking or duplicate effects matter.",
   order: 2,
   sections: [

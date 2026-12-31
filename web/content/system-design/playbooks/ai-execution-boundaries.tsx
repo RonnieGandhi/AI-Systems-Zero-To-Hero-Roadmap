@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "ai-execution-boundaries",
-  title: "Run AI Workloads Inside Explicit Boundaries",
+  title: "AI Workloads",
   summary: "Budget context and inference separately, give a generation or run durable identity, and enforce tool permissions outside the model. Treat retrieved text and generated code as untrusted input.",
   order: 10,
   sections: [

@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Redis Patterns for Interview Systems";
+export const title = "Redis Patterns";
 export const summary = "Use Redis as a low-latency state engine: name the authority, key layout, data structure, atomic operation, expiry, and recovery path. Lua gives command atomicity, not distributed transaction durability or safe locks by itself.";
 
 const structureRows = [

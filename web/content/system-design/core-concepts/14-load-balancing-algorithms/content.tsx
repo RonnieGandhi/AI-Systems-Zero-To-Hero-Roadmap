@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Load Balancing Algorithms";
+export const title = "Load Balancing";
 export const summary = "Choose balancing from the unit of work and the backend invariant. L4 distributes flows, L7 can distribute requests and apply HTTP policy. Health, draining, overload limits, and stable membership matter as much as the selection algorithm.";
 
 const algorithmRows = [

@@ -13,9 +13,9 @@ type UseResetProgressResult = {
 
 /**
  * Encapsulates the open/confirm/cancel flow for the "Delete progress"
- * confirmation modal. Pass the localStorage key and a context-specific message.
+ * confirmation modal. Pass the localStorage key(s) and a context-specific message.
  */
-export function useResetProgress(storageKey: string, message: string): UseResetProgressResult {
+export function useResetProgress(storageKey: string | string[], message: string): UseResetProgressResult {
   const [isOpen, setIsOpen] = useState(false);
 
   function open(): void {
@@ -27,7 +27,7 @@ export function useResetProgress(storageKey: string, message: string): UseResetP
   }
 
   function confirm(): void {
-    saveMap(storageKey, {});
+    [storageKey].flat().forEach((key) => saveMap(key, {}));
     emitLocalStorageUpdate();
     setIsOpen(false);
   }

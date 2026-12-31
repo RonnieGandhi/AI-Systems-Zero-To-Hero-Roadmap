@@ -7,6 +7,7 @@ import { SyncNudgeModal } from "@/components/sync-nudge-modal";
 import { StudyOnboardingWizard } from "@/components/study-onboarding-wizard";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import "./reading.css";
 
 const sora = Sora({
   variable: "--font-sora",

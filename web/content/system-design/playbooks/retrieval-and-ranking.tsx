@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "retrieval-and-ranking",
-  title: "Bound Retrieval Before Spending on Ranking",
+  title: "Search and Ranking",
   summary: "Find a small eligible candidate set, then spend progressively more on scoring. Measure recall and latency at every stage, with access control and policy applied before results leave the system.",
   order: 7,
   sections: [

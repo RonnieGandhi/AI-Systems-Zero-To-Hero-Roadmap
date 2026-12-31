@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "temporal-for-durable-workflows",
-  title: "Temporal: Recover the Workflow, Still Guard the Effect",
+  title: "Temporal",
   summary: "Use durable execution for long, branching work with retries and compensation. Keep workflow code deterministic, activities idempotent, and external outcomes explicitly reconciled.",
   order: 7,
   sections: [

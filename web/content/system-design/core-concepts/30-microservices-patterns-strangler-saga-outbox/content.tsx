@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Microservices Patterns: Strangler, Saga, & Outbox";
+export const title = "Microservices Patterns";
 export const summary = "Move a live system across service boundaries with reversible routing, recoverable business workflows, and events committed atomically with authoritative state.";
 
 const sagaStyles = [

@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Search and Inverted Index Fundamentals";
+export const title = "Inverted Index";
 export const summary = "An inverted index maps analyzed terms to compressed document postings, merges those lists for retrieval, and ranks candidates with BM25 before an optional re-ranker. Document shards, immutable segments, and refresh-based visibility define its latency, freshness, and failure behavior.";
 
 const tableAnalysis = [

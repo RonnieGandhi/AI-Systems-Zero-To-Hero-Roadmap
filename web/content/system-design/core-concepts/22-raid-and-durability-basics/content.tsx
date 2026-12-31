@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "RAID & Durability Basics";
+export const title = "RAID";
 export const summary = "RAID trades raw capacity and write work for disk-failure tolerance or throughput on one storage system. It neither survives every failure domain nor replaces replication and versioned backups; rebuild exposure and small-write penalties belong in the choice.";
 
 export const content: ConceptContent = {

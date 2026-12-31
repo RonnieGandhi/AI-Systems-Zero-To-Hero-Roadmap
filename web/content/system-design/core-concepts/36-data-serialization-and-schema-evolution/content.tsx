@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Data Serialization & Schema Evolution";
+export const title = "Schema Evolution";
 export const summary = "Treat every event and RPC payload as a long-lived contract. Choose JSON, Protobuf, or Avro deliberately, enforce compatibility in CI, and test rolling deploys plus replay, not just whether today's producer and consumer compile.";
 
 const formatRows = [

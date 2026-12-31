@@ -14,8 +14,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/privacy",
     "/terms",
     "/system-design/core-concepts",
-    "/system-design/technologies",
-    "/system-design/playbooks",
     "/machine-coding/design-patterns",
     "/system-design/sheets/arch25",
     "/system-design/sheets/arch50",

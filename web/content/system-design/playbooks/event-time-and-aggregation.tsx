@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "event-time-and-aggregation",
-  title: "Make Event-Time Answers Reproducible",
+  title: "Stream Aggregation",
   summary: "Define event time, lateness, duplicate identity, and correction rules before choosing a window. Checkpoint processor state and make the sink apply the same result safely after replay.",
   order: 8,
   sections: [

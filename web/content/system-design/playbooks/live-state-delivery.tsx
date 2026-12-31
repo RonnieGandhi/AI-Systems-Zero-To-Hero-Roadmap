@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "live-state-delivery",
-  title: "Deliver Live State Without Confusing a Push for the Truth",
+  title: "Real-Time Updates",
   summary: "Choose a channel from direction and connection lifetime, scope fan-out to actual recipients, and give every client a snapshot or sequence-based recovery path.",
   order: 4,
   sections: [

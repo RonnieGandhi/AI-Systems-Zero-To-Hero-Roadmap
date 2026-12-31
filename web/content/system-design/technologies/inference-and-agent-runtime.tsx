@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "inference-and-agent-runtime",
-  title: "Inference and Agent Runtime: Capacity, Identity, and Isolation",
+  title: "LLM Serving",
   summary: "Separate prompt processing from token generation, preserve a durable generation/run, and enforce tool capabilities in the host. Model outputs and retrieved context never grant authority by themselves.",
   order: 12,
   sections: [

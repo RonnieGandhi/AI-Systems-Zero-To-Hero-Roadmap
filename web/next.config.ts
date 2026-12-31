@@ -90,6 +90,16 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: "/system-design/technologies",
+        destination: "/system-design/core-concepts",
+        permanent: true,
+      },
+      {
+        source: "/system-design/playbooks",
+        destination: "/system-design/core-concepts",
+        permanent: true,
+      },
+      {
         source: "/core-concepts",
         destination: "/system-design/core-concepts",
         permanent: true,

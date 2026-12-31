@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 
+const TOC_SELECTOR = ".problem-content-layout h2, .problem-content-layout h3, .problem-content-layout [data-toc]";
+
 interface TocItem {
   id: string;
   title: string;
@@ -16,6 +18,7 @@ interface Props {
 export function TableOfContents({ initialItems = [] }: Props) {
   const [activeId, setActiveId] = useState<string>("");
   const [items, setItems] = useState<TocItem[]>(initialItems);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   useEffect(() => {
     // This runs exactly once when the component mounts. 
@@ -23,14 +26,14 @@ export function TableOfContents({ initialItems = [] }: Props) {
     // React guarantees it mounts *after* the new DOM is injected!
     const buildToc = () => {
       const headingElements = Array.from(
-        document.querySelectorAll(".problem-content-layout h2, .problem-content-layout h3")
-      ) as HTMLElement[];
+        document.querySelectorAll(TOC_SELECTOR)
+      ).filter((el) => !el.closest(".build-this-answer, .wb-diagram, .depth-item > .prose-section-body")) as HTMLElement[];
 
       const newItems: TocItem[] = [];
 
       headingElements.forEach((el, index) => {
         const isH2 = el.tagName.toLowerCase() === "h2";
-        let title = el.textContent || "";
+        let title = el.dataset.toc || el.textContent || "";
         let icon: string | null = null;
 
         if (isH2) {
@@ -58,9 +61,9 @@ export function TableOfContents({ initialItems = [] }: Props) {
     buildToc();
 
     const handleScroll = () => {
-      const headings = Array.from(
-        document.querySelectorAll(".problem-content-layout h2, .problem-content-layout h3")
-      ) as HTMLElement[];
+      const headings = (Array.from(document.querySelectorAll(TOC_SELECTOR)) as HTMLElement[]).filter(
+        (el) => el.getClientRects().length > 0 && !el.closest(".depth-item > .prose-section-body")
+      );
 
       let currentActiveId = headings.length > 0 ? headings[0].id : "";
       const threshold = window.innerHeight * 0.5;
@@ -113,6 +116,8 @@ export function TableOfContents({ initialItems = [] }: Props) {
     e.preventDefault();
     const el = document.getElementById(id);
     if (el) {
+      const details = el.closest("details");
+      if (details) details.open = true;
       const yOffset = -100;
       const targetY = el.getBoundingClientRect().top + window.scrollY + yOffset;
       const startY = window.scrollY;
@@ -143,6 +148,31 @@ export function TableOfContents({ initialItems = [] }: Props) {
   // Do not return null when empty to prevent layout shift on hydration
 
   return (
+    <>
+    {items.length > 1 ? (
+      <button type="button" className="toc-mobile-button" onClick={() => setSheetOpen(true)}>
+        Contents
+      </button>
+    ) : null}
+    {sheetOpen ? (
+      <div className="toc-sheet" onClick={() => setSheetOpen(false)}>
+        <ul>
+          {items.map((item) => (
+            <li key={item.id} className={item.level === 3 ? "toc-sheet-sub" : undefined}>
+              <a
+                href={`#${item.id}`}
+                onClick={(e) => {
+                  setSheetOpen(false);
+                  handleClick(e, item.id);
+                }}
+              >
+                {item.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null}
     <nav className="toc-nav sticky top-24 w-64 max-h-[calc(100vh-8rem)] overflow-y-auto hidden lg:block shrink-0">
       <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--muted)] mb-6 pb-2 border-b border-[color-mix(in_srgb,var(--line),transparent_80%)]">
         Table of Content
@@ -199,5 +229,6 @@ export function TableOfContents({ initialItems = [] }: Props) {
         })()}
       </ul>
     </nav>
+    </>
   );
 }

@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Proxy & Reverse Proxy Patterns";
+export const title = "Proxies";
 export const summary = "A forward proxy mediates client egress. A reverse proxy mediates server ingress. Design the latter as a protocol and trust boundary: TLS, identity, routing, timeouts, streaming, and failure policy, not a box that vaguely adds security.";
 
 const tlsRows = [

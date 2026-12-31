@@ -1,5 +1,6 @@
 "use client";
 
+import { ReadingControls } from "@/components/reading-controls";
 import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 declare global {
@@ -43,13 +44,6 @@ const HLD_SHEETS: readonly SwitcherItem[] = [
     description: "Complete list of all available problems.",
   },
 ] as const;
-
-const CURRICULUM_MENU: readonly SwitcherItem[] = [
-  { key: "primitives", label: "Design Primitives", href: "/system-design/core-concepts", description: "Mechanisms and correctness boundaries behind the designs." },
-  { key: "technologies", label: "Technology Field Guides", href: "/system-design/technologies", description: "Choose tools by workload, guarantees, and operating limits." },
-  { key: "playbooks", label: "Design Playbooks", href: "/system-design/playbooks", description: "Reusable decisions derived from our problem catalog." },
-] as const;
-const SYSTEM_MENU = [...CURRICULUM_MENU, ...HLD_SHEETS] as const;
 
 const MACO_SHEETS: readonly SwitcherItem[] = [
   {
@@ -129,6 +123,7 @@ export function SiteShell({
   const pathname = usePathname();
   const currentPath = pathname ?? "";
   const isArticlePage = currentPath.includes("/problems/") || currentPath.includes("/core-concepts/") || currentPath.includes("/design-patterns/");
+  const isReadingPage = isArticlePage || /\/system-design\/(technologies|playbooks)\//.test(currentPath);
 
   const [mounted, setMounted] = useState(false);
   const [isMac, setIsMac] = useState(true);
@@ -323,21 +318,15 @@ export function SiteShell({
   const leaderboardActive = currentPath === "/leaderboard";
   const curriculumActive = coreActive || currentPath.startsWith("/system-design/technologies") || currentPath.startsWith("/system-design/playbooks");
   const sheetActive = !curriculumActive;
-  const sectionDescription = currentPath.startsWith("/system-design/technologies")
-    ? "Technology Field Guides: responsibilities, guarantees, limits, and alternatives."
-    : currentPath.startsWith("/system-design/playbooks")
-      ? "Design Playbooks: recurring engineering decisions from our problem catalog."
-      : coreActive
-        ? "Design Primitives: the mechanisms and correctness boundaries behind the designs."
-        : selectedHldSheet.description;
+  const sectionDescription = curriculumActive
+    ? "Core Concepts: concepts, patterns and technologies, grouped by topic."
+    : selectedHldSheet.description;
 
   const isSystemDesignListPage =
     currentPath.startsWith("/system-design/sheets/") ||
     currentPath.startsWith("/sheets/") ||
     currentPath === "/system-design/core-concepts" ||
-    currentPath === "/core-concepts" ||
-    currentPath.startsWith("/system-design/technologies") ||
-    currentPath.startsWith("/system-design/playbooks");
+    currentPath === "/core-concepts";
 
   const isMachineCodingListPage =
     currentPath.startsWith("/machine-coding/sheets/") ||
@@ -500,7 +489,7 @@ export function SiteShell({
   return (
     <div className="page-wrap">
       {/* ── BANNER ── */}
-      <div className="relative z-50 bg-gradient-to-r from-[#0d9488] to-[#0891b2] text-white text-xs sm:text-sm py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2">
+      <div className="promo-banner relative z-50 bg-gradient-to-r from-[#0d9488] to-[#0891b2] text-white text-xs sm:text-sm py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2">
         <span role="img" aria-label="fire">🔥</span>
         <span className="hidden sm:inline"><strong className="text-[#ffe066] tracking-wide drop-shadow-sm">Flash Sale: 100% off.</strong> (Just kidding, it's FREE.)</span>
         <span className="sm:hidden"><strong className="text-[#ffe066] tracking-wide drop-shadow-sm">100% Free.</strong> No paywalls, just good vibes!</span>
@@ -598,7 +587,7 @@ export function SiteShell({
               <div className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-max min-w-[12rem] bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
                 <div className="p-2 flex flex-col gap-1 max-h-[70vh] overflow-y-auto">
                   <div className="px-3 pt-2 pb-1 text-[10px] uppercase font-bold text-[var(--muted)] tracking-wider">System Design (HLD)</div>
-                  {SYSTEM_MENU.map((sheet) => (
+                  {HLD_SHEETS.map((sheet) => (
                     <Link
                       key={sheet.key}
                       prefetch={false}
@@ -760,7 +749,7 @@ export function SiteShell({
         </div>
       </header>
 
-      <div className="app-body">
+      <div className={isReadingPage ? "app-body reading-page" : "app-body"}>
         {/* ── MOBILE SIDEBAR DRAWER ── */}
         {!isHomePage && isMobileSidebarOpen && (
           <div className="fixed inset-0 z-[100] lg:hidden flex">
@@ -794,15 +783,16 @@ export function SiteShell({
         )}
         <main className="main-content flex flex-col">
           <StudyPathBanner />
+          {isReadingPage ? <ReadingControls /> : null}
           {shouldShowSystemDesignSwitcher ? (
             <div className="w-full flex justify-center pb-6">
               <SectionSwitcher
-                leftItems={SYSTEM_MENU}
+                leftItems={HLD_SHEETS}
                 selectedLeftItem={selectedHldSheet}
                 leftActive={sheetActive}
-                rightLabel="Design Primitives"
+                rightLabel="Core Concepts"
                 rightHref="/system-design/core-concepts"
-                rightActive={coreActive}
+                rightActive={curriculumActive}
                 description={sectionDescription}
                 menuAriaLabel="HLD sheets"
               />

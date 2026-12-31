@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Message Queues Fundamentals";
+export const title = "Message Queues";
 export const summary = "A queue moves accepted work across a durability and timing boundary. Design acknowledgement, redelivery, idempotency, ordering, retry/DLQ, and backlog recovery together. Enqueueing alone does not prove the command or its effects are durable.";
 
 const guaranteeRows = [

@@ -14,8 +14,8 @@ The audit is evidence to validate, not an assumption that every existing archite
 ## Native destinations
 
 - **Design Primitives** (`/system-design/core-concepts`): the mechanism and correctness vocabulary behind design decisions. Existing URLs remain compatible.
-- **Technology Field Guides** (`/system-design/technologies`): workload-specific responsibilities, operating limits, guarantees, and alternatives for a technology class.
-- **Design Playbooks** (`/system-design/playbooks`): compact decision aids for recurring engineering problems, with original examples and correctness boundaries.
+- **Technology Field Guides** (listed on `/system-design/core-concepts`): workload-specific responsibilities, operating limits, guarantees, and alternatives for a technology class.
+- **Design Playbooks** (listed on `/system-design/core-concepts`): compact decision aids for recurring engineering problems, with original examples and correctness boundaries.
 - **Applied Designs** (`/system-design/problems`): the Interview answer and the complete Engineering Deep Dive for each problem.
 
 The public connection is **Build this answer**: readers can start at a design and follow a specific choice back to its mechanism, or start with a playbook and compare its real applications.

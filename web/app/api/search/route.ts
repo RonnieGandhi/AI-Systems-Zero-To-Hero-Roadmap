@@ -44,7 +44,7 @@ export async function GET() {
         slug: item.slug,
         title: item.title,
         summary: item.summary,
-        category: kind === "technologies" ? "Technology Field Guide" : "Design Playbook",
+        category: kind === "technologies" ? "Technology" : "Pattern",
         type: kind,
         url: `/system-design/${kind}/${item.slug}`,
         aliases: extractSearchAliases(item.title, item.slug),

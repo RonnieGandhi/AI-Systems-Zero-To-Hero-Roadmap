@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "@/components/link";
-import { useDepth } from "@/components/depth-context";
 import { RichText } from "@/components/rich-text";
 import { ContentTable } from "@/content/components/content-table";
 import type {
@@ -134,13 +133,11 @@ export function PreambleContent({
 }
 
 export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
-  const { view } = useDepth();
-
   const seniorProbes = probes.filter((p) => p.level !== "staff");
   const staffProbes = probes.filter((p) => p.level === "staff");
 
   const visibleSenior = seniorProbes;
-  const visibleStaff = view === "deep-dive" ? staffProbes : [];
+  const visibleStaff = staffProbes;
 
   if (visibleSenior.length === 0 && visibleStaff.length === 0) return null;
 
@@ -240,8 +237,7 @@ export function OperationalContent({
   costDrivers?: string[];
   multiRegion?: string;
 }) {
-  const { view } = useDepth();
-  const showStaff = view === "deep-dive";
+  const showStaff = true;
 
   return (
     <div className="stack-md">

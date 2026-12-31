@@ -15,7 +15,6 @@ import { InternalLinkProvider, type LinkSection } from "@/lib/internal-links";
 import { normalizeProblemSections, type NormalizedSection } from "@/lib/normalize-problem-sections";
 import { RichText } from "@/components/rich-text";
 import { ProblemCtas } from "./problem-ctas";
-import { QuickCardView } from "./quick-card";
 import { VariantBanner } from "./variant-banner";
 import { BuildThisAnswer } from "./build-this-answer";
 import { PageFeedback } from "./page-feedback";
@@ -27,46 +26,74 @@ type Props = {
   allowRelatedConcepts?: boolean;
   /** Pre-resolved related concept titles from the server to keep core-concepts registry out of client bundles. */
   relatedConcepts?: readonly RelatedConceptItem[];
+  /** Server-rendered Markdown answer. When present it replaces the TSX sections entirely. */
+  article?: { body: React.ReactNode; depth: DepthItem[] };
   /** Controls how `#N` references resolve (defaults to system-design). */
   section?: LinkSection;
-  /** Show the HLD Interview / Engineering Deep Dive switcher. */
-  showDepthToggle?: boolean;
 };
 
-import { DepthProvider, useDepth } from "./depth-context";
-import { DepthToggle } from "./depth-toggle";
+import { DepthGroup, type DepthItem } from "./depth-group";
 import { TableOfContents } from "./table-of-contents";
+
+/** Senior-depth section types that collapse, with the line shown on the closed block. */
+const DEPTH_SECTIONS: Record<string, Pick<DepthItem, "level" | "takeaway">> = {
+  "senior-probes": { level: "Senior", takeaway: "Follow-up questions that test whether you understand the choices above." },
+  "design-evolution": { level: "Senior", takeaway: "How the design grows from a first version to production, and what forces each step." },
+  "operational-reality": { level: "Staff", takeaway: "Service targets, incidents, cost drivers and multi-region behaviour." },
+};
+
+/** From a full engineering article, only what the concise answer does not already cover. */
+const FULL_ARTICLE_DEPTH: Record<string, string> = {
+  "component-deep-dives": "How each hard component works inside.",
+  "fault-tolerance": "What breaks, how you notice, and how it recovers.",
+  "additional-considerations": "Security, operations and edge cases.",
+};
 
 function ProblemContentInner({
   content,
   allowRelatedConcepts,
   relatedConcepts,
   section,
-  showDepthToggle,
+  article,
 }: {
   content: ProblemContent;
+  article?: Props["article"];
   allowRelatedConcepts: boolean;
   relatedConcepts?: readonly RelatedConceptItem[];
   section: LinkSection;
-  showDepthToggle?: boolean;
 }) {
-  const { view } = useDepth();
+  const isHld = section === "system-design";
+  // Problems with two authored versions show the concise one as core and keep the full article as depth.
+  const selected = content.versions
+    ? content.versions.interview
+    : { sections: content.sections };
+  const seniorSections = content.seniorDepth ? seniorDepthToSections(content.seniorDepth) : [];
 
-  const isHldProblem = showDepthToggle ?? (section === "system-design" && Boolean(content?.seniorDepth));
-
-  const selected = isHldProblem && content.versions
-    ? content.versions[view]
-    : { sections: content.sections, quickCard: content.quickCard };
-  // The full supplementary material belongs to Engineering Deep Dive only.
-  const seniorSections = content.seniorDepth && (!isHldProblem || !content.versions || view === "deep-dive")
-    ? seniorDepthToSections(content.seniorDepth)
+  const normalize = (list: typeof selected.sections) =>
+    normalizeProblemSections(list, { isSystemDesign: isHld, preserveTitles: Boolean(content.versions) });
+  const merged = normalize(mergeWithSeniorDepth(selected.sections, seniorSections));
+  const depthSectionsList = article ? [] : merged.filter((sec) => DEPTH_SECTIONS[sec.type]);
+  let sections = article ? [] : merged.filter((sec) => !DEPTH_SECTIONS[sec.type]);
+  const fullArticle = !article && content.versions
+    ? normalize(content.versions["deep-dive"].sections).filter((sec) => FULL_ARTICLE_DEPTH[sec.type])
     : [];
 
-  const merged = mergeWithSeniorDepth(selected.sections, seniorSections);
-  let sections = normalizeProblemSections(merged, {
-    isSystemDesign: section === "system-design",
-    preserveTitles: Boolean(content.versions),
-  });
+  const depthItems: DepthItem[] = [
+    ...(article?.depth ?? []),
+    ...fullArticle.map((sec, i) => ({
+      id: `depth-full-${i}`,
+      level: "Senior+" as const,
+      title: sec.title,
+      takeaway: FULL_ARTICLE_DEPTH[sec.type],
+      content: <RichText>{sec.content}</RichText>,
+    })),
+    ...depthSectionsList.map((sec) => ({
+      id: `depth-${sec.type}`,
+      ...DEPTH_SECTIONS[sec.type],
+      title: sec.title,
+      content: <RichText>{sec.content}</RichText>,
+    })),
+  ];
 
   if (content.lldDepth && section === "machine-coding") {
     const probes = content.lldDepth.probes;
@@ -94,7 +121,8 @@ function ProblemContentInner({
   }
 
   const mappedConceptSlugs = new Set(content.curriculum?.concepts.map((link) => link.slug) ?? []);
-  const resolvedRelatedConcepts = allowRelatedConcepts && view === "deep-dive"
+  // A Markdown answer links its concepts inline, at the point of each decision.
+  const resolvedRelatedConcepts = allowRelatedConcepts && !article
     ? (relatedConcepts ?? []).filter((concept) => !mappedConceptSlugs.has(concept.slug))
     : [];
   if (resolvedRelatedConcepts.length > 0) {
@@ -120,10 +148,9 @@ function ProblemContentInner({
     <>
       <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
         <div className="prose-layout problem-content-layout flex-1 min-w-0">
-          {isHldProblem && <DepthToggle />}
           <ProblemCtas />
-          {isHldProblem && view === "interview" && content.curriculum && <BuildThisAnswer curriculum={content.curriculum} />}
-          {selected.quickCard && <QuickCardView card={selected.quickCard} />}
+          {content.curriculum && <BuildThisAnswer curriculum={content.curriculum} />}
+          {article?.body}
           {content.variantOf && (
             <VariantBanner variant={content.variantOf} area={section === "machine-coding" ? "machine-coding" : "system-design"} />
           )}
@@ -158,7 +185,8 @@ function ProblemContentInner({
               </ContentSection>
             ),
           )}
-          <div className="mt-4 pt-4 border-t border-[var(--line)]">
+          <DepthGroup items={depthItems} />
+          <div className="article-feedback mt-4 pt-4 border-t border-[var(--line)]">
             <h2 id="feedback" className="sr-only">
               <span className="prose-section-icon">💬</span>
               <span className="prose-section-title">Review</span>
@@ -170,7 +198,6 @@ function ProblemContentInner({
           </div>
         </div>
         <TableOfContents
-          key={isHldProblem ? view : "default"}
           initialItems={sections.map((sec, i) => ({
             id: `toc-${sec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
             title: sec.title,
@@ -188,19 +215,17 @@ export function TSXProblemContent({
   allowRelatedConcepts = true,
   relatedConcepts,
   section = "system-design",
-  showDepthToggle,
+  article,
 }: Props) {
   return (
     <InternalLinkProvider excludeSlug={content.slug} section={section}>
-      <DepthProvider>
-        <ProblemContentInner
+      <ProblemContentInner
+          article={article}
           content={content}
           allowRelatedConcepts={allowRelatedConcepts}
           relatedConcepts={relatedConcepts}
           section={section}
-          showDepthToggle={showDepthToggle}
         />
-      </DepthProvider>
     </InternalLinkProvider>
   );
 }

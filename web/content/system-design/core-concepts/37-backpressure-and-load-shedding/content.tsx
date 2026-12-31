@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Backpressure and Load Shedding";
+export const title = "Backpressure";
 export const summary = "Overload control protects useful throughput: bound every wait, propagate demand to producers that can slow down, and reject expired or low-value work before spending scarce capacity. Queue age, deadlines, and retry budgets matter more than average CPU or raw throughput.";
 
 const tableControls = [

@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, Formula } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Geospatial Indexing: Geohash, Quadtree, S2 and H3";
+export const title = "Geospatial Indexing";
 export const summary = "Spatial cells turn nearby-point queries into a bounded set of key or range lookups, followed by exact distance filtering. Geohash, quadtrees, S2, H3, and R-trees make different tradeoffs in coverage, density adaptivity, polygon support, and sharding.";
 
 const tableStructures = [

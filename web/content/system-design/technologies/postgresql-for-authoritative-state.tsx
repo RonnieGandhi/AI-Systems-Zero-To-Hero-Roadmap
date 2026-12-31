@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "postgresql-for-authoritative-state",
-  title: "PostgreSQL: Put the Invariant in the Transaction",
+  title: "PostgreSQL",
   summary: "Use relational constraints, conditional updates, and explicit lock ordering for authoritative state. Add indexes and projections around the access path before assuming a partitioned store is necessary.",
   order: 2,
   sections: [

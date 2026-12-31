@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, Formula } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Observability & Distributed Tracing";
+export const title = "Observability";
 export const summary = "Turn service-level symptoms into evidence with bounded-cardinality metrics, correlated structured logs, propagated trace context, and sampling that preserves diagnostic outliers.";
 
 const telemetryRoles = [

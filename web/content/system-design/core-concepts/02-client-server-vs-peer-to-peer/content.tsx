@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Client-Server vs Peer-to-Peer Architecture";
+export const title = "Client-Server vs P2P";
 export const summary = "Place authority and bulk transfer independently. Central services fit state that needs governance; peers can carry verified bytes or small-group media when their networks and incentives cooperate.";
 
 const topologyRows = [

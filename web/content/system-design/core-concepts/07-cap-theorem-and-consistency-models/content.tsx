@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "CAP Theorem & Consistency Models";
+export const title = "CAP Theorem";
 export const summary = "Translate each product invariant into a read/write contract. CAP constrains operation during a partition. linearizability, session guarantees, and conflict handling describe what clients observe the rest of the time.";
 
 const contractRows = [

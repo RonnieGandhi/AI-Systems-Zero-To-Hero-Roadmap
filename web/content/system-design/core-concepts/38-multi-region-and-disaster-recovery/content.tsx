@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Multi-Region Architecture and Disaster Recovery";
+export const title = "Multi-Region";
 export const summary = "Regional recovery starts with a data-loss bound (RPO) and a downtime bound (RTO), then combines replication, fenced promotion, traffic movement, capacity headroom, and tested restoration. Active-active writes additionally require key ownership or explicit conflict semantics.";
 
 const tableTiers = [

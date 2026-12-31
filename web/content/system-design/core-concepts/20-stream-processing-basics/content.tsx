@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Stream Processing Basics";
+export const title = "Stream Processing";
 export const summary = "Stateful stream processing maintains results over unbounded input. Event-time windows, watermarks, checkpoints, and sink semantics decide what a result means and what replay can duplicate; throughput alone does not define the design.";
 
 export const content: ConceptContent = {

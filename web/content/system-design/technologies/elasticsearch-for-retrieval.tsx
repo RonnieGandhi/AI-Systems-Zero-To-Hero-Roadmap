@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "elasticsearch-for-retrieval",
-  title: "Elasticsearch: Retrieval Is a Projection With Its Own Freshness",
+  title: "Elasticsearch",
   summary: "Use inverted indexes and columnar fields for lexical retrieval, filtering, sorting, and aggregation. Separate durable indexing acknowledgment from refresh visibility and control shard/query fan-out.",
   order: 5,
   sections: [

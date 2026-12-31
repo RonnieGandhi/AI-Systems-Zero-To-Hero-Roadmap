@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "playbooks",
   slug: "ordered-facts-and-derived-views",
-  title: "Preserve the Facts, Rebuild the Views",
+  title: "Derived Views",
   summary: "Use a durable event or outbox to connect an authoritative change to projections. Define replay, deduplication, and the point at which a view is considered caught up.",
   order: 3,
   sections: [

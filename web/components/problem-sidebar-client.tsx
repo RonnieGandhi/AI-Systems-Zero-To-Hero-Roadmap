@@ -4,7 +4,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "@/components/link";
 import { useLocalStorageMap, saveMap, emitLocalStorageUpdate, type BooleanMap } from "@/components/explorer/local-state";
 import { useArticleTimer } from "@/components/use-article-timer";
-import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent, getActivePreferredDepth } from "@/lib/progress-utils";
+import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
 import { showReadingDepthToast } from "@/components/reading-depth-toast";
 
 export type SidebarProblem = {
@@ -41,7 +41,10 @@ interface ProblemSidebarClientProps {
 export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: ProblemSidebarClientProps) {
   const { sessionSeconds } = useArticleTimer(activeSlug);
   const storageKey = `preferred-sheet-${round}`;
-  const [selectedSheet, setSelectedSheet] = useState<string>(sheets[0]?.key);
+  const [selectedSheet, setSelectedSheet] = useState<string>(() => {
+    const activeId = problems.find((p) => p.slug === activeSlug)?.id;
+    return (sheets.find((s) => activeId && s.problemIds.includes(activeId)) ?? sheets[0])?.key;
+  });
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -200,7 +203,6 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         estimatedReadTimeMinutes: prob.readTime || 15,
         difficulty: prob.difficulty,
         targetLevel: prob.targetLevel,
-        preferredDepth: round === "system-design" ? getActivePreferredDepth() : undefined,
         isCompleted: true,
       });
       newMap[id] = metric;

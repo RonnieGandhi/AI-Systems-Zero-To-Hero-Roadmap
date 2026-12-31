@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Back-of-the-Envelope Estimation";
+export const title = "Estimation";
 export const summary = "Turn product behavior into peak request rates, concurrency, working-set size, and network flow. Keep only the calculations that change an architectural decision.";
 
 const quantityRows = [

@@ -2,7 +2,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { CodeBlock, ContentTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
-export const title = "Idempotency & Exactly-Once Effects";
+export const title = "Idempotency";
 export const summary = "Exactly-once delivery is not the general solution to retries. Make each logical command durable, atomic at its authority, and replayable to the same outcome across clients, workers, workflows, and external providers.";
 
 const guaranteeRows = [

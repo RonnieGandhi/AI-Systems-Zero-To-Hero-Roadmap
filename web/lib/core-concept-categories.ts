@@ -1,34 +1,50 @@
-export type CoreCategoryKey =
-  | "reasoning-and-contracts"
-  | "state-and-consistency"
-  | "traffic-and-placement"
-  | "events-and-derivation"
-  | "durable-storage"
-  | "coordination-and-specialized";
+/**
+ * The topics on the Core Concepts page, in study order. Within a topic the list is the reading order:
+ * concept folder numbers, then pattern and technology slugs where they belong.
+ */
+const TOPICS = [
+  { key: "start-here", label: "Start Here", items: [1, 31, 4, 2, 3, 32] },
+  { key: "databases", label: "Databases", items: [6, 10, "postgresql-for-authoritative-state", 9, 5, "partitioned-and-analytical-stores", 33] },
+  {
+    key: "consistency",
+    label: "Consistency and Transactions",
+    items: [7, 8, 42, 11, 34, "safe-commands-and-exclusive-state", "control-plane-and-fencing", "coordination-and-discovery", 28, 27],
+  },
+  {
+    key: "scaling",
+    label: "Scaling and Caching",
+    items: ["hot-state-with-an-authority", 12, "redis-as-derived-state", 13, 16, 14, 15, "gateway-and-load-balancing"],
+  },
+  {
+    key: "queues",
+    label: "Queues and Streams",
+    items: [
+      17, "kafka-as-replayable-log", 18, "durable-work-and-scheduling", "temporal-for-durable-workflows", 19,
+      "ordered-facts-and-derived-views", 20, "event-time-and-aggregation", "flink-for-event-time-state",
+    ],
+  },
+  { key: "storage", label: "Storage and Files", items: [21, 23, 22, 24, "large-payload-lifecycle", "object-storage-and-edge"] },
+  {
+    key: "search-realtime",
+    label: "Search, Live Updates and Maps",
+    items: [39, "live-state-delivery", 40, "elasticsearch-for-retrieval", "retrieval-and-ranking", 26, 41],
+  },
+  { key: "reliability", label: "Reliability and Operations", items: [25, 37, 29, 38, 30, 36] },
+  { key: "ai", label: "AI Systems", items: [35, "vector-retrieval", "inference-and-agent-runtime", "ai-execution-boundaries"] },
+] as const;
 
-export const CORE_CATEGORY_CONFIG: Array<{ key: CoreCategoryKey; label: string; min: number; max: number }> = [
-  { key: "reasoning-and-contracts", label: "Reasoning and Contracts", min: 1, max: 5 },
-  { key: "state-and-consistency", label: "State and Consistency", min: 6, max: 11 },
-  { key: "traffic-and-placement", label: "Traffic and Placement", min: 12, max: 16 },
-  { key: "events-and-derivation", label: "Events and Derived State", min: 17, max: 20 },
-  { key: "durable-storage", label: "Durable Storage", min: 21, max: 24 },
-  { key: "coordination-and-specialized", label: "Coordination and Specialized Systems", min: 25, max: 42 },
-];
+export type CoreCategoryKey = (typeof TOPICS)[number]["key"];
 
-const categoryOverrides: Record<number, CoreCategoryKey> = {
-  31: "reasoning-and-contracts",
-  32: "reasoning-and-contracts",
-  36: "state-and-consistency",
-  39: "traffic-and-placement",
-  40: "state-and-consistency",
-  41: "coordination-and-specialized",
-  42: "state-and-consistency",
-};
+export const CORE_CATEGORY_CONFIG: Array<{ key: CoreCategoryKey; label: string }> = TOPICS.map(({ key, label }) => ({ key, label }));
 
-export function coreConceptCategory(order: number): { key: CoreCategoryKey; label: string } {
-  const key = categoryOverrides[order];
-  if (key) return { key, label: CORE_CATEGORY_CONFIG.find((entry) => entry.key === key)!.label };
-  const match = CORE_CATEGORY_CONFIG.find((entry) => order >= entry.min && order <= entry.max);
-  if (!match) throw new Error(`No Design Primitive category registered for concept ${order}`);
-  return { key: match.key, label: match.label };
+/** Where an item sits: a concept by its number, a pattern or technology by its slug. */
+export function topicPlacement(item: number | string): { topic: CoreCategoryKey; rank: number } {
+  let rank = 0;
+  for (const topic of TOPICS) {
+    for (const entry of topic.items as readonly (number | string)[]) {
+      if (entry === item) return { topic: topic.key, rank };
+      rank++;
+    }
+  }
+  throw new Error(`Add ${item} to a topic in lib/core-concept-categories.ts`);
 }

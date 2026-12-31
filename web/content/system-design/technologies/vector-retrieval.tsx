@@ -5,7 +5,7 @@ import { registerCurriculumGuide } from "@/content/system-design/guide-registry"
 registerCurriculumGuide({
   kind: "technologies",
   slug: "vector-retrieval",
-  title: "Vector Retrieval: Recall, Filters, and Index Generations",
+  title: "Vector Databases",
   summary: "Use ANN indexes for semantic candidates, not authoritative answers. Bind embedding model, tenant access, source version, and index activation to every retrieval path.",
   order: 11,
   sections: [

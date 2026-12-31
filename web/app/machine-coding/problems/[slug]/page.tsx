@@ -110,7 +110,7 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
         <div className="stack-sm">
           <p className="eyebrow">Machine Coding Problem</p>
           <h1 className="!mb-0">{item.title}</h1>
-          <div className="flex flex-wrap items-center gap-4 mt-3">
+          <div className="article-meta flex flex-wrap items-center gap-4 mt-3">
             <ContentMetaHeader
               author={item.author}
               creationDate={item.creationDate}

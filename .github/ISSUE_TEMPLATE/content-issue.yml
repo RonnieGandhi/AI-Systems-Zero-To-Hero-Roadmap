@@ -1,0 +1,44 @@
+name: Content correction or suggestion
+description: Report a technical error, broken link, outdated claim, or suggest a real benchmark or improvement.
+title: "[Content]: "
+labels: ["content"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping sharpen **Engineering the AI Stack**. Please include the exact file path and enough detail to verify the change.
+
+  - type: dropdown
+    id: type
+    attributes:
+      label: Kind of issue
+      options:
+        - Technical inaccuracy or outdated detail
+        - Broken link or formatting issue
+        - Real benchmark / measurement replacing a [SIMULATED] figure
+        - Missing concept, failure mode, or reference
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: path
+    attributes:
+      label: Module or file path
+      placeholder: e.g. tracks/ai-infrastructure-and-llm-systems/03-04-paged-attention/README.md
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What should change and why?
+      description: Quote the relevant section if helpful. For benchmarks, include hardware, software versions, command/script, and methodology.
+    validations:
+      required: true
+
+  - type: textarea
+    id: sources
+    attributes:
+      label: Supporting source(s) (optional)
+      description: Links to papers, vendor docs, RFCs, or reproducible measurements.

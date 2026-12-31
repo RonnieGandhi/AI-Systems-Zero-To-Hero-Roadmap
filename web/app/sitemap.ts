@@ -2,6 +2,12 @@ import type { MetadataRoute } from "next";
 import { getAllProblems, getAllCoreConcepts } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
 import { getAllCurriculumGuides } from "@/lib/curriculum-content";
+import { getTrackTopics } from "@/lib/track-content";
+import { TRACKS } from "@/lib/tracks";
+
+// Articles rewritten in Markdown were last changed then, whatever their original publish date says.
+const REWRITTEN = new Date("2026-12-31");
+const updated = (isoDate?: string) => (isoDate && new Date(isoDate) > REWRITTEN ? new Date(isoDate) : REWRITTEN);
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const domain = "https://thedesignround.com";
@@ -11,6 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "",
     "/prep-plan",
     "/guide",
+    "/leaderboard",
     "/privacy",
     "/terms",
     "/system-design/core-concepts",
@@ -32,10 +39,25 @@ export default function sitemap(): MetadataRoute.Sitemap {
     };
   });
 
+  // AI study sheets rank alongside the other primary sheets.
+  const trackHubs = TRACKS.map((track) => ({
+    url: `${domain}${track.href}`,
+    lastModified: new Date(),
+    changeFrequency: "daily" as const,
+    priority: 0.95,
+  }));
+
+  const tagPages = [...new Set(getAllProblems().flatMap((problem) => problem.tags))].map((tag) => ({
+    url: `${domain}/tags/${tag}`,
+    lastModified: REWRITTEN,
+    changeFrequency: "monthly" as const,
+    priority: 0.5,
+  }));
+
   // HLD Problems
   const hldProblems = getAllProblems().map((problem) => ({
     url: `${domain}/system-design/problems/${problem.slug}`,
-    lastModified: problem.isoDate ? new Date(problem.isoDate) : new Date(),
+    lastModified: updated(problem.isoDate),
     changeFrequency: "monthly" as const,
     priority: 0.9,
   }));
@@ -43,7 +65,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   // Core Concepts (System Design Path)
   const coreConceptsSystemDesign = getAllCoreConcepts().map((concept) => ({
     url: `${domain}/system-design/core-concepts/${concept.slug}`,
-    lastModified: concept.isoDate ? new Date(concept.isoDate) : new Date(),
+    lastModified: updated(concept.isoDate),
     changeFrequency: "monthly" as const,
     priority: 0.9,
   }));
@@ -51,7 +73,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const curriculumGuides = (["technologies", "playbooks"] as const).flatMap((kind) =>
     getAllCurriculumGuides(kind).map((guide) => ({
       url: `${domain}/system-design/${kind}/${guide.slug}`,
-      lastModified: new Date(),
+      lastModified: REWRITTEN,
       changeFrequency: "monthly" as const,
       priority: 0.8,
     })),
@@ -73,12 +95,26 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.9,
   }));
 
+  const trackModules = TRACKS.flatMap((track) =>
+    getTrackTopics(track.key)
+      .filter((topic) => topic.hasNotes)
+      .map((topic) => ({
+        url: `${domain}${track.href}/${topic.slug}`,
+        lastModified: new Date(),
+        changeFrequency: "weekly" as const,
+        priority: 0.9,
+      })),
+  );
+
   return [
     ...staticRoutes,
+    ...trackHubs,
+    ...trackModules,
     ...hldProblems,
     ...coreConceptsSystemDesign,
     ...curriculumGuides,
     ...lldProblems,
     ...lldDesignPatterns,
+    ...tagPages,
   ];
 }

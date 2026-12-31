@@ -18,6 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { tag } = await params;
   return {
     title: `${tag} – System Design Problems`,
+    alternates: { canonical: `https://thedesignround.com/tags/${tag}` },
     description: `System design problems tagged with "${tag}" on The Design Round. Practice architecture and interview problems covering ${tag} concepts.`,
   };
 }

@@ -52,6 +52,8 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
   const mcProgress = rawProgress["machine-coding-problems-progress"] || {};
   const coreProgress = rawProgress["hld-core-progress"] || {};
   const mcPatternsProgress = rawProgress["machine-coding-patterns-progress"] || {};
+  const aiInfraProgress = rawProgress["ai-infra-progress"] || {};
+  const appliedAiProgress = rawProgress["applied-ai-progress"] || {};
 
   let totalXp = 0;
   let weeklyXp = 0;
@@ -59,11 +61,12 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
 
   const seenIds = new Set<string>();
 
-  const processCategory = (progressMap: any, countXp: boolean) => {
+  // idNamespace keeps a new category's ids from colliding with ids already counted in another one.
+  const processCategory = (progressMap: any, countXp: boolean, idNamespace = "") => {
     let solvedCount = 0;
     Object.entries(progressMap).forEach(([id, val]: [string, any]) => {
-      if (isProgressCompleted(val) && !seenIds.has(id)) {
-        seenIds.add(id);
+      if (isProgressCompleted(val) && !seenIds.has(idNamespace + id)) {
+        seenIds.add(idNamespace + id);
         solvedCount++;
         if (!countXp) return;
 
@@ -87,8 +90,10 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
   const mcSolved = processCategory(mcProgress, true);
   const coreSolved = processCategory(coreProgress, false);
   const patternsSolved = processCategory(mcPatternsProgress, false);
+  const aiInfraSolved = processCategory(aiInfraProgress, true, "ai-infra:");
+  const appliedAiSolved = processCategory(appliedAiProgress, true, "applied-ai:");
 
-  const totalSolved = sysDesignSolved + mcSolved + coreSolved + patternsSolved;
+  const totalSolved = sysDesignSolved + mcSolved + coreSolved + patternsSolved + aiInfraSolved + appliedAiSolved;
   const tierInfo = calculateUserTier({ totalSolved, sysDesignSolved, mcSolved });
 
   return {
@@ -97,6 +102,8 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
     mcSolved,
     coreSolved,
     patternsSolved,
+    aiInfraSolved,
+    appliedAiSolved,
     totalXp,
     weeklyXp,
     tier: tierInfo.tier,
@@ -105,18 +112,21 @@ export function computeUserStatsFromProgress(rawProgress: Record<string, any> = 
   };
 }
 
-/** Progress still distinguishes the effort of a concise read from the full deep dive. */
+/** XP weight by problem difficulty: easy 1x, medium or senior 1.5x, hard or staff 2x. */
 export function resolveVariantLevel(
   difficulty?: string | number,
   targetLevel?: string,
-  preferredDepth?: string,
-): { variant: "interview" | "deep-dive"; weight: number } {
-  const preference = preferredDepth === "staff" ? "deep-dive" : preferredDepth === "entry" || preferredDepth === "senior" ? "interview" : preferredDepth;
-  const active = preference;
-  if (active === "deep-dive") return { variant: "deep-dive", weight: 2.0 };
-  if (active === "interview") return { variant: "interview", weight: 1.0 };
-  // Unselected readers receive the primary Interview experience.
-  return { variant: "interview", weight: 1.0 };
+): { variant: "entry" | "senior" | "staff"; weight: number } {
+  const level = targetLevel?.toLowerCase();
+  const diff = String(difficulty || "").toLowerCase();
+
+  if (level === "staff" || diff === "hard" || (typeof difficulty === "number" && difficulty >= 4)) {
+    return { variant: "staff", weight: 2.0 };
+  }
+  if (level === "senior" || diff === "medium" || (typeof difficulty === "number" && difficulty === 3)) {
+    return { variant: "senior", weight: 1.5 };
+  }
+  return { variant: "entry", weight: 1.0 };
 }
 
 /**
@@ -166,7 +176,6 @@ export function createProgressMetric(params: {
   estimatedReadTimeMinutes?: number;
   difficulty?: string | number;
   targetLevel?: string;
-  preferredDepth?: string;
   isCompleted?: boolean;
   customWeight?: number;
 }): ArticleProgressMetrics {
@@ -175,12 +184,11 @@ export function createProgressMetric(params: {
     estimatedReadTimeMinutes = 15,
     difficulty,
     targetLevel,
-    preferredDepth,
     isCompleted = true,
     customWeight,
   } = params;
 
-  const { variant, weight } = resolveVariantLevel(difficulty, targetLevel, preferredDepth);
+  const { variant, weight } = resolveVariantLevel(difficulty, targetLevel);
   const appliedWeight = customWeight ?? weight;
   const depth = calculateReadingDepthTier(timeSpentSeconds, estimatedReadTimeMinutes);
   const weightedTime = Math.round(timeSpentSeconds * appliedWeight);
@@ -353,7 +361,7 @@ export function mergeProgressMaps(
       merged[key] = {
         completedAt: combinedCompletedAt,
         timeSpentSeconds: maxTimeSpent,
-        variant: metricB.variant || metricA.variant || "interview",
+        variant: metricB.variant || metricA.variant || "entry",
         weightApplied: Math.max(metricA.weightApplied || 1, metricB.weightApplied || 1),
         depthTier: metricB.depthTier || metricA.depthTier,
         weightedTimeSpentSeconds: Math.max(

@@ -624,11 +624,6 @@ export function getCoreConceptBySlug(slug: string): CoreConcept | undefined {
 
 import type { ConceptContent } from "@/content/content-types";
 
-export function getCoreConceptMarkdown(concept: CoreConcept): string {
-  const content = getConcept(concept.slug)?.content;
-  return typeof content === "string" ? content : "";
-}
-
 export function getCoreConceptTSX(slug: string): ConceptContent | undefined {
   const conceptModule = getConcept(slug);
   if (conceptModule && typeof conceptModule.content === "object") {

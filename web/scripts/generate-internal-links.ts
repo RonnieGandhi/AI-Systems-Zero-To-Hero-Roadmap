@@ -113,7 +113,7 @@ async function main() {
   const PAGE_LINKS: Entry[] = [
     { text: "Core Concepts", href: "/system-design/core-concepts", wordBoundary: true, priority: 8 },
     { text: "HLD Problems", href: "/system-design/sheets/archAll", wordBoundary: true, priority: 7 },
-    { text: "Machine Coding", href: "/machine-coding", wordBoundary: true, priority: 7 },
+    { text: "Machine Coding", href: "/machine-coding/sheets/maco30", wordBoundary: true, priority: 7 },
   ];
 
 

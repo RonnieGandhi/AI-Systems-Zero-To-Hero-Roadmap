@@ -20,6 +20,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!current) return {};
   return {
     title: `${current.name} – System Design Sheet`,
+    alternates: { canonical: `https://thedesignround.com/system-design/sheets/${sheet}` },
     description: `${current.name} is a curated system design problem sheet on The Design Round. Track your progress across ${current.name} problems covering distributed systems, databases, caching, and more.`,
   };
 }

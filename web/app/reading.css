@@ -481,6 +481,15 @@ html[data-focus] .reading-nav-toggle {
   padding: 1rem;
 }
 
+.quiz-item > summary {
+  grid-template-columns: 1fr auto;
+}
+
+.quiz-item .depth-toggle-hint {
+  grid-column: 2;
+  grid-row: 1;
+}
+
 /* ── Markdown articles ──────────────────────────────────── */
 .article-md {
   display: flex;
@@ -733,20 +742,21 @@ html[data-theme="dark"] {
 .board-live svg rect[fill="#f3f0ff"] { fill: color-mix(in srgb, var(--wb-purple-line) 3%, var(--wb-board)); stroke: color-mix(in srgb, var(--wb-purple-line) 40%, var(--wb-board)); stroke-width: 1; }
 .board-live svg text[fill="#5f3dc4"] { fill: var(--wb-purple-line); }
 
+.board-inline {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .board-inline .board-canvas {
   max-width: var(--board-max, 100%);
+  min-width: var(--board-min, 0);
   margin: 0 auto;
 }
 
 /* On phones keep labels legible: the board scrolls sideways, and a tap opens it full screen. */
 @media (max-width: 600px) {
-  .board-inline {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
   .board-inline .board-canvas {
-    min-width: 640px;
+    min-width: max(640px, var(--board-min, 0px));
     max-width: none;
   }
 }
@@ -1083,4 +1093,65 @@ html[data-theme="dark"] {
   html:not([data-focus]) .reading-controls {
     display: none;
   }
+}
+
+/* ── Keep reading ───────────────────────────────────────── */
+.keep-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.keep-reading h2 {
+  margin: 0;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.4rem;
+  scroll-margin-top: 6rem;
+}
+
+.keep-reading-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.keep-reading ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.keep-reading a {
+  display: block;
+  height: 100%;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.keep-reading a:hover {
+  border-color: var(--primary);
+}
+
+.keep-reading-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.5rem;
+}
+
+.keep-reading-steps span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.keep-reading-next {
+  text-align: right;
 }

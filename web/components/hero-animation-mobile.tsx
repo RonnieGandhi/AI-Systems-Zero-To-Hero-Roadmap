@@ -42,7 +42,7 @@ export function HeroAnimationMobile() {
           <div className="mini-content-box">
             <div className="mini-box-header">
               <span>🟢</span>
-              <span>Interview Setup</span>
+              <span>Requirements</span>
             </div>
             <div className="mini-box-header muted" style={{ fontSize: "0.55rem", marginTop: "0.4rem" }}>
               <span>⚙️</span>

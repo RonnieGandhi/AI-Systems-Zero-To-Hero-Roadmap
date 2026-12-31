@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { rankSearchResults, type SearchDocument } from "@/lib/search-index";
+import { isTrackKey } from "@/lib/tracks";
 
 type SearchItem = SearchDocument & {
   matchReason?: string;
@@ -66,7 +67,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
     if (activeTab === "Problems") {
       results = results.filter((i) => i.type === "hld-problem" || i.type === "lld-problem");
     } else if (activeTab === "Concepts") {
-      results = results.filter((i) => i.type === "core-concept" || i.type === "technologies" || i.type === "playbooks" || i.type === "design-pattern");
+      results = results.filter((i) => i.type === "core-concept" || i.type === "technologies" || i.type === "playbooks" || i.type === "design-pattern" || i.type === "track-topic");
     } else if (activeTab === "Sheets") {
       results = results.filter((i) => i.type === "sheet");
     }
@@ -75,7 +76,8 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
   }, [items, query, activeTab]);
 
   const suggestedSheets = useMemo(() => {
-    return items.filter((item) => item.type === "sheet").slice(0, 3);
+    const sheets = items.filter((item) => item.type === "sheet");
+    return [...sheets.slice(0, 3), ...sheets.filter((item) => isTrackKey(item.slug))];
   }, [items]);
 
   const suggestedContent = useMemo(() => {
@@ -304,6 +306,8 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                               ? "search-badge-concept"
                               : item.type === "lld-problem"
                               ? "search-badge-lld"
+                              : item.type === "track-topic"
+                              ? "search-badge-concept"
                               : item.type === "sheet"
                               ? "search-badge-pattern"
                               : "search-badge-pattern"
@@ -315,6 +319,8 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                             ? "Concept"
                             : item.type === "lld-problem"
                             ? "LLD"
+                            : item.type === "track-topic"
+                            ? "AI"
                             : item.type === "sheet"
                             ? "Sheet"
                             : "Pattern"}

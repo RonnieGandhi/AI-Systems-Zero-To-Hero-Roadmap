@@ -24,6 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!current) return {};
   return {
     title: `${current.name} – Machine Coding Sheet`,
+    alternates: { canonical: `https://thedesignround.com/machine-coding/sheets/${sheet}` },
     description: `${current.name} is a curated machine coding problem sheet on The Design Round. Practice OOP design, LLD, and low-level system design problems for senior engineering interviews.`,
   };
 }
@@ -58,7 +59,7 @@ export default async function MachineCodingSheetPage({ params }: Props) {
         "@type": "ListItem",
         "position": 2,
         "name": "Machine Coding",
-        "item": "https://thedesignround.com/machine-coding"
+        "item": "https://thedesignround.com/machine-coding/sheets/maco30"
       },
       {
         "@type": "ListItem",

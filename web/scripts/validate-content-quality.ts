@@ -79,6 +79,15 @@ function linkResolves(href: string): boolean {
   return true;
 }
 
+/** These pages render their Markdown version, whose prose validate:articles checks. */
+function hasMarkdownVersion(rel: string): boolean {
+  const match = /^system-design\/(problems|core-concepts|playbooks|technologies)\/([^/.]+)/.exec(rel);
+  if (!match) return false;
+  const [, kind, slug] = match;
+  const folder = kind === "problems" ? "articles" : `guides/${kind === "core-concepts" ? "concepts" : kind}`;
+  return fs.existsSync(path.join(CONTENT, "system-design", folder, `${slug}.md`));
+}
+
 const brokenLinks: string[] = [];
 const counts: Counts = {};
 const bump = (check: string, file: string, n = 1) => {
@@ -99,7 +108,7 @@ for (const file of walk(CONTENT)) {
     }
   }
 
-  if (path.basename(file) === "ascii.ts" || !file.endsWith(".tsx")) continue;
+  if (path.basename(file) === "ascii.ts" || !file.endsWith(".tsx") || hasMarkdownVersion(rel)) continue;
 
   const isHldProblem = /^system-design\/problems\/[^/]+\/content\.tsx$/.test(rel);
   if (isHldProblem) {

@@ -3,9 +3,11 @@ import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCo
 import { ProblemSidebarClient, type SidebarProblem, type SidebarSheet } from "./problem-sidebar-client";
 import { CORE_CATEGORY_CONFIG } from "@/lib/core-concept-categories";
 import { getCurriculumLibrary } from "@/lib/curriculum-library";
+import { getTrackTopics } from "@/lib/track-content";
+import { getTrack, getTrackXpWeight, isTrackKey, type TrackKey } from "@/lib/tracks";
 
 interface ProblemSidebarProps {
-  round: "system-design" | "machine-coding";
+  round: "system-design" | "machine-coding" | TrackKey;
   activeSlug?: string;
 }
 
@@ -53,6 +55,18 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
         readTime: 10,
       });
     });
+  } else if (isTrackKey(round)) {
+    const topics = getTrackTopics(round).filter((topic) => topic.hasNotes);
+    sheets = [{ key: round, name: getTrack(round).name, problemIds: topics.map((topic) => topic.slug) }];
+    problems = topics.map((topic) => ({
+      id: topic.slug,
+      slug: topic.slug,
+      title: topic.title,
+      category: `${topic.chapter}. ${topic.chapterTitle}`,
+      type: round,
+      readTime: topic.readTime,
+      xpWeight: getTrackXpWeight(round, topic.chapter),
+    }));
   } else if (round === "machine-coding") {
     const all = getAllMachineCodingProblems();
     problems = all.map(p => ({

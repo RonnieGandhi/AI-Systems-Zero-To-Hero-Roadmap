@@ -5,6 +5,8 @@ import Link from "@/components/link";
 import { INTERVIEW_ROUNDS, type InterviewRound } from "@/lib/constants";
 import { useSearchParams } from "next/navigation";
 import { readStudyOnboarding } from "@/lib/learning-path";
+import { TrackStudyLoop } from "@/components/track-study-loop";
+import { getTrack, isTrackKey } from "@/lib/tracks";
 
 export function GuideContent() {
   const searchParams = useSearchParams();
@@ -63,7 +65,14 @@ export function GuideContent() {
         </div>
       </div>
 
-      {activeRound === "system-design" ? (
+      {isTrackKey(activeRound) ? (
+        <div className="flex flex-col gap-6">
+          <TrackStudyLoop track={getTrack(activeRound)} />
+          <Link prefetch={false} href={getTrack(activeRound).href} className="home-cta home-cta-secondary self-start">
+            Open the {getTrack(activeRound).name} sheet
+          </Link>
+        </div>
+      ) : activeRound === "system-design" ? (
         <div className="flex flex-col gap-6">
           <section className="group-card">
             <h2 className="text-lg font-bold mb-6 text-[var(--fg)]">Study Strategy by Time Available</h2>
@@ -96,7 +105,7 @@ export function GuideContent() {
               </table>
             </div>
             <p className="text-sm text-[var(--muted)] mt-4 leading-relaxed">
-              <strong className="text-[var(--fg)] font-semibold">Per-problem approach (~20 min first pass):</strong> Interview Setup → Architecture Diagram → Capacity → Deep-Dive Probes → Walkthrough. See the{" "}
+              <strong className="text-[var(--fg)] font-semibold">Per-problem approach (~20 min first pass):</strong> 30-second answer → Requirements → Whiteboard → Capacity → Deep dives → 60-second recall. See the{" "}
               <Link href="/prep-plan" className="text-[var(--accent-2)] hover:underline font-medium">Prep Plan</Link> hub for curated learning paths across interview rounds.
             </p>
             <p className="text-sm text-[var(--muted)] mt-2 leading-relaxed">

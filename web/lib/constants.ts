@@ -1,4 +1,6 @@
-export type InterviewRound = "system-design" | "machine-coding" | "behavioral";
+import { TRACKS, type TrackKey } from "@/lib/tracks";
+
+export type InterviewRound = "system-design" | "machine-coding" | TrackKey | "behavioral";
 
 export type RoundMeta = {
   id: InterviewRound;
@@ -26,6 +28,14 @@ export const INTERVIEW_ROUNDS: RoundMeta[] = [
     available: true,
     defaultSheetHref: "/machine-coding/sheets/maco30",
   },
+  ...TRACKS.map((track) => ({
+    id: track.key,
+    label: track.title,
+    shortLabel: track.name,
+    description: track.description,
+    available: true,
+    defaultSheetHref: track.href,
+  })),
   {
     id: "behavioral",
     label: "Behavioral",

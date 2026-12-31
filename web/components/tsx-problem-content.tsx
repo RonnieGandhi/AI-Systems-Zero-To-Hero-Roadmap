@@ -28,6 +28,7 @@ type Props = {
   relatedConcepts?: readonly RelatedConceptItem[];
   /** Server-rendered Markdown answer. When present it replaces the TSX sections entirely. */
   article?: { body: React.ReactNode; depth: DepthItem[] };
+  footer?: React.ReactNode;
   /** Controls how `#N` references resolve (defaults to system-design). */
   section?: LinkSection;
 };
@@ -55,9 +56,11 @@ function ProblemContentInner({
   relatedConcepts,
   section,
   article,
+  footer,
 }: {
   content: ProblemContent;
   article?: Props["article"];
+  footer?: React.ReactNode;
   allowRelatedConcepts: boolean;
   relatedConcepts?: readonly RelatedConceptItem[];
   section: LinkSection;
@@ -186,6 +189,7 @@ function ProblemContentInner({
             ),
           )}
           <DepthGroup items={depthItems} />
+          {footer}
           <div className="article-feedback mt-4 pt-4 border-t border-[var(--line)]">
             <h2 id="feedback" className="sr-only">
               <span className="prose-section-icon">💬</span>
@@ -216,11 +220,13 @@ export function TSXProblemContent({
   relatedConcepts,
   section = "system-design",
   article,
+  footer,
 }: Props) {
   return (
     <InternalLinkProvider excludeSlug={content.slug} section={section}>
       <ProblemContentInner
           article={article}
+          footer={footer}
           content={content}
           allowRelatedConcepts={allowRelatedConcepts}
           relatedConcepts={relatedConcepts}

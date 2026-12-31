@@ -6,19 +6,23 @@ import { useLocalStorageMap, saveMap, emitLocalStorageUpdate, type BooleanMap } 
 import { useArticleTimer } from "@/components/use-article-timer";
 import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
 import { showReadingDepthToast } from "@/components/reading-depth-toast";
+import { getTrack, isTrackKey, type TrackKey, type TrackXpWeight } from "@/lib/tracks";
 
 export type SidebarProblem = {
   id: string;
   slug: string;
   title: string;
   category: string;
-  type?: "problem" | "core-concept" | "design-pattern" | "technologies" | "playbooks";
+  type?: "problem" | "core-concept" | "design-pattern" | "technologies" | "playbooks" | TrackKey;
   difficulty?: "easy" | "medium" | "hard" | number;
   targetLevel?: "senior" | "staff";
   readTime?: number;
+  /** Set for AI stack topics, whose XP weight comes from the topic and not the reader's depth setting. */
+  xpWeight?: TrackXpWeight;
 };
 
 function formatCategory(cat: string) {
+  if (cat.includes(" ")) return cat;
   return cat
     .split("-")
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
@@ -32,7 +36,7 @@ export type SidebarSheet = {
 };
 
 interface ProblemSidebarClientProps {
-  round: "system-design" | "machine-coding";
+  round: "system-design" | "machine-coding" | TrackKey;
   activeSlug?: string;
   problems: SidebarProblem[];
   sheets: SidebarSheet[];
@@ -117,49 +121,41 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   const mcPatternsProgressMap = useLocalStorageMap<Record<string, any>>("machine-coding-patterns-progress");
   const technologiesProgressMap = useLocalStorageMap<Record<string, any>>("technologies-progress");
   const playbooksProgressMap = useLocalStorageMap<Record<string, any>>("playbooks-progress");
+  const aiInfraProgressMap = useLocalStorageMap<typeof hldProgressMap>("ai-infra-progress");
+  const appliedAiProgressMap = useLocalStorageMap<typeof hldProgressMap>("applied-ai-progress");
 
   const hldStarredMap = useLocalStorageMap<BooleanMap>("hld-starred");
   const hldCoreStarredMap = useLocalStorageMap<BooleanMap>("hld-core-starred");
   const mcStarredMap = useLocalStorageMap<BooleanMap>("machine-coding-problems-starred");
   const mcPatternsStarredMap = useLocalStorageMap<BooleanMap>("machine-coding-patterns-starred");
+  const aiInfraStarredMap = useLocalStorageMap<BooleanMap>("ai-infra-starred");
+  const appliedAiStarredMap = useLocalStorageMap<BooleanMap>("applied-ai-starred");
   const technologiesStarredMap = useLocalStorageMap<BooleanMap>("technologies-starred");
   const playbooksStarredMap = useLocalStorageMap<BooleanMap>("playbooks-starred");
 
   const initialSavedTimeRef = useRef<Record<string, number>>({});
 
-  const getKeysForProblem = (prob?: SidebarProblem) => {
-    if (prob?.type === "core-concept") {
-      return { progressKey: "hld-core-progress", starredKey: "hld-core-starred" };
-    }
-    if (prob?.type === "design-pattern") {
-      return { progressKey: "machine-coding-patterns-progress", starredKey: "machine-coding-patterns-starred" };
-    }
-    if (prob?.type === "technologies" || prob?.type === "playbooks") {
-      return { progressKey: `${prob.type}-progress`, starredKey: `${prob.type}-starred` };
-    }
-    if (round === "system-design") {
-      return { progressKey: "hld-progress", starredKey: "hld-starred" };
-    }
-    return { progressKey: "machine-coding-problems-progress", starredKey: "machine-coding-problems-starred" };
+  const getStoresForProblem = (prob?: SidebarProblem) => {
+    const type = prob?.type;
+    const store = (prefix: string, progress: typeof hldProgressMap, starred: BooleanMap) => ({
+      progressKey: `${prefix}-progress`,
+      starredKey: `${prefix}-starred`,
+      progress,
+      starred,
+    });
+    if (type === "core-concept") return store("hld-core", hldCoreProgressMap, hldCoreStarredMap);
+    if (type === "design-pattern") return store("machine-coding-patterns", mcPatternsProgressMap, mcPatternsStarredMap);
+    if (type === "technologies") return store(type, technologiesProgressMap, technologiesStarredMap);
+    if (type === "playbooks") return store(type, playbooksProgressMap, playbooksStarredMap);
+    if (type === "ai-infra") return store(type, aiInfraProgressMap, aiInfraStarredMap);
+    if (type === "applied-ai") return store(type, appliedAiProgressMap, appliedAiStarredMap);
+    if (round === "system-design") return store("hld", hldProgressMap, hldStarredMap);
+    return store("machine-coding-problems", mcProgressMap, mcStarredMap);
   };
 
-  const getProgressVal = (prob: SidebarProblem) => {
-    if (prob.type === "core-concept") return hldCoreProgressMap[prob.id];
-    if (prob.type === "design-pattern") return mcPatternsProgressMap[prob.id];
-    if (prob.type === "technologies") return technologiesProgressMap[prob.id];
-    if (prob.type === "playbooks") return playbooksProgressMap[prob.id];
-    if (round === "system-design") return hldProgressMap[prob.id];
-    return mcProgressMap[prob.id];
-  };
+  const getProgressVal = (prob: SidebarProblem) => getStoresForProblem(prob).progress[prob.id];
 
-  const getStarredVal = (prob: SidebarProblem) => {
-    if (prob.type === "core-concept") return !!hldCoreStarredMap[prob.id];
-    if (prob.type === "design-pattern") return !!mcPatternsStarredMap[prob.id];
-    if (prob.type === "technologies") return !!technologiesStarredMap[prob.id];
-    if (prob.type === "playbooks") return !!playbooksStarredMap[prob.id];
-    if (round === "system-design") return !!hldStarredMap[prob.id];
-    return !!mcStarredMap[prob.id];
-  };
+  const getStarredVal = (prob: SidebarProblem) => !!getStoresForProblem(prob).starred[prob.id];
 
   const toggleProgress = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -167,16 +163,8 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
     const prob = problems.find((p) => p.id === id);
     if (!prob) return;
 
-    const { progressKey } = getKeysForProblem(prob);
-    const targetMap = prob.type === "core-concept" 
-      ? hldCoreProgressMap 
-      : prob.type === "design-pattern"
-      ? mcPatternsProgressMap
-      : round === "system-design"
-      ? hldProgressMap
-      : mcProgressMap;
-
-    const newMap = { ...targetMap };
+    const { progressKey, progress } = getStoresForProblem(prob);
+    const newMap = { ...progress };
     const prevVal = getProgressVal(prob);
 
     const isCurrentActive = prob.slug === activeSlug;
@@ -202,7 +190,8 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         timeSpentSeconds: totalTimeSpent,
         estimatedReadTimeMinutes: prob.readTime || 15,
         difficulty: prob.difficulty,
-        targetLevel: prob.targetLevel,
+        targetLevel: prob.xpWeight?.level ?? prob.targetLevel,
+        customWeight: prob.xpWeight?.weight,
         isCompleted: true,
       });
       newMap[id] = metric;
@@ -212,7 +201,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         badge: depthInfo.badge,
         label: depthInfo.label,
         description: depthInfo.description,
-        xp: prob.type === "problem" || !prob.type ? depthInfo.xp : 0,
+        xp: !prob.type || prob.type === "problem" || prob.xpWeight ? depthInfo.xp : 0,
         timeSpentSeconds: totalTimeSpent,
         variant: metric.variant,
         weightApplied: metric.weightApplied,
@@ -228,17 +217,8 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
     const prob = problems.find((p) => p.id === id);
     if (!prob) return;
 
-    const { starredKey } = getKeysForProblem(prob);
-    const targetMap = prob.type === "core-concept" 
-      ? hldCoreStarredMap 
-      : prob.type === "design-pattern"
-      ? mcPatternsStarredMap
-      : round === "system-design"
-      ? hldStarredMap
-      : mcStarredMap;
-
-    const currentVal = getStarredVal(prob);
-    const newMap = { ...targetMap, [id]: !currentVal };
+    const { starredKey, starred } = getStoresForProblem(prob);
+    const newMap = { ...starred, [id]: !getStarredVal(prob) };
     saveMap(starredKey, newMap);
     emitLocalStorageUpdate();
   };
@@ -246,6 +226,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   const urlForProblem = (prob: SidebarProblem) => {
     if (prob.type === "core-concept") return `/system-design/core-concepts/${prob.slug}`;
     if (prob.type === "design-pattern") return `/machine-coding/design-patterns/${prob.slug}`;
+    if (prob.type && isTrackKey(prob.type)) return `/${prob.type}/${prob.slug}`;
     if (prob.type === "technologies" || prob.type === "playbooks") return `/system-design/${prob.type}/${prob.slug}`;
     return round === "system-design" ? `/system-design/problems/${prob.slug}` : `/machine-coding/problems/${prob.slug}`;
   };
@@ -291,56 +272,58 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
     <div className="py-4 px-3 flex flex-col gap-3 h-full">
       <div className="flex flex-col gap-2 px-2">
         <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] mb-4 pb-4 text-center border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]">
-          {round === "system-design" ? "System Design Sheet" : "Machine Coding Sheet"}
+          {isTrackKey(round) ? `${getTrack(round).name} Sheet` : round === "system-design" ? "System Design Sheet" : "Machine Coding Sheet"}
         </h3>
-        <div 
-          className="relative" 
-          ref={dropdownRef}
-          onMouseEnter={() => setIsDropdownOpen(true)}
-          onMouseLeave={() => setIsDropdownOpen(false)}
-        >
-          <button
-            type="button"
-            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-            className="w-full flex items-center justify-center bg-[var(--bg-panel)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-medium text-[var(--fg)] outline-none focus:border-[var(--primary)] transition-colors cursor-pointer"
+        {sheets.length > 1 ? (
+          <div 
+            className="relative" 
+            ref={dropdownRef}
+            onMouseEnter={() => setIsDropdownOpen(true)}
+            onMouseLeave={() => setIsDropdownOpen(false)}
           >
-            {activeSheet?.name}
-            <svg className={`w-3.5 h-3.5 ml-1.5 opacity-60 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" /></svg>
-          </button>
+            <button
+              type="button"
+              onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+              className="w-full flex items-center justify-center bg-[var(--bg-panel)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-medium text-[var(--fg)] outline-none focus:border-[var(--primary)] transition-colors cursor-pointer"
+            >
+              {activeSheet?.name}
+              <svg className={`w-3.5 h-3.5 ml-1.5 opacity-60 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" /></svg>
+            </button>
 
-          {isDropdownOpen && (
-            <div className="absolute top-full left-0 right-0 pt-1 z-50">
-              <div className="bg-[var(--bg-panel)] border border-[var(--line)] rounded-md shadow-[0_4px_20px_rgba(0,0,0,0.4)] overflow-hidden py-1 max-h-[40vh] overflow-y-auto">
-                {sheets.map((s) => {
-                if (s.key.startsWith("divider")) {
+            {isDropdownOpen && (
+              <div className="absolute top-full left-0 right-0 pt-1 z-50">
+                <div className="bg-[var(--bg-panel)] border border-[var(--line)] rounded-md shadow-[0_4px_20px_rgba(0,0,0,0.4)] overflow-hidden py-1 max-h-[40vh] overflow-y-auto">
+                  {sheets.map((s) => {
+                  if (s.key.startsWith("divider")) {
+                    return (
+                      <div key={s.key} className="px-2 py-1 text-center text-[var(--muted)] opacity-30 select-none pointer-events-none text-xs">
+                        ──────────
+                      </div>
+                    );
+                  }
+                  const isSelected = s.key === selectedSheet;
                   return (
-                    <div key={s.key} className="px-2 py-1 text-center text-[var(--muted)] opacity-30 select-none pointer-events-none text-xs">
-                      ──────────
-                    </div>
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSheet(s.key);
+                        setIsDropdownOpen(false);
+                        try { localStorage.setItem(storageKey, s.key); } catch(e) {}
+                      }}
+                      className={`w-full cursor-pointer px-2 py-1.5 text-sm text-center transition-colors rounded-md hover:text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] ${
+                        isSelected ? "text-[var(--primary)] font-semibold" : "text-[var(--fg)]"
+                      }`}
+                    >
+                      {s.name}
+                    </button>
                   );
-                }
-                const isSelected = s.key === selectedSheet;
-                return (
-                  <button
-                    key={s.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSheet(s.key);
-                      setIsDropdownOpen(false);
-                      try { localStorage.setItem(storageKey, s.key); } catch(e) {}
-                    }}
-                    className={`w-full cursor-pointer px-2 py-1.5 text-sm text-center transition-colors rounded-md hover:text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] ${
-                      isSelected ? "text-[var(--primary)] font-semibold" : "text-[var(--fg)]"
-                    }`}
-                  >
-                    {s.name}
-                  </button>
-                );
-              })}
+                })}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        ) : null}
       </div>
       
       <nav ref={navRef} className="flex-1 overflow-y-auto pr-2 space-y-4 mt-2 pb-4 scroll-smooth">

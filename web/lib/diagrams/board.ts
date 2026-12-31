@@ -22,15 +22,17 @@ export type Board = {
   problems: string[];
 };
 
-type Tone = "white" | "blue" | "green" | "yellow" | "purple" | "red";
+export type Tone = "white" | "blue" | "green" | "yellow" | "purple" | "red";
 type Node = {
   id: string; col: number; row: number; tone: Tone; title: string[]; lines: string[];
-  x: number; y: number; h: number; shape: Shape; icon?: Icon;
+  x: number; y: number; w: number; h: number; shape: Shape; icon?: Icon;
 };
+/** What the router needs to know about a box. */
+export type Box = Pick<Node, "x" | "y" | "w" | "h" | "shape">;
 type Edge = { from: Node; to: Node; kind: "->" | "..>" | "!>"; label: string };
 type Group = { tone: string; label: string; members: Node[] };
-type Point = [number, number];
-type Rect = { x: number; y: number; w: number; h: number };
+export type Point = [number, number];
+export type Rect = { x: number; y: number; w: number; h: number };
 
 // Gaps between boxes: 100 across, 110 down. Boxes grow taller, not wider, as their text wraps.
 const CELL_W = 340;
@@ -45,7 +47,7 @@ const SIDE = 25;
 const STEP = 10;
 const PANEL_W = 440;
 
-const FILL: Record<Tone, string> = {
+export const FILL: Record<Tone, string> = {
   white: "#ffffff",
   blue: "#d0ebff",
   green: "#d3f9d8",
@@ -53,14 +55,14 @@ const FILL: Record<Tone, string> = {
   purple: "#e5dbff",
   red: "#ffe3e3",
 };
-const GROUP: Record<string, { fill: string; stroke: string; text: string }> = {
+export const GROUP: Record<string, { fill: string; stroke: string; text: string }> = {
   green: { fill: "#ebfbee", stroke: "#2f9e44", text: "#2b8a3e" },
   blue: { fill: "#e7f5ff", stroke: "#1971c2", text: "#1864ab" },
   purple: { fill: "#f3f0ff", stroke: "#7048e8", text: "#5f3dc4" },
   grey: { fill: "#f8f9fa", stroke: "#868e96", text: "#495057" },
 };
 
-const esc = (value: string) =>
+export const esc = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 function parse(source: string, problems: string[]) {
@@ -96,7 +98,7 @@ function parse(source: string, problems: string[]) {
         id, col, row, tone,
         title: wrapText(name, TITLE.chars),
         lines: lines.flatMap((text) => wrapText(text, LINE.chars)),
-        x: SIDE * 2 + col * CELL_W, y: 0, h: BOX_H, ...look,
+        x: SIDE * 2 + col * CELL_W, y: 0, w: BOX_W, h: BOX_H, ...look,
       });
     } else if ((m = line.match(/^(\w+)\s*(->|\.\.>|!>)\s*(\w+)\s*(?::\s*(.+))?$/))) {
       edgeLines.push({ from: m[1], to: m[3], kind: m[2] as Edge["kind"], label: m[4]?.trim() ?? "" });
@@ -164,20 +166,21 @@ const DIRS: Point[] = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // right, down, left, 
 
 type Port = { point: Point; outer: Point; dir: number; cost: number; key: string };
 
-function ports(node: Node): Port[] {
-  const cx = node.x + BOX_W / 2;
+function ports(node: Box): Port[] {
+  const cx = node.x + node.w / 2;
   const cy = node.y + node.h / 2;
   const list: [number, number, number, number][] = [];
-  for (const offset of [0, -60, 60]) {
+  // Small boxes, such as start and end dots, only have room for the middle port.
+  for (const offset of [0, -60, 60].filter((o) => !o || Math.abs(o) < node.w / 2 - 20)) {
     list.push([cx + offset, node.y + node.h, 1, offset]);
     list.push([cx + offset, node.y, 3, offset]);
   }
-  for (const offset of [0, -30, 30]) {
-    list.push([node.x + BOX_W, cy + offset, 0, offset]);
+  for (const offset of [0, -30, 30].filter((o) => !o || Math.abs(o) < node.h / 2 - 10)) {
+    list.push([node.x + node.w, cy + offset, 0, offset]);
     list.push([node.x, cy + offset, 2, offset]);
   }
   return list.map(([x, y, dir, offset]) => {
-    const inset = outlineInset(node.shape, dir, offset, BOX_W, node.h);
+    const inset = outlineInset(node.shape, dir, offset, node.w, node.h);
     return {
     point: [x - DIRS[dir][0] * inset, y - DIRS[dir][1] * inset] as Point,
     outer: [x + DIRS[dir][0] * 20, y + DIRS[dir][1] * 20] as Point,
@@ -222,13 +225,13 @@ class Heap {
   }
 }
 
-function router(width: number, height: number, nodes: Node[], frames: Rect[]) {
+export function router(width: number, height: number, nodes: Box[], frames: Rect[]) {
   const cols = Math.ceil(width / STEP) + 1;
   const rows = Math.ceil(height / STEP) + 1;
   const blocked = new Uint8Array(cols * rows);
   for (const n of nodes) {
     for (let y = Math.ceil((n.y - 14) / STEP); y <= Math.floor((n.y + n.h + 14) / STEP); y++) {
-      for (let x = Math.ceil((n.x - 14) / STEP); x <= Math.floor((n.x + BOX_W + 14) / STEP); x++) {
+      for (let x = Math.ceil((n.x - 14) / STEP); x <= Math.floor((n.x + n.w + 14) / STEP); x++) {
         if (x >= 0 && y >= 0 && x < cols && y < rows) blocked[y * cols + x] = 1;
       }
     }
@@ -256,7 +259,7 @@ function router(width: number, height: number, nodes: Node[], frames: Rect[]) {
   const usedPorts = new Set<string>();
   const cellOf = ([x, y]: Point) => Math.round(y / STEP) * cols + Math.round(x / STEP);
 
-  return (from: Node, to: Node): Point[] | null => {
+  return (from: Box, to: Box): Point[] | null => {
     const best = new Float64Array(cols * rows * 4).fill(Infinity);
     const prev = new Int32Array(cols * rows * 4).fill(-1);
     const origin = new Map<number, Port>();
@@ -351,9 +354,10 @@ function router(width: number, height: number, nodes: Node[], frames: Rect[]) {
 
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-function placeLabel(path: Point[], label: string, obstacles: Rect[], width: number): { rect: Rect; clear: boolean } {
-  const w = label.length * 9.4 + 14;
-  const h = 28;
+export function placeLabel(path: Point[], label: string | string[], obstacles: Rect[], width: number): { rect: Rect; clear: boolean } {
+  const lines = [label].flat();
+  const w = Math.max(...lines.map((line) => line.length)) * 9.4 + 14;
+  const h = 6 + lines.length * 22;
   const segments = path.slice(1).map((end, i) => ({ start: path[i], end }));
   const length = (s: { start: Point; end: Point }) => Math.abs(s.end[0] - s.start[0]) + Math.abs(s.end[1] - s.start[1]);
   segments.sort((a, b) => length(b) - length(a));
@@ -379,7 +383,7 @@ function placeLabel(path: Point[], label: string, obstacles: Rect[], width: numb
 
 /* ── Rendering ─────────────────────────────────────────────────── */
 
-function wrapText(text: string, max: number): string[] {
+export function wrapText(text: string, max: number): string[] {
   return wrap(text, max).map((line) => line.trim());
 }
 

@@ -31,7 +31,9 @@ function generateReadme() {
   content += `- [System Design Top 25 Architecture Problems](${DOMAIN}/system-design/sheets/arch25)\n`;
   content += `- [System Design Top 50 Architecture Problems](${DOMAIN}/system-design/sheets/arch50)\n`;
   content += `- [Machine Coding Top 30 Problems](${DOMAIN}/machine-coding/sheets/maco30)\n`;
-  content += `- [Machine Coding Top 60 Problems](${DOMAIN}/machine-coding/sheets/maco60)\n\n`;
+  content += `- [Machine Coding Top 60 Problems](${DOMAIN}/machine-coding/sheets/maco60)\n`;
+  content += `- [AI Infrastructure & LLM Systems Study Sheet](${DOMAIN}/ai-infra)\n`;
+  content += `- [Applied AI & Agent Engineering Study Sheet](${DOMAIN}/applied-ai)\n\n`;
 
   // 3. Core Concepts
   content += `## 🧠 System Design Core Concepts\n`;

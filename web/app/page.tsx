@@ -3,6 +3,9 @@ import Link from "@/components/link";
 import { SiteShell } from "@/components/site-shell";
 import { StructuredData } from "@/components/structured-data";
 import { getAllCoreConcepts, getAllProblems, getAllSheets } from "@/lib/content";
+import { TrackIcon } from "@/components/track-icon";
+import { getTrackTopics } from "@/lib/track-content";
+import { TRACK_SERIES_NAME, TRACKS } from "@/lib/tracks";
 import { getAllMachineCodingDesignPatterns, getAllMachineCodingProblems, getAllMachineCodingSheets, getMachineCodingSheetItems } from "@/lib/machine-coding-content";
 
 const TOP_HLD_SEO_SLUGS = [
@@ -21,9 +24,10 @@ const TOP_HLD_SEO_SLUGS = [
 ] as const;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "https://thedesignround.com" },
   title: "The Design Round – System Design & Machine Coding Interview Prep",
   description:
-    "Structured interview prep for system design and machine coding rounds. Curated sheets — Arch 25, Arch 50, Arch 75, Arch All, MaCo 30, Design Patterns, Core Concepts — built for senior engineering interviews.",
+    "Structured interview prep for system design and machine coding rounds. Curated sheets — Arch 25, Arch 50, Arch 75, Arch All, MaCo 30, Design Patterns, Core Concepts — built for senior engineering interviews, plus study tracks for AI infrastructure and agent engineering.",
   keywords: [
     "system design interview prep",
     "machine coding interview",
@@ -33,6 +37,8 @@ export const metadata: Metadata = {
     "architecture interview questions",
     "hld interview preparation",
     "lld interview preparation",
+    "llm systems roadmap",
+    "ai agent engineering roadmap",
   ],
 };
 
@@ -49,6 +55,16 @@ export default function HomePage() {
     (p): p is NonNullable<typeof p> => Boolean(p)
   );
   const topLldProblems = getMachineCodingSheetItems("maco30").slice(0, 12);
+  const trackSections = TRACKS.map((track) => {
+    const topics = getTrackTopics(track.key);
+    return {
+      ...track,
+      topicCount: topics.length,
+      chapterCount: new Set(topics.map((topic) => topic.chapter)).size,
+      starters: topics.filter((topic) => topic.hasNotes).slice(0, 3),
+    };
+  });
+  const totalTrackTopics = trackSections.reduce((sum, track) => sum + track.topicCount, 0);
 
   const websiteSchema = {
     "@context": "https://schema.org",
@@ -170,6 +186,11 @@ export default function HomePage() {
                 <Link prefetch={false} href="/machine-coding/sheets/maco30" className="home-cta home-cta-secondary">
                   Machine Coding
                 </Link>
+                {TRACKS.map((track) => (
+                  <Link key={track.key} prefetch={false} href={track.href} className="home-cta home-cta-secondary">
+                    {track.name}
+                  </Link>
+                ))}
               </div>
             </div>
 
@@ -190,6 +211,10 @@ export default function HomePage() {
               <div className="flex flex-col items-center gap-1">
                 <span className="text-3xl font-mono tracking-tight text-[var(--fg)]">{totalPatterns}</span>
                 <span className="text-xs font-medium uppercase tracking-widest text-[color-mix(in_srgb,var(--fg),transparent_40%)]">Patterns</span>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <span className="text-3xl font-mono tracking-tight text-[var(--fg)]">{totalTrackTopics}</span>
+                <span className="text-xs font-medium uppercase tracking-widest text-[color-mix(in_srgb,var(--fg),transparent_40%)]">AI Topics</span>
               </div>
             </div>
           </section>
@@ -307,13 +332,13 @@ export default function HomePage() {
                       <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
                       </div>
-                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Design Primitives</h3>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Core Concepts</h3>
                     </div>
                     <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
-                      The mechanisms and correctness boundaries behind our design playbooks, explained with concrete engineering examples.
+                      Concepts, patterns and technologies behind every design, each linked to problems that use it.
                     </p>
                     <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
-                      Explore Primitives <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                      Explore Core Concepts <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
                     </div>
                   </div>
                 </Link>
@@ -453,6 +478,65 @@ export default function HomePage() {
                       <span aria-hidden="true" className="text-[var(--muted)] shrink-0">→</span>
                     </Link>
                   ))}
+                </div>
+              </div>
+            </div>
+
+            {/* AI Stack Section */}
+            <div className="flex flex-col gap-5 w-full bg-[color-mix(in_srgb,var(--line),transparent_70%)] rounded-2xl p-6 sm:p-10 lg:p-12 border border-[var(--line)]">
+              <div className="mb-2">
+                <h2 className="text-2xl sm:text-3xl font-bold flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center shadow-sm">
+                    <TrackIcon track="ai-infra" size={20} />
+                  </div>
+                  {TRACK_SERIES_NAME}
+                </h2>
+                <p className="text-sm sm:text-base text-[var(--muted)] mt-2 font-medium max-w-xl">
+                  An implementation-first roadmap for learning, building and publishing production AI systems.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {trackSections.map((track) => (
+                  <Link key={track.key} prefetch={false} href={track.href} className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                    <div className="p-5 sm:p-6 flex flex-col h-full">
+                      <div className="flex items-center gap-3 mb-3">
+                        <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center shrink-0">
+                          <TrackIcon track={track.key} size={18} />
+                        </div>
+                        <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">{track.title}</h3>
+                      </div>
+                      <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
+                        {track.description}
+                      </p>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)] mb-3">
+                        {track.chapterCount} chapters · {track.topicCount} topics
+                      </p>
+                      <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
+                        Start studying <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+
+              <div className="mt-2 pt-5 border-t border-[var(--line)]">
+                <h3 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted)] mb-3">Start here</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {trackSections.flatMap((track) =>
+                    track.starters.map((topic) => (
+                      <Link
+                        key={`${track.key}-${topic.slug}`}
+                        prefetch={false}
+                        href={`${track.href}/${topic.slug}`}
+                        title={topic.title}
+                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] text-sm font-medium text-[var(--fg)] hover:text-[var(--primary)] transition-colors"
+                      >
+                        <span className="truncate">{topic.title}</span>
+                        <span aria-hidden="true" className="text-[var(--muted)] shrink-0">→</span>
+                      </Link>
+                    )),
+                  )}
                 </div>
               </div>
             </div>

@@ -25,6 +25,8 @@ interface ContentMetaHeaderProps {
   authorLinkedIn?: string;
   slug?: string;
   domain?: string;
+  /** Leave out the formula-derived rating and view count. */
+  hidePopularity?: boolean;
 }
 
 export function ContentMetaHeader({
@@ -34,12 +36,15 @@ export function ContentMetaHeader({
   authorLinkedIn = AUTHOR_LINKEDIN,
   slug,
   domain,
+  hidePopularity = false,
 }: ContentMetaHeaderProps) {
   if (!creationDate && !readTime && !author) return null;
 
   // Use a fallback hash if no slug is provided (e.g. from the date or random)
   const identifier = slug || (creationDate || "") + (readTime || 0).toString();
-  const { views, rating } = getArticlePopularityMetrics(identifier, readTime, domain);
+  const popularity = hidePopularity ? null : getArticlePopularityMetrics(identifier, readTime, domain);
+  const views = popularity?.views;
+  const rating = popularity?.rating;
 
   return (
     <div
@@ -82,7 +87,8 @@ export function ContentMetaHeader({
         </>
       )}
 
-      {/* Rating Segment */}
+      {/* Rating and views */}
+      {popularity && (
       <>
         <span className="content-meta-header-dot" aria-hidden="true">
           •
@@ -99,10 +105,7 @@ export function ContentMetaHeader({
           </svg>
           <span>{rating}</span>
         </span>
-      </>
 
-      {/* Views Segment */}
-      <>
         <span className="content-meta-header-dot" aria-hidden="true">
           •
         </span>
@@ -122,12 +125,15 @@ export function ContentMetaHeader({
           <span>{views} views</span>
         </span>
       </>
+      )}
 
       {readTime && (
         <>
-          <span className="content-meta-header-dot" aria-hidden="true">
-            •
-          </span>
+          {(popularity || creationDate) && (
+            <span className="content-meta-header-dot" aria-hidden="true">
+              •
+            </span>
+          )}
           <span className="content-meta-header-segment">
             <svg
               xmlns="http://www.w3.org/2000/svg"

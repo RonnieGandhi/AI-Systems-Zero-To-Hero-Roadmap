@@ -5,6 +5,7 @@ import { BoardFigure } from "./board-figure";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { renderBoard, type BoardPanel } from "@/lib/diagrams/board";
 import { BoardFrame } from "./board-frame";
+import { renderMermaid } from "@/lib/diagrams/mermaid";
 import { highlight } from "@/lib/articles/highlight";
 import { ApiList, ColumnList, parseApi, parseColumns } from "@/lib/articles/blocks";
 
@@ -27,7 +28,7 @@ const buildComponents = (panels: BoardPanel[]): Components => ({
       </a>
     ),
   img: ({ src, alt, title }) => <BoardFigure src={String(src)} fullSrc={title || undefined} alt={alt ?? ""} />,
-  // ```board is a laid-out whiteboard, box-drawing text becomes SVG, and everything else is coloured code.
+  // ```board and ```mermaid become whiteboards, box-drawing text becomes SVG, and everything else is coloured code.
   pre: ({ children, node }) => {
     const code = node?.children[0];
     const text = code?.type === "element" ? code.children[0] : undefined;
@@ -38,6 +39,14 @@ const buildComponents = (panels: BoardPanel[]): Components => ({
       return (
         <BoardFrame focus={board.focus} full={board.full} label="Design whiteboard">
           <span dangerouslySetInnerHTML={{ __html: board.svg }} />
+        </BoardFrame>
+      );
+    }
+    if (language === "mermaid") {
+      const diagram = renderMermaid(text.value);
+      return (
+        <BoardFrame focus={diagram.viewBox} full={diagram.viewBox} label="Diagram" hint="Open full screen">
+          <span dangerouslySetInnerHTML={{ __html: diagram.svg }} />
         </BoardFrame>
       );
     }

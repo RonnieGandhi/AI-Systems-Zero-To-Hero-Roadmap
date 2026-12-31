@@ -13682,7 +13682,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Machine Coding",
-    "href": "/machine-coding",
+    "href": "/machine-coding/sheets/maco30",
     "wordBoundary": true,
     "priority": 7
   },
@@ -24169,7 +24169,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Machine Coding",
-    "href": "/machine-coding",
+    "href": "/machine-coding/sheets/maco30",
     "wordBoundary": true,
     "priority": 7
   },

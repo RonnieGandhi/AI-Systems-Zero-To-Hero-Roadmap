@@ -3,9 +3,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /** Shows the design drawing inline and the whole board, with its side panels, full screen. */
-export function BoardFrame({ children, focus, full, label }: { children: ReactNode; focus: string; full: string; label: string }) {
+export function BoardFrame({
+  children,
+  focus,
+  full,
+  label,
+  hint = "Open the full board",
+}: { children: ReactNode; focus: string; full: string; label: string; hint?: string }) {
   // Cap the inline size so a narrow board does not blow its text up past the body type.
   const widest = Math.round(Number(focus.split(" ")[2]) * 0.66);
+  // A very wide one scrolls sideways before its text gets too small to read.
+  const narrowest = Math.round(Number(focus.split(" ")[2]) * 0.5);
   const canvas = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -43,7 +51,7 @@ export function BoardFrame({ children, focus, full, label }: { children: ReactNo
         <span
           ref={canvas}
           className="board-canvas"
-          style={open ? { width: `${zoom * 100}%` } : ({ "--board-max": `${widest}px` } as React.CSSProperties)}
+          style={open ? { width: `${zoom * 100}%` } : ({ "--board-max": `${widest}px`, "--board-min": `${narrowest}px` } as React.CSSProperties)}
           onClick={() => {
             if (open) return;
             setZoom(1);
@@ -62,7 +70,7 @@ export function BoardFrame({ children, focus, full, label }: { children: ReactNo
             setOpen(true);
           }}
         >
-          Open the full board
+          {hint}
         </button>
       )}
     </figure>

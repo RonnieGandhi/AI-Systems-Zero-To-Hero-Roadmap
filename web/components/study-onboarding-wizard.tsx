@@ -12,6 +12,7 @@ import {
   type StudyTimeline,
 } from "@/lib/learning-path";
 import { INTERVIEW_ROUNDS, type InterviewRound } from "@/lib/constants";
+import { getTrack, isTrackKey } from "@/lib/tracks";
 import { usePathname } from "next/navigation";
 
 type Step = "welcome" | "rounds" | "timeline" | "plan" | "done";
@@ -55,6 +56,8 @@ export function StudyOnboardingWizard() {
 
   const hldPlan = getLearningPathPlan(timeline);
   const mcPlan = getMachineCodingPathPlan(timeline);
+  const selectedTracks = selectedRounds.filter(isTrackKey).map(getTrack);
+  const soloTrack = selectedRounds.length === 1 ? selectedTracks[0] : undefined;
 
   const finish = (navigate: boolean) => {
     writeStudyOnboarding({
@@ -67,7 +70,9 @@ export function StudyOnboardingWizard() {
     window.dispatchEvent(new CustomEvent("tdr-study-onboarding-change"));
     setOpen(false);
     if (navigate) {
-      if (selectedRounds.length === 1 && selectedRounds[0] === "machine-coding") {
+      if (soloTrack) {
+        router.push(soloTrack.href);
+      } else if (selectedRounds.length === 1 && selectedRounds[0] === "machine-coding") {
         router.push(mcPlan.primaryHref);
       } else if (selectedRounds.length === 1 && selectedRounds[0] === "system-design") {
         router.push(hldPlan.primaryHref);
@@ -99,7 +104,7 @@ export function StudyOnboardingWizard() {
               Let&apos;s build your prep plan
             </h2>
             <p className="text-sm text-[var(--muted)] leading-relaxed">
-              The Design Round covers hundreds of problems across System Design and Machine Coding. A curated path beats reading at random — we&apos;ll recommend a starting sheet and links based on how much time you have.
+              The Design Round covers hundreds of problems across System Design and Machine Coding, plus study tracks on the AI stack. A curated path beats reading at random — we&apos;ll recommend a starting sheet and links based on how much time you have.
             </p>
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
               <button
@@ -224,7 +229,19 @@ export function StudyOnboardingWizard() {
                       <p className="text-xs text-[var(--muted)]">{mcPlan.summary}</p>
                     </div>
                   )}
+                  {selectedTracks.map((track) => (
+                    <div key={track.key} className="p-3 rounded-lg border border-line bg-panel stack-sm">
+                      <span className="font-semibold text-[var(--primary)] text-sm">{track.title}</span>
+                      <p className="text-xs text-[var(--muted)]">{track.description}</p>
+                    </div>
+                  ))}
                 </div>
+              </>
+            ) : soloTrack ? (
+              <>
+                <h2 className="text-xl font-bold">{soloTrack.title}</h2>
+                <p className="text-sm text-[var(--muted)]">{soloTrack.description}</p>
+                <p className="text-sm text-[var(--muted)]">{soloTrack.completionStandard}</p>
               </>
             ) : (
               <>
@@ -241,7 +258,7 @@ export function StudyOnboardingWizard() {
                   ))}
                 </ol>
                 <p className="text-xs text-[var(--muted)]">
-                  Tip: do a first pass of each article in about 20 minutes, covering Setup, then Diagram, then Capacity, then Probes. Details are in <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>.
+                  Tip: do a first pass of each article in about 20 minutes, covering requirements, the whiteboard, capacity and then the deep dives. Details are in <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>.
                 </p>
               </>
             )}
@@ -255,7 +272,7 @@ export function StudyOnboardingWizard() {
             </button>
             <div className="flex flex-col sm:flex-row gap-3">
               <button type="button" className="home-cta home-cta-primary flex-1 justify-center cursor-pointer" onClick={() => finish(true)}>
-                {selectedRounds.length > 1 ? "Open Prep Plan Hub" : `Start ${(selectedRounds[0] === "machine-coding" ? mcPlan.primarySheet : hldPlan.primarySheet).replace("arch", "Arch ").replace("maco", "MaCo ")}`}
+                {selectedRounds.length > 1 ? "Open Prep Plan Hub" : soloTrack ? `Open ${soloTrack.name} sheet` : `Start ${(selectedRounds[0] === "machine-coding" ? mcPlan.primarySheet : hldPlan.primarySheet).replace("arch", "Arch ").replace("maco", "MaCo ")}`}
               </button>
               <button type="button" className="home-cta home-cta-secondary flex-1 justify-center cursor-pointer" onClick={() => setStep("done")}>
                 Save plan

@@ -1,3 +1,4 @@
+import { SHARE_IMAGE } from "@/lib/article-seo";
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Source_Serif_4, Sora } from "next/font/google";
 import Script from "next/script";
@@ -32,7 +33,7 @@ export const metadata: Metadata = {
     template: "%s | The Design Round",
   },
   description:
-    "The Design Round (TDR) is a structured interview prep platform for system design and machine coding rounds. Practice with Arch30, Arch70, MaCo30, and more curated problem sheets.",
+    "The Design Round (TDR) is a structured interview prep platform for system design and machine coding rounds. Practice with Arch30, Arch70, MaCo30, and more curated problem sheets, or study AI infrastructure and agent engineering in depth.",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
@@ -47,14 +48,13 @@ export const metadata: Metadata = {
     siteName: "The Design Round",
     locale: "en_US",
     type: "website",
+    images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
     title: "The Design Round – System Design & Machine Coding Prep",
     description: "Structured interview prep platform for system design and machine coding rounds.",
-  },
-  alternates: {
-    canonical: "https://thedesignround.com",
+    images: [SHARE_IMAGE.url],
   },
 };
 

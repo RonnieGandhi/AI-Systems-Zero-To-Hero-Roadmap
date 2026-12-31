@@ -3,35 +3,32 @@
 import { useState } from "react";
 import { useLocalStorageMap, saveMap, emitLocalStorageUpdate, type StringMap, type BooleanMap } from "@/components/explorer/local-state";
 import { NoteModal } from "@/components/explorer/modals";
+import { isTrackKey, type TrackKey } from "@/lib/tracks";
 
 interface ArticleNotesButtonProps {
   id: string;
-  round: "system-design" | "machine-coding";
+  round: "system-design" | "machine-coding" | TrackKey;
   contentType?: "hld-problem" | "core-concept" | "machine-coding-problem" | "design-pattern";
 }
 
 export function ArticleNotesButton({ id, round, contentType }: ArticleNotesButtonProps) {
   const [isNotesOpen, setIsNotesOpen] = useState(false);
 
-  const notesKey = contentType === "core-concept"
-    ? "hld-core-notes"
+  const storagePrefix = contentType === "core-concept"
+    ? "hld-core"
     : contentType === "design-pattern"
-    ? "machine-coding-patterns-notes"
+    ? "machine-coding-patterns"
+    : isTrackKey(round)
+    ? round
     : round === "system-design"
-    ? "hld-notes"
-    : "machine-coding-problems-notes";
+    ? "hld"
+    : "machine-coding-problems";
 
+  const notesKey = `${storagePrefix}-notes`;
   const notesMap = useLocalStorageMap<StringMap>(notesKey);
   const currentNote = notesMap[id] || "";
 
-  const starredKey = contentType === "core-concept"
-    ? "hld-core-starred"
-    : contentType === "design-pattern"
-    ? "machine-coding-patterns-starred"
-    : round === "system-design"
-    ? "hld-starred"
-    : "machine-coding-problems-starred";
-
+  const starredKey = `${storagePrefix}-starred`;
   const starredMap = useLocalStorageMap<BooleanMap>(starredKey);
   const isStarred = !!starredMap[id];
 
@@ -80,9 +77,13 @@ export function ArticleNotesButton({ id, round, contentType }: ArticleNotesButto
 
       {isNotesOpen && (
         <NoteModal
-          title="Problem Notes"
+          title={isTrackKey(round) ? "Topic Notes" : "Problem Notes"}
           value={currentNote}
-          placeholder="Jot down key takeaways, patterns, or ideas for this problem..."
+          placeholder={
+            isTrackKey(round)
+              ? "Add your implementation notes, experiments, benchmarks and references..."
+              : "Jot down key takeaways, patterns, or ideas for this problem..."
+          }
           onChange={handleNotesChange}
           onClose={() => setIsNotesOpen(false)}
         />

@@ -1,16 +1,4 @@
-import React from 'react';
-import Script from 'next/script';
-
-type StructuredDataProps = {
-  data: Record<string, any>;
-};
-
-export function StructuredData({ data }: StructuredDataProps) {
-  return (
-    <Script
-      id="structured-data-ld-json"
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }}
-    />
-  );
+/** A plain script, so the data is in the server HTML that crawlers read. */
+export function StructuredData({ data }: { data: Record<string, unknown> }) {
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />;
 }

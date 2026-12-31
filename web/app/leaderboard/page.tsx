@@ -31,12 +31,14 @@ function toLeaderboardUser(user: {
       badge: stats.badge,
       sysDesignSolved: stats.sysDesignSolved,
       mcSolved: stats.mcSolved,
+      aiSolved: stats.aiInfraSolved + stats.appliedAiSolved,
     },
   };
 }
 
 export const metadata: Metadata = {
   title: "Leaderboard | The Design Round",
+  alternates: { canonical: "https://thedesignround.com/leaderboard" },
   description: "See the top engineers on The Design Round and track your progress.",
 };
 

@@ -1,3 +1,4 @@
+import { SHARE_IMAGE } from "@/lib/article-seo";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SiteShell } from "@/components/site-shell";
@@ -5,6 +6,8 @@ import { StructuredData } from "@/components/structured-data";
 import { PrepPlanHub } from "@/components/prep-plan-hub";
 import { getAllCoreConcepts, getAllProblems, getAllSheets } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingSheets, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
+import { getTrackTopics } from "@/lib/track-content";
+import { TRACKS } from "@/lib/tracks";
 
 export const metadata: Metadata = {
   title: "Prep Plan – Interview Learning Paths",
@@ -27,6 +30,7 @@ export const metadata: Metadata = {
     siteName: "The Design Round",
     locale: "en_US",
     type: "website",
+    images: [SHARE_IMAGE],
   },
 };
 
@@ -51,6 +55,16 @@ export default function PrepPlanPage() {
   const macoProblems = getAllMachineCodingProblems();
   const macoPatterns = getAllMachineCodingDesignPatterns();
   const macoSheets = getAllMachineCodingSheets();
+  const trackPlans = TRACKS.map((track) => {
+    const topics = getTrackTopics(track.key);
+    return {
+      key: track.key,
+      chapters: [...new Set(topics.map((topic) => topic.chapter))].map((number) => {
+        const inChapter = topics.filter((topic) => topic.chapter === number);
+        return { number, title: inChapter[0].chapterTitle, slugs: inChapter.map((topic) => topic.slug) };
+      }),
+    };
+  });
 
   const collectionSchema = {
     "@context": "https://schema.org",
@@ -73,7 +87,17 @@ export default function PrepPlanPage() {
     <SiteShell showSectionSwitcher={false}>
       <StructuredData data={collectionSchema} />
       <StructuredData data={breadcrumbSchema} />
-      <Suspense fallback={<div className="p-8 text-muted text-sm">Loading prep plan…</div>}>
+      <Suspense
+        fallback={
+          <header className="sheet-hero stack-sm" style={{ marginTop: "1.5rem" }}>
+            <p className="eyebrow">Interview Prep</p>
+            <h1 className="sheet-title">Your prep plan</h1>
+            <p className="lead sheet-subtitle">
+              A study order for system design, machine coding and AI systems interviews, matched to your timeline.
+            </p>
+          </header>
+        }
+      >
         <PrepPlanHub
           conceptCount={concepts.length}
           problemCount={problems.length}
@@ -87,6 +111,7 @@ export default function PrepPlanPage() {
             description: s.description,
             itemIds: s.itemIds,
           }))}
+          trackPlans={trackPlans}
         />
       </Suspense>
     </SiteShell>

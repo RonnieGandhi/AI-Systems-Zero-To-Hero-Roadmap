@@ -17,9 +17,10 @@ type Props = {
   applications?: React.ReactNode;
   /** Server-rendered Markdown page. When present it replaces the TSX sections. */
   article?: { body: React.ReactNode; depth: DepthItem[] };
+  footer?: React.ReactNode;
 };
 
-export function TSXConceptContent({ content, applications, article }: Props) {
+export function TSXConceptContent({ content, applications, article, footer }: Props) {
   const sections = article ? [] : content.sections;
   return (
     <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
@@ -34,6 +35,7 @@ export function TSXConceptContent({ content, applications, article }: Props) {
         {article?.body}
         {article ? <DepthGroup items={article.depth} /> : null}
         {applications ? <CurriculumApplicationsBridge>{applications}</CurriculumApplicationsBridge> : null}
+        {footer}
         <div className="article-feedback mt-4 pt-4 border-t border-[var(--line)]">
           <h2 id="feedback" className="sr-only">
             <span className="prose-section-icon">💬</span>

@@ -17,6 +17,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { CircularProgressTracker } from "@/components/circular-progress-tracker";
 import { SearchModal } from "@/components/search-modal";
 import { StudyPathBanner } from "@/components/study-path-banner";
+import { TrackIcon } from "@/components/track-icon";
+import { getTrackFromPath, TRACK_SERIES_NAME, TRACKS } from "@/lib/tracks";
 
 const HLD_SHEETS: readonly SwitcherItem[] = [
   {
@@ -122,7 +124,9 @@ export function SiteShell({
 }: SiteShellProps) {
   const pathname = usePathname();
   const currentPath = pathname ?? "";
-  const isArticlePage = currentPath.includes("/problems/") || currentPath.includes("/core-concepts/") || currentPath.includes("/design-patterns/");
+  const activeTrack = getTrackFromPath(currentPath);
+  const isTrackSheetPage = activeTrack?.href === currentPath;
+  const isArticlePage = currentPath.includes("/problems/") || currentPath.includes("/core-concepts/") || currentPath.includes("/design-patterns/") || (Boolean(activeTrack) && !isTrackSheetPage);
   const isReadingPage = isArticlePage || /\/system-design\/(technologies|playbooks)\//.test(currentPath);
 
   const [mounted, setMounted] = useState(false);
@@ -421,6 +425,20 @@ export function SiteShell({
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></svg>
             Machine Coding (LLD)
           </Link>
+          {TRACKS.map((track) => (
+            <Link
+              key={track.key}
+              prefetch={false}
+              href={track.href}
+              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${activeTrack?.key === track.key
+                ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+                }`}
+            >
+              <TrackIcon track={track.key} />
+              {track.name}
+            </Link>
+          ))}
 
           <div className="px-3 py-2 mt-1 rounded-lg text-sm font-medium text-[var(--text-muted)] cursor-not-allowed flex items-center justify-between border border-transparent">
             <div className="flex items-center gap-2">
@@ -556,6 +574,20 @@ export function SiteShell({
                     </div>
                     Machine Coding (LLD)
                   </Link>
+                  {TRACKS.map((track) => (
+                    <Link
+                      key={track.key}
+                      prefetch={false}
+                      href={track.href}
+                      onClick={() => setIsNavDropdownOpen(false)}
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
+                    >
+                      <div className="bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] p-1.5 rounded-md">
+                        <TrackIcon track={track.key} />
+                      </div>
+                      {track.name}
+                    </Link>
+                  ))}
                   <div className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-[color-mix(in_srgb,var(--fg),transparent_60%)] cursor-not-allowed">
                     <div className="bg-[color-mix(in_srgb,var(--line),transparent_50%)] p-1.5 rounded-md">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
@@ -609,6 +641,19 @@ export function SiteShell({
                       className="flex flex-col px-3 py-2 rounded-lg text-sm transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
                     >
                       <span className="font-medium">{sheet.label}</span>
+                    </Link>
+                  ))}
+
+                  <div className="px-3 pt-3 pb-1 text-[10px] uppercase font-bold text-[var(--muted)] tracking-wider border-t border-[var(--line)] mt-1">{TRACK_SERIES_NAME}</div>
+                  {TRACKS.map((track) => (
+                    <Link
+                      key={track.key}
+                      prefetch={false}
+                      href={track.href}
+                      onClick={() => setIsSheetsDropdownOpen(false)}
+                      className="flex flex-col px-3 py-2 rounded-lg text-sm transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
+                    >
+                      <span className="font-medium">{track.name}</span>
                     </Link>
                   ))}
                 </div>

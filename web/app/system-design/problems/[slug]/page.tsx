@@ -10,7 +10,9 @@ import { describeArticle } from "@/lib/articles/parse";
 import { ProblemSidebar } from "@/components/problem-sidebar";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
-import { StructuredData } from "@/components/structured-data";
+import { KeepReading } from "@/components/keep-reading";
+import { articleMetadata, ArticleSchema } from "@/lib/article-seo";
+import { neighbours, relatedByTags } from "@/lib/related";
 import { getAllProblems, getCoreConceptBySlug, getProblemBySlug } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
 import { generateSEOKeywords } from "@/lib/seo";
@@ -29,36 +31,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const problem = getProblemBySlug(slug);
   if (!problem) return {};
-  const pageTitle = `${problem.title} – System Design Walkthrough`;
   const article = getArticle(slug);
-  const pageDesc = article
-    ? describeArticle(article)
-    : `${problem.title}: a complete 45-minute system design answer with requirements, capacity, architecture, API contracts, data model, failures, and justified trade-offs.`;
-  const pageUrl = `https://thedesignround.com/system-design/problems/${slug}`;
-  const keywords = generateSEOKeywords(problem.title, "hld", [slug, ...(problem.tags || [])]);
-
-  return {
-    title: pageTitle,
-    description: pageDesc,
-    keywords,
-    alternates: {
-      canonical: pageUrl,
-    },
-    openGraph: {
-      title: pageTitle,
-      description: pageDesc,
-      url: pageUrl,
-      siteName: "The Design Round",
-      locale: "en_US",
-      type: "article",
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: pageTitle,
-      description: pageDesc,
-    },
-  };
+  return articleMetadata({
+    name: problem.title,
+    suffixes: [" – System Design Interview", " – System Design"],
+    description: article ? describeArticle(article) : problemDescription(problem.title),
+    path: `/system-design/problems/${slug}`,
+    keywords: generateSEOKeywords(problem.title, "hld", [slug, ...(problem.tags || [])]),
+  });
 }
+
+const problemDescription = (title: string) => `${title}: requirements, capacity, architecture, APIs, data model, failures and trade-offs for the interview.`;
 
 export default async function ProblemDetailPage({ params }: Props) {
   const { slug } = await params;
@@ -86,48 +69,19 @@ export default async function ProblemDetailPage({ params }: Props) {
 
   const allProblems = getAllProblems();
   const currentIndex = allProblems.findIndex((p) => p.slug === slug);
-  const prevProblem = currentIndex > 0 ? allProblems[currentIndex - 1] : null;
-  const nextProblem = currentIndex < allProblems.length - 1 ? allProblems[currentIndex + 1] : null;
-
-  const webpageSchema = {
-    "@context": "https://schema.org",
-    "@type": "WebPage",
-    "name": `${problem.title} – System Design Walkthrough`,
-    "url": `https://thedesignround.com/system-design/problems/${slug}`
-  };
-
-  const breadcrumbSchema = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [
-      {
-        "@type": "ListItem",
-        "position": 1,
-        "name": "Home",
-        "item": "https://thedesignround.com"
-      },
-      {
-        "@type": "ListItem",
-        "position": 2,
-        "name": "System Design",
-        "item": "https://thedesignround.com/system-design/sheets/arch25"
-      },
-      {
-        "@type": "ListItem",
-        "position": 3,
-        "name": problem.title,
-        "item": `https://thedesignround.com/system-design/problems/${slug}`
-      }
-    ]
-  };
+  const link = (p: (typeof allProblems)[number]) => ({ href: `/system-design/problems/${p.slug}`, title: p.title });
 
   return (
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="system-design" activeSlug={slug} />}>
-      <StructuredData data={webpageSchema} />
-      <StructuredData data={breadcrumbSchema} />
+      <ArticleSchema
+        headline={problem.title}
+        description={markdown ? describeArticle(markdown) : problemDescription(problem.title)}
+        path={`/system-design/problems/${slug}`}
+        trail={[["System Design", "/system-design/sheets/archAll"]]}
+      />
       <section className="stack-lg" >
         <div className="stack-sm">
-          <p className="eyebrow">System Design Problem</p>
+          <p className="eyebrow"><Link prefetch={false} href="/system-design/sheets/archAll">System Design Problem</Link></p>
           <h1 className="!mb-0">{problem.title}</h1>
           <div className="article-meta flex flex-wrap items-center gap-4 mt-3">
             <ContentMetaHeader
@@ -141,7 +95,7 @@ export default async function ProblemDetailPage({ params }: Props) {
           </div>
           <div className="chip-row" style={{ marginTop: "0.85rem" }}>
             {problem.sheets.map((sheet) => (
-              <Link prefetch={false} key={sheet} href={`/sheets/${sheet}`} className="chip">
+              <Link prefetch={false} key={sheet} href={`/system-design/sheets/${sheet}`} className="chip">
                 {sheet}
               </Link>
             ))}
@@ -169,6 +123,13 @@ export default async function ProblemDetailPage({ params }: Props) {
             // The replaced TSX article must not travel to the browser.
             content={article ? { slug: tsxContent.slug, sections: [], variantOf: tsxContent.variantOf } as unknown as typeof tsxContent : tsxContent}
             article={article}
+            footer={
+              <KeepReading
+                heading="Similar problems"
+                related={relatedByTags(allProblems, currentIndex, link)}
+                {...neighbours(allProblems, currentIndex, link)}
+              />
+            }
             graph={tsxGraph}
             relatedConcepts={(tsxContent.relatedConcepts ?? [])
               .map((conceptSlug) => {

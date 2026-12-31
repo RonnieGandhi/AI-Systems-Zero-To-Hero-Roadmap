@@ -90,6 +90,16 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: "/system-design",
+        destination: "/system-design/sheets/arch25",
+        permanent: true,
+      },
+      {
+        source: "/machine-coding",
+        destination: "/machine-coding/sheets/maco30",
+        permanent: true,
+      },
+      {
         source: "/system-design/technologies",
         destination: "/system-design/core-concepts",
         permanent: true,

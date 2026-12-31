@@ -6,6 +6,7 @@ import { getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content"
 
 export const metadata: Metadata = {
   title: "Design Patterns – Machine Coding",
+  alternates: { canonical: "https://thedesignround.com/machine-coding/design-patterns" },
   description:
     "Comprehensive design patterns reference for machine coding interviews. Covers SOLID principles, Creational, Structural, and Behavioral patterns with implementation notes.",
 };
@@ -32,7 +33,7 @@ export default function MachineCodingDesignPatternsPage() {
         "@type": "ListItem",
         "position": 2,
         "name": "Machine Coding",
-        "item": "https://thedesignround.com/machine-coding"
+        "item": "https://thedesignround.com/machine-coding/sheets/maco30"
       },
       {
         "@type": "ListItem",

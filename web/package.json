@@ -5,10 +5,12 @@
   "packageManager": "bun@1.2.17",
   "scripts": {
     "dev": "NODE_OPTIONS='--max-old-space-size=16384' next dev --turbo",
-    "build": "bun run validate:sheets && bun run generate:internal-links && bun run validate:senior-depth && bun run validate:content-structure && bun run validate:links && next build",
+    "build": "bun run validate:sheets && bun run generate:internal-links && bun run generate:tracks && bun run validate:senior-depth && bun run validate:content-structure && bun run validate:links && next build",
     "start": "next start",
     "lint": "eslint",
     "validate:sheets": "tsx scripts/validate-sheets.ts",
+    "generate:tracks": "tsx scripts/generate-tracks.ts",
+    "validate:track-modules": "tsx scripts/validate-track-modules.ts",
     "generate:senior-depth": "tsx scripts/generate-senior-depth.ts",
     "generate:internal-links": "tsx scripts/generate-internal-links.ts",
     "validate:content-structure": "tsx scripts/validate-content-structure.ts",
@@ -39,6 +41,7 @@
     "validate:articles": "bun scripts/validate-articles.ts"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
     "@monaco-editor/react": "^4.7.0",
     "@supabase/supabase-js": "^2.105.4",
     "@types/prismjs": "^1.26.6",

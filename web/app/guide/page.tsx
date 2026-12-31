@@ -5,6 +5,7 @@ import { GuideContent } from "./guide-content";
 
 export const metadata: Metadata = {
   title: "Study Guide – The Design Round",
+  alternates: { canonical: "https://thedesignround.com/guide" },
   description: "Strategy, Frameworks, and Core Concepts for System Design Interviews.",
   keywords: ["System Design Interview", "Machine Coding Interview", "Interview Strategy", "Software Engineering Prep", "FAANG Interview Guide", "LLD Framework", "HLD Framework"],
 };

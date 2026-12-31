@@ -6,7 +6,9 @@ import { ProblemSidebar } from "@/components/problem-sidebar";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
-import { StructuredData } from "@/components/structured-data";
+import { KeepReading } from "@/components/keep-reading";
+import { articleMetadata, ArticleSchema } from "@/lib/article-seo";
+import { neighbours, relatedByTags } from "@/lib/related";
 import {
   getAllMachineCodingProblems,
   getMachineCodingProblemBySlug,
@@ -26,33 +28,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = getMachineCodingProblemBySlug(slug);
   if (!item) return {};
-  const pageTitle = `${item.title} – LLD / Machine Coding Walkthrough`;
-  const pageDesc = item.summary || `${item.title} machine coding deep dive — Object-Oriented OOP design, class diagram, design pattern application, API interface, and clean runnable code implementation.`;
-  const pageUrl = `https://thedesignround.com/machine-coding/problems/${slug}`;
-  const keywords = generateSEOKeywords(item.title, "lld", [slug, ...(item.tags || [])]);
-
-  return {
-    title: pageTitle,
-    description: pageDesc,
-    keywords,
-    alternates: {
-      canonical: pageUrl,
-    },
-    openGraph: {
-      title: pageTitle,
-      description: pageDesc,
-      url: pageUrl,
-      siteName: "The Design Round",
-      locale: "en_US",
-      type: "article",
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: pageTitle,
-      description: pageDesc,
-    },
-  };
+  return articleMetadata({
+    name: item.title,
+    suffixes: [" – LLD and Machine Coding Interview", " – LLD Interview"],
+    description: lldDescription(item),
+    path: `/machine-coding/problems/${slug}`,
+    keywords: generateSEOKeywords(item.title, "lld", [slug, ...(item.tags || [])]),
+  });
 }
+
+const lldDescription = (item: { title: string; summary?: string }) =>
+  item.summary || `${item.title}: class design, patterns, APIs and runnable code for the machine coding round.`;
 
 export default async function MachineCodingProblemDetailPage({ params }: Props) {
   const { slug } = await params;
@@ -67,48 +53,19 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
 
   const allProblems = getAllMachineCodingProblems();
   const currentIndex = allProblems.findIndex((p) => p.slug === slug);
-  const prevProblem = currentIndex > 0 ? allProblems[currentIndex - 1] : null;
-  const nextProblem = currentIndex < allProblems.length - 1 ? allProblems[currentIndex + 1] : null;
-
-  const webpageSchema = {
-    "@context": "https://schema.org",
-    "@type": "WebPage",
-    "name": `${item.title} – LLD / Machine Coding Walkthrough`,
-    "url": `https://thedesignround.com/machine-coding/problems/${slug}`
-  };
-
-  const breadcrumbSchema = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [
-      {
-        "@type": "ListItem",
-        "position": 1,
-        "name": "Home",
-        "item": "https://thedesignround.com"
-      },
-      {
-        "@type": "ListItem",
-        "position": 2,
-        "name": "Machine Coding",
-        "item": "https://thedesignround.com/machine-coding"
-      },
-      {
-        "@type": "ListItem",
-        "position": 3,
-        "name": item.title,
-        "item": `https://thedesignround.com/machine-coding/problems/${slug}`
-      }
-    ]
-  };
+  const link = (p: (typeof allProblems)[number]) => ({ href: `/machine-coding/problems/${p.slug}`, title: p.title });
 
   return (
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="machine-coding" activeSlug={slug} />}>
-      <StructuredData data={webpageSchema} />
-      <StructuredData data={breadcrumbSchema} />
+      <ArticleSchema
+        headline={item.title}
+        description={lldDescription(item)}
+        path={`/machine-coding/problems/${slug}`}
+        trail={[["Machine Coding", "/machine-coding/sheets/macoAll"]]}
+      />
       <section className="stack-lg" >
         <div className="stack-sm">
-          <p className="eyebrow">Machine Coding Problem</p>
+          <p className="eyebrow"><Link prefetch={false} href="/machine-coding/sheets/macoAll">Machine Coding Problem</Link></p>
           <h1 className="!mb-0">{item.title}</h1>
           <div className="article-meta flex flex-wrap items-center gap-4 mt-3">
             <ContentMetaHeader
@@ -149,7 +106,13 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
 
         <article>
           {isTsx ? (
-            <TSXProblemContent content={rawProblem.content} allowRelatedConcepts={false} section="machine-coding" />
+            <TSXProblemContent content={rawProblem.content} allowRelatedConcepts={false} section="machine-coding" footer={
+              <KeepReading
+                heading="Similar problems"
+                related={relatedByTags(allProblems, currentIndex, link)}
+                {...neighbours(allProblems, currentIndex, link)}
+              />
+            } />
           ) : null}
         </article>
       </section>

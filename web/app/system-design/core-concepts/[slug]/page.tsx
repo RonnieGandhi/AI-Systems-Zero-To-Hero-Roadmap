@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
+import Link from "@/components/link";
+import { KeepReading } from "@/components/keep-reading";
+import { articleMetadata, ArticleSchema } from "@/lib/article-seo";
+import { neighbours, problemsLinkingTo } from "@/lib/related";
 import { ProblemSidebar } from "@/components/problem-sidebar";
-import { CoreConceptRenderer } from "@/components/core-concept-renderer";
 import { TSXConceptContent } from "@/components/tsx-concept-content";
 import { getGuideArticle } from "@/lib/articles/guides";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
-import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
+import { getAllCoreConcepts, getAllProblems, getCoreConceptBySlug, getCoreConceptTSX } from "@/lib/content";
 import { generateSEOKeywords } from "@/lib/seo";
 
 type Props = {
@@ -22,56 +25,43 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const concept = getCoreConceptBySlug(slug);
   if (!concept) return {};
-  const pageTitle = `${concept.title} – System Design Core Concept`;
-  const pageDesc = (getGuideArticle("concepts", slug)?.description ?? concept.summary) || `${concept.title} system design core concepts and fundamental architecture details.`;
-  const pageUrl = `https://thedesignround.com/system-design/core-concepts/${slug}`;
-  const keywords = generateSEOKeywords(concept.title, "concept", [slug]);
-
-  return {
-    title: pageTitle,
-    description: pageDesc,
-    keywords,
-    alternates: {
-      canonical: pageUrl,
-    },
-    openGraph: {
-      title: pageTitle,
-      description: pageDesc,
-      url: pageUrl,
-      siteName: "The Design Round",
-      locale: "en_US",
-      type: "article",
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: pageTitle,
-      description: pageDesc,
-    },
-  };
+  return articleMetadata({
+    name: concept.title,
+    suffixes: [" – System Design Concept", " – System Design"],
+    description: conceptDescription(concept),
+    path: `/system-design/core-concepts/${slug}`,
+    keywords: generateSEOKeywords(concept.title, "concept", [slug]),
+  });
 }
+
+const conceptDescription = (concept: { slug: string; title: string; summary: string }) =>
+  (getGuideArticle("concepts", concept.slug)?.description ?? concept.summary) || `${concept.title}: how it works, trade-offs and where it appears in system design interviews.`;
 
 export default async function SystemDesignCoreConceptDetailPage({ params }: Props) {
   const { slug } = await params;
   const concept = getCoreConceptBySlug(slug);
 
-  if (!concept) {
+  const tsxContent = getCoreConceptTSX(slug);
+  if (!concept || !tsxContent) {
     notFound();
   }
 
-  const tsxContent = getCoreConceptTSX(slug);
-  const markdown = getCoreConceptMarkdown(concept);
 
   const allConcepts = getAllCoreConcepts();
   const currentIndex = allConcepts.findIndex((c) => c.slug === slug);
-  const prevConcept = currentIndex > 0 ? allConcepts[currentIndex - 1] : null;
-  const nextConcept = currentIndex < allConcepts.length - 1 ? allConcepts[currentIndex + 1] : null;
-
   const article = getGuideArticle("concepts", slug);
+  const link = (c: (typeof allConcepts)[number]) => ({ href: `/system-design/core-concepts/${c.slug}`, title: c.title });
   return (
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="system-design" activeSlug={slug} />}>
+      <ArticleSchema
+        headline={concept.title}
+        description={conceptDescription(concept)}
+        path={`/system-design/core-concepts/${slug}`}
+        trail={[["Core Concepts", "/system-design/core-concepts"]]}
+      />
       <section className="stack-lg" >
         <div className="stack-sm">
-          <p className="eyebrow">Core Concept</p>
+          <p className="eyebrow"><Link prefetch={false} href="/system-design/core-concepts">Core Concept</Link></p>
           <h1 className="!mb-0">{concept.title}</h1>
           {article ? null : <p className="muted">{concept.summary}</p>}
           <div className="flex flex-wrap items-center gap-4 mt-3">
@@ -88,11 +78,14 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
         <hr />
 
         <article>
-          {tsxContent ? (
-            <TSXConceptContent content={article ? { ...tsxContent, sections: [] } : tsxContent} article={article} />
-          ) : (
-            <CoreConceptRenderer markdown={markdown} />
-          )}
+          <TSXConceptContent content={article ? { ...tsxContent, sections: [] } : tsxContent} article={article}
+            footer={
+              <KeepReading
+                heading="Practise it in these problems"
+                related={problemsLinkingTo(`/system-design/core-concepts/${slug}`, getAllProblems())}
+                {...neighbours(allConcepts, currentIndex, link)}
+              />
+            } />
         </article>
       </section>
     </SiteShell>

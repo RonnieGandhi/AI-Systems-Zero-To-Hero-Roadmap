@@ -19,8 +19,8 @@ function walkAndBoldDOM(element: HTMLElement) {
   const textNodes: Text[] = [];
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
-    const parentTag = node.parentNode?.nodeName.toLowerCase();
-    if (parentTag !== "code" && parentTag !== "pre" && parentTag !== "textarea") {
+    // closest(), not the direct parent: syntax highlighting nests code text in spans, where "**" is an operator.
+    if (!node.parentElement?.closest("code, pre, textarea")) {
       textNodes.push(node);
     }
   }

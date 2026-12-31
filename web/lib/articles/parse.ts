@@ -41,7 +41,7 @@ export function parseArticle(source: string): ParsedArticle {
 
 /** Meta description from the article's opening paragraph. */
 export function describeArticle({ core }: ParsedArticle): string {
-  const first = core.split(/\n{2,}/).find((block) => !/^[#>|!`-]/.test(block)) ?? "";
+  const first = core.split(/\n{2,}/).find((block) => !/^(#|>|\||!|```|- )/.test(block)) ?? "";
   const text = first
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/[*`]/g, "")

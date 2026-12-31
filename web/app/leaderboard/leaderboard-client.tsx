@@ -14,6 +14,7 @@ export interface LeaderboardUser {
     badge: string;
     sysDesignSolved: number;
     mcSolved: number;
+    aiSolved: number;
   };
 }
 
@@ -99,9 +100,10 @@ export function LeaderboardClient({ allTimeUsers, weeklyUsers }: LeaderboardClie
           <div className="bg-[var(--bg-panel)] border border-[var(--primary)]/30 rounded-xl p-4 text-sm text-[var(--text-secondary)] animate-in fade-in slide-in-from-top-2">
             <p className="mb-2"><strong className="text-[var(--fg)]">Experience Points (XP)</strong> reward high-quality learning, not just rushing through content.</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li><strong>Problems Only:</strong> XP is earned from System Design and Machine Coding problems (not core concepts or design patterns).</li>
+              <li><strong>What Counts:</strong> XP is earned from System Design and Machine Coding problems and AI stack topics (not core concepts or design patterns).</li>
               <li><strong>Time & Depth:</strong> You earn ~10 XP per minute of active reading, capped at 30 minutes per problem (minimum 15 XP per solved problem).</li>
               <li><strong>Difficulty Multipliers:</strong> Medium problems give 1.5x XP. Hard/Staff problems give 2.0x XP.</li>
+              <li><strong>AI Stack Topics:</strong> The first chapter of each track gives 1.0x XP, the last gives 2.0x and the rest give 1.5x.</li>
             </ul>
           </div>
         )}
@@ -183,6 +185,12 @@ export function LeaderboardClient({ allTimeUsers, weeklyUsers }: LeaderboardClie
                   <span>HLD: {stats.sysDesignSolved}</span>
                   <span className="w-1 h-1 rounded-full bg-[var(--line)]"></span>
                   <span>LLD: {stats.mcSolved}</span>
+                  {stats.aiSolved > 0 ? (
+                    <>
+                      <span className="w-1 h-1 rounded-full bg-[var(--line)]"></span>
+                      <span>AI: {stats.aiSolved}</span>
+                    </>
+                  ) : null}
                 </div>
               </div>
               <div className="font-bold text-sm sm:text-lg text-[var(--primary)] shrink-0 text-right">

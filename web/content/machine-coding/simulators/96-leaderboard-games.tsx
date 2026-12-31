@@ -1,0 +1,526 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+
+// Stateful React Simulator Types
+interface SimPlayer {
+  id: string;
+  score: number;
+  timestamp: number; // millisecond timestamp
+  levelHeight: number; // skip list visual height (1 to 4)
+}
+
+interface SimLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn";
+}
+
+export default function Simulator() {
+  const [players, setPlayers] = useState<SimPlayer[]>([
+    { id: "ApexPredator", score: 9850, timestamp: 1716200000000, levelHeight: 4 },
+    { id: "ShadowSlayer", score: 8600, timestamp: 1716201000000, levelHeight: 2 },
+    { id: "CyberPunk", score: 8600, timestamp: 1716202000000, levelHeight: 1 }, // Equal score, later timestamp (ranks lower)
+    { id: "PixelKing", score: 7200, timestamp: 1716200500000, levelHeight: 3 },
+    { id: "SpeedRunner", score: 6500, timestamp: 1716203000000, levelHeight: 2 },
+    { id: "Valkyrie", score: 5400, timestamp: 1716201500000, levelHeight: 1 }
+  ]);
+
+  const [logs, setLogs] = useState<SimLog[]>([
+    { time: "13:50:00", message: "Concurrent Skip List index initialized.", type: "info" },
+    { time: "13:50:02", message: "Loaded 6 default player scores.", type: "info" }
+  ]);
+
+  // Input forms
+  const [newPlayerId, setNewPlayerId] = useState("");
+  const [newScore, setNewScore] = useState<number>(7000);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string>("CyberPunk");
+  const [windowSizeN, setWindowSizeN] = useState<number>(1);
+  const [searchId, setSearchId] = useState<string>("");
+  const [searchedRank, setSearchedRank] = useState<number | null>(null);
+
+  const addLog = (message: string, type: "info" | "success" | "warn" = "info") => {
+    const time = new Date().toTimeString().split(" ")[0];
+    setLogs(prev => [{ time, message, type }, ...prev]);
+  };
+
+  // Sort function matching composite rules: Score DESC, Timestamp ASC, PlayerID ASC
+  const sortedPlayers = useMemo(() => {
+    return [...players].sort((a, b) => {
+      if (b.score !== a.score) {
+        return b.score - a.score;
+      }
+      if (a.timestamp !== b.timestamp) {
+        return a.timestamp - b.timestamp;
+      }
+      return a.id.localeCompare(b.id);
+    });
+  }, [players]);
+
+  const handleUpdateScore = (id: string, score: number) => {
+    if (!id.trim()) {
+      addLog("Invalid Player ID.", "warn");
+      return;
+    }
+
+    const now = Date.now();
+    const existing = players.find(p => p.id.toLowerCase() === id.toLowerCase());
+
+    if (existing) {
+      // Update score and refresh timestamp to simulate new record
+      setPlayers(prev => prev.map(p => {
+        if (p.id.toLowerCase() === id.toLowerCase()) {
+          addLog(`Updated score of player '${p.id}' from ${p.score} to ${score}. Timestamp updated.`, "success");
+          return { ...p, score, timestamp: now };
+        }
+        return p;
+      }));
+    } else {
+      // Insert new player with random levelHeight for skip list visualization
+      const randomHeight = Math.floor(Math.random() * 4) + 1;
+      const newPlayer: SimPlayer = {
+        id,
+        score,
+        timestamp: now,
+        levelHeight: randomHeight
+      };
+      setPlayers(prev => [...prev, newPlayer]);
+      addLog(`Registered new player '${id}' with score ${score} (Visual Skip List height: ${randomHeight}).`, "success");
+    }
+  };
+
+  const handleSimulateActivity = () => {
+    if (players.length === 0) return;
+
+    // Choose a random player and bump their score
+    const idx = Math.floor(Math.random() * players.length);
+    const target = players[idx];
+    const bumpAmount = Math.floor(Math.random() * 1200) + 300;
+    const newScoreValue = target.score + bumpAmount;
+
+    addLog(`🎲 Simulating tournament match: '${target.id}' scored a victory!`, "info");
+    handleUpdateScore(target.id, newScoreValue);
+  };
+
+  const handleReset = () => {
+    setPlayers([
+      { id: "ApexPredator", score: 9850, timestamp: 1716200000000, levelHeight: 4 },
+      { id: "ShadowSlayer", score: 8600, timestamp: 1716201000000, levelHeight: 2 },
+      { id: "CyberPunk", score: 8600, timestamp: 1716202000000, levelHeight: 1 },
+      { id: "PixelKing", score: 7200, timestamp: 1716200500000, levelHeight: 3 },
+      { id: "SpeedRunner", score: 6500, timestamp: 1716203000000, levelHeight: 2 },
+      { id: "Valkyrie", score: 5400, timestamp: 1716201500000, levelHeight: 1 }
+    ]);
+    setSelectedPlayerId("CyberPunk");
+    setSearchedRank(null);
+    setSearchId("");
+    addLog("Leaderboard database reset to initial values.", "info");
+  };
+
+  // Window query calculation
+  const windowResults = useMemo(() => {
+    const idx = sortedPlayers.findIndex(p => p.id.toLowerCase() === selectedPlayerId.toLowerCase());
+    if (idx === -1) return [];
+
+    const start = Math.max(0, idx - windowSizeN);
+    const end = Math.min(sortedPlayers.length - 1, idx + windowSizeN);
+
+    const result = [];
+    for (let i = start; i <= end; i++) {
+      result.push({
+        player: sortedPlayers[i],
+        rank: i + 1,
+        isTarget: i === idx
+      });
+    }
+    return result;
+  }, [sortedPlayers, selectedPlayerId, windowSizeN]);
+
+  const handleSearchRank = () => {
+    if (!searchId.trim()) return;
+    const idx = sortedPlayers.findIndex(p => p.id.toLowerCase() === searchId.toLowerCase());
+    if (idx === -1) {
+      setSearchedRank(-1);
+      addLog(`Search failed: player '${searchId}' not found.`, "warn");
+    } else {
+      setSearchedRank(idx + 1);
+      addLog(`Resolved rank for player '${sortedPlayers[idx].id}': Rank #${idx + 1}.`, "info");
+    }
+  };
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+
+      {/* Header Panel */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#6366f1" }}>❖</span> Logarithmic Game Leaderboard Simulator
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            Real-time score updates, composite tie-breakers, and visual multi-level index skip lists.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button onClick={handleSimulateActivity} style={{
+            background: "linear-gradient(135deg, #6366f1, #4f46e5)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", fontWeight: "bold"
+          }}>🎲 Run Match Simulation</button>
+          <button onClick={handleReset} style={{
+            background: "rgba(255,255,255,0.08)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer"
+          }}>🔄 Reset Data</button>
+        </div>
+      </div>
+
+      {/* Visual Skip List Representation */}
+      <div style={{
+        background: "rgba(255,255,255,0.01)",
+        border: "1px solid rgba(255,255,255,0.06)",
+        borderRadius: "12px",
+        padding: "16px"
+      }}>
+        <h3 style={{ fontSize: "0.95rem", color: "#6366f1", margin: "0 0 16px 0", fontWeight: 650 }}>📊 Skip List Multi-Level Index Visualizer</h3>
+
+        {/* Render Skip List levels */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          {[3, 2, 1, 0].map(level => {
+            // Find nodes present at this level
+            const levelNodes = sortedPlayers.filter(p => p.levelHeight > level);
+            return (
+              <div key={level} style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <div style={{
+                  width: "70px",
+                  fontSize: "0.75rem",
+                  color: "#64748b",
+                  fontWeight: "bold",
+                  textTransform: "uppercase"
+                }}>
+                  Layer {level}
+                </div>
+                <div style={{
+                  flex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  overflowX: "auto",
+                  padding: "4px 0"
+                }}>
+                  {/* Skip List Head Node pointer */}
+                  <div style={{
+                    background: "rgba(99, 102, 241, 0.15)",
+                    border: "1px solid rgba(99, 102, 241, 0.4)",
+                    padding: "3px 8px",
+                    borderRadius: "4px",
+                    fontSize: "0.7rem",
+                    color: "#a5b4fc"
+                  }}>
+                    Head
+                  </div>
+                  <span style={{ color: "#475569" }}>──►</span>
+
+                  {levelNodes.length === 0 ? (
+                    <span style={{ fontSize: "0.7rem", color: "#475569", fontStyle: "italic" }}>Empty Track</span>
+                  ) : (
+                    levelNodes.map((p, idx) => (
+                      <React.Fragment key={p.id}>
+                        <div style={{
+                          background: "rgba(255, 255, 255, 0.02)",
+                          border: "1px solid rgba(255, 255, 255, 0.08)",
+                          borderRadius: "6px",
+                          padding: "6px 10px",
+                          fontSize: "0.75rem",
+                          minWidth: "120px",
+                          textAlign: "center"
+                        }}>
+                          <div style={{ fontWeight: "bold", color: "#f8fafc" }}>{p.id}</div>
+                          <div style={{ fontSize: "0.65rem", color: "#6366f1", marginTop: "2px" }}>Score: {p.score}</div>
+                        </div>
+                        {idx < levelNodes.length - 1 && <span style={{ color: "#475569" }}>──────►</span>}
+                      </React.Fragment>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <p style={{ margin: "12px 0 0 0", fontSize: "0.75rem", color: "#64748b" }}>
+          💡 Higher layers act as expressways, skipping redundant nodes to execute score index lookups in O(log n) time.
+        </p>
+      </div>
+
+      {/* Split Control & Scoreboard Panel */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px", minHeight: "350px" }}>
+
+        {/* Left Side: Scoreboard & Add Form */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Add / Update score form */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#10b981", margin: "0 0 12px 0", fontWeight: 650 }}>📝 Dynamic Score Update Center</h3>
+            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: "150px" }}>
+                <label style={{ fontSize: "0.75rem", color: "#94a3b8" }}>Player ID:</label>
+                <input
+                  type="text"
+                  placeholder="e.g. CyberPunk"
+                  value={newPlayerId}
+                  onChange={(e) => setNewPlayerId(e.target.value)}
+                  style={{
+                    background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px", fontSize: "0.8rem"
+                  }}
+                />
+              </div>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: "150px" }}>
+                <label style={{ fontSize: "0.75rem", color: "#94a3b8" }}>New Score Value:</label>
+                <input
+                  type="number"
+                  value={newScore}
+                  onChange={(e) => setNewScore(parseInt(e.target.value) || 0)}
+                  style={{
+                    background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px", fontSize: "0.8rem"
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", alignItems: "flex-end" }}>
+                <button
+                  onClick={() => {
+                    handleUpdateScore(newPlayerId, newScore);
+                    setNewPlayerId("");
+                  }}
+                  style={{
+                    background: "#10b981", border: "none", color: "#000", padding: "9px 16px", borderRadius: "8px", fontWeight: "bold", cursor: "pointer", fontSize: "0.8rem"
+                  }}
+                >
+                  Commit Score
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Active Scoreboard List */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fff", margin: "0 0 12px 0", fontWeight: 650 }}>🏆 Active Leaderboard Scoreboard</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "0.5fr 2fr 1.2fr 1.5fr", padding: "0 10px 4px 10px", borderBottom: "1px solid rgba(255,255,255,0.08)", fontSize: "0.75rem", color: "#64748b" }}>
+                <span>Rank</span>
+                <span>Player ID</span>
+                <span>Score</span>
+                <span>Timestamp Tie-breaker</span>
+              </div>
+              {sortedPlayers.map((p, idx) => {
+                const rank = idx + 1;
+                const isSelectedInWindow = windowResults.some(wr => wr.player.id === p.id);
+                return (
+                  <div
+                    key={p.id}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "0.5fr 2fr 1.2fr 1.5fr",
+                      background: isSelectedInWindow ? "rgba(99, 102, 241, 0.08)" : "rgba(0,0,0,0.15)",
+                      border: isSelectedInWindow ? "1px solid rgba(99, 102, 241, 0.3)" : "1px solid rgba(255,255,255,0.02)",
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      fontSize: "0.8rem",
+                      alignItems: "center",
+                      transition: "all 0.2s ease"
+                    }}
+                  >
+                    <span style={{
+                      fontWeight: "bold",
+                      color: rank === 1 ? "#fbbf24" : rank === 2 ? "#94a3b8" : rank === 3 ? "#b45309" : "#fff"
+                    }}>
+                      #{rank}
+                    </span>
+                    <span style={{ fontWeight: 600 }}>{p.id}</span>
+                    <span style={{ color: "#a5b4fc", fontWeight: "bold" }}>{p.score.toLocaleString()}</span>
+                    <span style={{ fontSize: "0.7rem", color: "#64748b" }}>{new Date(p.timestamp).toLocaleTimeString()}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+        </div>
+
+        {/* Right Side: Window Queries & Rank Search & Logs */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Nearby Rank Window Queries */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fbbf24", margin: "0 0 12px 0", fontWeight: 650 }}>🔍 Nearby-Rank Window Query</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div style={{ display: "flex", gap: "10px" }}>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Center Player:</span>
+                  <select
+                    value={selectedPlayerId}
+                    onChange={(e) => setSelectedPlayerId(e.target.value)}
+                    style={{
+                      background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                    }}
+                  >
+                    {sortedPlayers.map(p => (
+                      <option key={p.id} value={p.id}>{p.id}</option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ width: "90px", display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Radius (N):</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={4}
+                    value={windowSizeN}
+                    onChange={(e) => setWindowSizeN(Math.max(1, parseInt(e.target.value) || 1))}
+                    style={{
+                      background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Render Window Results */}
+              <div style={{
+                background: "rgba(0,0,0,0.2)",
+                borderRadius: "8px",
+                border: "1px solid rgba(255,255,255,0.04)",
+                padding: "8px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px"
+              }}>
+                {windowResults.map(wr => (
+                  <div
+                    key={wr.player.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "6px 8px",
+                      borderRadius: "4px",
+                      background: wr.isTarget ? "rgba(99,102,241,0.2)" : "rgba(255,255,255,0.01)",
+                      borderLeft: wr.isTarget ? "3px solid #6366f1" : "none",
+                      fontSize: "0.75rem"
+                    }}
+                  >
+                    <span>
+                      <strong style={{ marginRight: "6px" }}>#{wr.rank}</strong>
+                      {wr.player.id} {wr.isTarget && <span style={{ color: "#a5b4fc", fontSize: "0.65rem", marginLeft: "4px" }}>(Center Target)</span>}
+                    </span>
+                    <span style={{ fontWeight: "bold" }}>{wr.player.score.toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Rank Query Search */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: "0 0 10px 0", fontWeight: 650 }}>🎯 Rank Lookup</h3>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <input
+                type="text"
+                placeholder="Search Player ID..."
+                value={searchId}
+                onChange={(e) => setSearchId(e.target.value)}
+                style={{
+                  flex: 1, background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px 10px", borderRadius: "6px", fontSize: "0.75rem"
+                }}
+              />
+              <button
+                onClick={handleSearchRank}
+                style={{
+                  background: "#6366f1", border: "none", color: "#fff", padding: "6px 12px", borderRadius: "6px", fontSize: "0.75rem", cursor: "pointer", fontWeight: "bold"
+                }}
+              >
+                Find Rank
+              </button>
+            </div>
+            {searchedRank !== null && (
+              <div style={{
+                marginTop: "10px",
+                padding: "8px 10px",
+                background: searchedRank === -1 ? "rgba(239, 68, 68, 0.1)" : "rgba(16, 185, 129, 0.1)",
+                border: searchedRank === -1 ? "1px solid rgba(239, 68, 68, 0.2)" : "1px solid rgba(16, 185, 129, 0.2)",
+                borderRadius: "6px",
+                fontSize: "0.75rem",
+                textAlign: "center"
+              }}>
+                {searchedRank === -1 ? (
+                  <span style={{ color: "#f87171" }}>❌ Player ID not found in index records.</span>
+                ) : (
+                  <span style={{ color: "#34d399", fontWeight: "bold" }}>👑 Target Rank Resolved: Rank #{searchedRank}!</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Terminal Console Logs */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "12px",
+            height: "140px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "4px" }}>
+              <span style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: "bold", textTransform: "uppercase" }}>Index Traversal Console Logs</span>
+              <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981" }}></span>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px",
+              fontFamily: "monospace",
+              fontSize: "0.7rem"
+            }}>
+              {logs.map((log, i) => (
+                <div key={i} style={{ color: log.type === "success" ? "#4ade80" : log.type === "warn" ? "#f87171" : "#94a3b8" }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

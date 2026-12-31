@@ -3,12 +3,10 @@ import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { ProblemSidebar } from "@/components/problem-sidebar";
-import { ProblemRenderer } from "@/components/problem-renderer";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
 import { StructuredData } from "@/components/structured-data";
-import { InternalLinkProvider } from "@/lib/internal-links";
 import {
   getAllMachineCodingProblems,
   getMachineCodingProblemBySlug,
@@ -152,11 +150,7 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
         <article>
           {isTsx ? (
             <TSXProblemContent content={rawProblem.content} allowRelatedConcepts={false} section="machine-coding" />
-          ) : (
-            <InternalLinkProvider section="machine-coding" excludeSlug={slug}>
-              <ProblemRenderer markdown={rawProblem ? rawProblem.content : ""} />
-            </InternalLinkProvider>
-          )}
+          ) : null}
         </article>
       </section>
     </SiteShell>

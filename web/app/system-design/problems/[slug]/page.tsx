@@ -2,13 +2,12 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
-import { ProblemRenderer } from "@/components/problem-renderer";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { ProblemSidebar } from "@/components/problem-sidebar";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
 import { StructuredData } from "@/components/structured-data";
-import { getAllProblems, getCoreConceptBySlug, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
+import { getAllProblems, getCoreConceptBySlug, getProblemBySlug } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
 import { generateSEOKeywords } from "@/lib/seo";
 type Props = {
@@ -55,11 +54,12 @@ export default async function ProblemDetailPage({ params }: Props) {
   const { slug } = await params;
   const problem = getProblemBySlug(slug);
 
-  if (!problem) {
+  const tsxContent = getContent(slug);
+
+  if (!problem || !tsxContent) {
     notFound();
   }
 
-  const tsxContent = getContent(slug);
   const tsxGraph = getGraph(slug);
 
   const allProblems = getAllProblems();
@@ -143,20 +143,16 @@ export default async function ProblemDetailPage({ params }: Props) {
         <hr />
 
         <article>
-          {tsxContent ? (
-            <TSXProblemContent
-              content={tsxContent}
-              graph={tsxGraph}
-              relatedConcepts={(tsxContent.relatedConcepts ?? [])
-                .map((conceptSlug) => {
-                  const concept = getCoreConceptBySlug(conceptSlug);
-                  return concept ? { slug: conceptSlug, title: concept.title } : null;
-                })
-                .filter((item): item is { slug: string; title: string } => item !== null)}
-            />
-          ) : (
-            <ProblemRenderer markdown={getProblemMarkdown(problem)} />
-          )}
+          <TSXProblemContent
+            content={tsxContent}
+            graph={tsxGraph}
+            relatedConcepts={(tsxContent.relatedConcepts ?? [])
+              .map((conceptSlug) => {
+                const concept = getCoreConceptBySlug(conceptSlug);
+                return concept ? { slug: conceptSlug, title: concept.title } : null;
+              })
+              .filter((item): item is { slug: string; title: string } => item !== null)}
+          />
         </article>
       </section>
     </SiteShell>

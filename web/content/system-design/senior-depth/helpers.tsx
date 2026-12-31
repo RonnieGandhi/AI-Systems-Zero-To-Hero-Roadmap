@@ -3,7 +3,7 @@
 import Link from "@/components/link";
 import { useDepth } from "@/components/depth-context";
 import { RichText } from "@/components/rich-text";
-import { ContentTable } from "@/content/components";
+import { ContentTable } from "@/content/components/content-table";
 import type {
   ClarifyingQuestion,
   EvolutionPhase,
